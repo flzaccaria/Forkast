@@ -328,22 +328,27 @@ class PlanRepository {
         .get();
     if (sourceDays.isEmpty) return;
 
-    for (final day in sourceDays) {
-      final dishes = await (_db.select(_db.planDayDishes)
-            ..where((p) => p.planDayId.equals(day.id))
-            ..orderBy([(p) => OrderingTerm(expression: p.sortOrder)]))
-          .get();
-      if (dishes.isEmpty) continue;
+    // Single transaction: the multi-day copy must be all-or-nothing, and a
+    // single commit-time notification avoids the UI catching an
+    // intermediate (partially-copied) state on its first re-query.
+    await _db.transaction(() async {
+      for (final day in sourceDays) {
+        final dishes = await (_db.select(_db.planDayDishes)
+              ..where((p) => p.planDayId.equals(day.id))
+              ..orderBy([(p) => OrderingTerm(expression: p.sortOrder)]))
+            .get();
+        if (dishes.isEmpty) continue;
 
-      final target = await ensurePlanDay(toYear, toWeek, day.dayOfWeek);
-      await setGuests(target.id, day.guests);
-      if (replace) {
-        await (_db.delete(_db.planDayDishes)
-              ..where((p) => p.planDayId.equals(target.id)))
-            .go();
+        final target = await ensurePlanDay(toYear, toWeek, day.dayOfWeek);
+        await setGuests(target.id, day.guests);
+        if (replace) {
+          await (_db.delete(_db.planDayDishes)
+                ..where((p) => p.planDayId.equals(target.id)))
+              .go();
+        }
+        await addDishes(target.id, dishes.map((d) => d.dishId).toList());
       }
-      await addDishes(target.id, dishes.map((d) => d.dishId).toList());
-    }
+    });
   }
   // --- Sorprendimi (FR-26/27) ------------------------------------------------
 

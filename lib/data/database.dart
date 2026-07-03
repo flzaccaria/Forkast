@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 import 'package:drift_sqlite_async/drift_sqlite_async.dart';
-import 'package:powersync/powersync.dart' show PowerSyncDatabase;
+import 'package:powersync/powersync.dart' show PowerSyncDatabase, SyncStatus;
 
 import 'tables/household.dart';
 import 'tables/membership.dart';
@@ -48,6 +48,7 @@ class AppDatabase extends _$AppDatabase {
       : powerSync = db,
         super(SqliteAsyncDriftConnection(db)) {
     _syncUpdatesSub = _listenPowerSyncUpdates(db);
+    _syncStatusSub = _listenPowerSyncStatus(db);
   }
 
   /// Constructor for tests: operates on any connection (e.g. an in-memory
@@ -61,6 +62,7 @@ class AppDatabase extends _$AppDatabase {
   final PowerSyncDatabase? powerSync;
 
   StreamSubscription<void>? _syncUpdatesSub;
+  StreamSubscription<SyncStatus>? _syncStatusSub;
 
   /// Bridges PowerSync sync-down notifications to drift's stream queries.
   ///
@@ -84,6 +86,28 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  /// Fallback for [_listenPowerSyncUpdates]: the per-table bridge above can
+  /// silently drop notifications for the initial bulk sync-down (the exact
+  /// risk called out in its own doc comment), leaving drift `.watch()`
+  /// streams that were subscribed before that sync completed stuck on their
+  /// empty/stale first result forever — a new query would see the data, but
+  /// nothing tells the already-open stream to re-run. `statusStream` is a
+  /// single, reliable, cross-isolate-safe signal (not per-table diffing), so
+  /// every time a sync cycle completes we force *all* known tables to
+  /// re-notify, guaranteeing every open stream re-queries at least once.
+  StreamSubscription<SyncStatus> _listenPowerSyncStatus(PowerSyncDatabase db) {
+    final allUpdates =
+        allTables.map((t) => TableUpdate(t.actualTableName)).toSet();
+    DateTime? lastSyncedAt = db.currentStatus.lastSyncedAt;
+    return db.statusStream.listen((status) {
+      final syncedAt = status.lastSyncedAt;
+      if (syncedAt != null && syncedAt != lastSyncedAt) {
+        lastSyncedAt = syncedAt;
+        notifyUpdates(allUpdates);
+      }
+    });
+  }
+
   @override
   int get schemaVersion => 1;
 
@@ -98,6 +122,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   Future<void> close() async {
     await _syncUpdatesSub?.cancel();
+    await _syncStatusSub?.cancel();
     await super.close();
   }
 }
