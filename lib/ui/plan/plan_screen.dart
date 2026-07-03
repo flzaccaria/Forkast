@@ -24,6 +24,9 @@ class _PlanScreenState extends State<PlanScreen> {
   late Stream<WeekPlan?> _weekPlanStream;
   int _weekStartDay = DateTime.monday;
 
+  Stream<Map<int, DayOverview>>? _overviewStream;
+  String? _overviewWeekPlanId;
+
   DateTime _reference = DateTime.now();
 
   int get _year => isoWeekYear(_reference);
@@ -35,9 +38,19 @@ class _PlanScreenState extends State<PlanScreen> {
     final scope = AppScope.of(context);
     _repo = PlanRepository(scope.database, scope.householdId);
     _weekPlanStream = _repo.watchWeekPlan(_year, _week);
+    _overviewStream = null;
+    _overviewWeekPlanId = null;
     _repo.weekStartDay().then((v) {
       if (mounted) setState(() => _weekStartDay = v);
     });
+  }
+
+  Stream<Map<int, DayOverview>> _ensureOverviewStream(String weekPlanId) {
+    if (_overviewWeekPlanId != weekPlanId) {
+      _overviewWeekPlanId = weekPlanId;
+      _overviewStream = _repo.watchWeekOverview(weekPlanId);
+    }
+    return _overviewStream!;
   }
 
   void _refreshWeekStream() {
@@ -201,7 +214,7 @@ class _PlanScreenState extends State<PlanScreen> {
                   return _buildDayList(weekdays, const {}, weekEmpty: true);
                 }
                 return StreamBuilder<Map<int, DayOverview>>(
-                  stream: _repo.watchWeekOverview(weekPlan.id),
+                  stream: _ensureOverviewStream(weekPlan.id),
                   builder: (context, overviewSnap) {
                     final overview = overviewSnap.data ?? const {};
                     final isEmpty = overview.values

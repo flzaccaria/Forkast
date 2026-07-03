@@ -157,6 +157,7 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-103 | 🟡 | Pianifica un piatto anche nella settimana di destinazione → "Copia settimana precedente" | Dialog chiede "Aggiungi" o "Sostituisci"; scegli Aggiungi → i piatti si sommano | FR-19 copia su non-vuoto |
 | BT-104 | 🔴 | Apri un giorno del piano → cambia ospiti da 4 a 6 → vai su Lista | Le quantità si riscalano (es. 600 g → 900 g per 6 ospiti) **senza refresh** | UI ospiti → riscalo reattivo |
 | BT-105 | 🟡 | Stesso di BT-104, poi rimetti ospiti a 4 | Le quantità tornano ai valori base | riscalo bidirezionale |
+| BT-186 | 🔴 | Apri l'app in finestra incognito nuova (IndexedDB pulito), con piatti già pianificati sul backend per la settimana corrente e quella successiva → osserva il primo caricamento della vista Piano, poi naviga 27→28→29 con le frecce e torna con "Oggi" | Al cold start le card mostrano subito i piatti pianificati (nessuna card vuota residua); ad ogni cambio settimana le card riflettono esclusivamente la settimana selezionata, senza contenuto stantìo della settimana precedente | card Piano stantie su navigazione/cold start (stream giornaliero ricreato ad ogni rebuild invece di essere memoizzato per weekPlanId) |
 
 ## 12. Navigazione e atterraggio (FR-23 v0.7)
 
