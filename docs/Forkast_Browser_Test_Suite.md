@@ -136,6 +136,7 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-81 | 🟡 | Crea un ingrediente **non** usato in nessun piatto → apri la modifica | Dropdown unità e toggle q.b. restano **abilitati** | falso positivo su unit lock |
 | BT-82 | 🟡 | Crea due ingredienti con la stessa unità (es. "Pomodoro A" pz, "Pomodoro B" pz), usa entrambi in un piatto → unisci A in B | Merge riuscito: A sparisce, B ha le quantità sommate nel piatto | FR-18 merge duplicati |
 | BT-83 | 🟡 | Crea due ingredienti con unità **diverse** (es. "Latte" ml, "Latte" pz) → prova a unire | Merge bloccato: snackbar "le unità devono coincidere" | FR-18 guard merge |
+| BT-84 | 🔴 | Su un piano con guest presenti, genera la Lista in modo che l'ingrediente sorgente compaia in una riga generata (`list_generated_row`) o abbia un check/override; poi unisci il sorgente nel target. Dopo il merge attendi la sync (o ricarica su un secondo device/tab) | L'ingrediente sorgente non riappare nel catalogo dopo la sync; il conteggio ingredienti resta diminuito di 1. (Verifica anche in Supabase che la riga sia stata effettivamente cancellata, non solo localmente) | ghost duplicate dopo merge: delete rifiutata da FK su Supabase (list_generated_row/list_override/list_recurring_exclusion) e classificata come fatal da `isFatalUploadError`, riga sorgente sopravvive lato server e riappare al prossimo sync-down |
 
 ## 10. Catalogo piatti — filtri (FR-14/15)
 

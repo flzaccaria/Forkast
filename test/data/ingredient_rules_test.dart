@@ -30,6 +30,21 @@ void main() {
     await exec('''CREATE TABLE dish_ingredient (
       id TEXT PRIMARY KEY, dish_id TEXT, ingredient_id TEXT, household_id TEXT,
       qty_base4 REAL, created_at TEXT, updated_at TEXT)''');
+    await exec('''CREATE TABLE list_generated_row (
+      id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
+      household_id TEXT, qty REAL, unit TEXT, is_qb INTEGER,
+      created_at TEXT)''');
+    await exec('''CREATE TABLE list_override (
+      id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
+      household_id TEXT, qty_override REAL, removed INTEGER,
+      created_at TEXT, updated_at TEXT)''');
+    await exec('''CREATE TABLE list_check (
+      id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
+      manual_item_id TEXT, household_id TEXT, checked INTEGER,
+      updated_at TEXT)''');
+    await exec('''CREATE TABLE list_recurring_exclusion (
+      id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
+      household_id TEXT, created_at TEXT)''');
     repo = IngredientRepository(db, householdId);
   });
 
@@ -152,6 +167,113 @@ void main() {
       expect(rows.length, 1);
       expect(rows.single.ingredientId, b.id);
       expect(rows.single.qtyBase4, 500);
+    });
+
+    test('deletes the source ingredient after merging (no ghost duplicate)',
+        () async {
+      final a = await repo.create(name: 'Pomodori freschi', unit: 'pz');
+      final b = await repo.create(name: 'Pomodori doppione', unit: 'pz');
+      await seedDish('d1');
+      await use('d1', a.id, 2);
+
+      expect(await repo.merge(sourceId: a.id, targetId: b.id), true);
+      final remaining = await repo.watchAll().first;
+      expect(remaining.length, 1);
+      expect(remaining.single.id, b.id);
+    });
+
+    test('drops stale generated rows tied to the source', () async {
+      final a = await repo.create(name: 'Pomodori', unit: 'g');
+      final b = await repo.create(name: 'Pomodoro', unit: 'g');
+      final now = DateTime.now().toUtc();
+      await db.into(db.listGeneratedRows).insert(ListGeneratedRowsCompanion.insert(
+            id: 'row-1',
+            shoppingListId: 'list-1',
+            ingredientId: a.id,
+            householdId: householdId,
+            unit: 'g',
+            createdAt: now,
+          ));
+
+      expect(await repo.merge(sourceId: a.id, targetId: b.id), true);
+      final rows = await db.select(db.listGeneratedRows).get();
+      expect(rows, isEmpty);
+    });
+
+    test('repoints an override to the target when there is no conflict',
+        () async {
+      final a = await repo.create(name: 'Pomodori', unit: 'g');
+      final b = await repo.create(name: 'Pomodoro', unit: 'g');
+      final now = DateTime.now().toUtc();
+      await db.into(db.listOverrides).insert(ListOverridesCompanion.insert(
+            id: 'ov-1',
+            shoppingListId: 'list-1',
+            ingredientId: a.id,
+            householdId: householdId,
+            removed: const Value(false),
+            createdAt: now,
+            updatedAt: now,
+          ));
+
+      expect(await repo.merge(sourceId: a.id, targetId: b.id), true);
+      final rows = await db.select(db.listOverrides).get();
+      expect(rows.single.ingredientId, b.id);
+    });
+
+    test('drops the source override when the target already has one for the same list',
+        () async {
+      final a = await repo.create(name: 'Pomodori', unit: 'g');
+      final b = await repo.create(name: 'Pomodoro', unit: 'g');
+      final now = DateTime.now().toUtc();
+      await db.into(db.listOverrides).insert(ListOverridesCompanion.insert(
+            id: 'ov-source',
+            shoppingListId: 'list-1',
+            ingredientId: a.id,
+            householdId: householdId,
+            removed: const Value(false),
+            createdAt: now,
+            updatedAt: now,
+          ));
+      await db.into(db.listOverrides).insert(ListOverridesCompanion.insert(
+            id: 'ov-target',
+            shoppingListId: 'list-1',
+            ingredientId: b.id,
+            householdId: householdId,
+            removed: const Value(false),
+            createdAt: now,
+            updatedAt: now,
+          ));
+
+      expect(await repo.merge(sourceId: a.id, targetId: b.id), true);
+      final rows = await db.select(db.listOverrides).get();
+      expect(rows.single.id, 'ov-target');
+    });
+
+    test('repoints a recurring exclusion and a check to the target', () async {
+      final a = await repo.create(name: 'Pomodori', unit: 'g');
+      final b = await repo.create(name: 'Pomodoro', unit: 'g');
+      final now = DateTime.now().toUtc();
+      await db.into(db.listRecurringExclusions).insert(
+          ListRecurringExclusionsCompanion.insert(
+              id: 'ex-1',
+              shoppingListId: 'list-1',
+              ingredientId: a.id,
+              householdId: householdId,
+              createdAt: now));
+      await db.into(db.listChecks).insert(ListChecksCompanion.insert(
+            id: 'chk-1',
+            shoppingListId: 'list-1',
+            householdId: householdId,
+            ingredientId: Value(a.id),
+            checked: const Value(true),
+            updatedAt: now,
+          ));
+
+      expect(await repo.merge(sourceId: a.id, targetId: b.id), true);
+      final exclusions = await db.select(db.listRecurringExclusions).get();
+      expect(exclusions.single.ingredientId, b.id);
+      final checks = await db.select(db.listChecks).get();
+      expect(checks.single.ingredientId, b.id);
     });
   });
 }

@@ -238,8 +238,14 @@ class IngredientRepository {
   /// Merges the duplicate `sourceId` into `targetId` (FR-18). Allowed only
   /// with matching units of measure. Every dish row that uses the source is
   /// repointed to the target; if the dish already uses the target, the
-  /// quantities are summed and the source row is deleted. Finally the source
-  /// is removed from the catalog. Returns false if the units differ.
+  /// quantities are summed and the source row is deleted. Every other
+  /// reference to the source ingredient (generated list rows, overrides,
+  /// checks, recurring exclusions) is also repointed or dropped so the
+  /// source row has no dangling references before it is removed from the
+  /// catalog — otherwise the delete is rejected by the FK constraints on
+  /// Supabase (silently, since `isFatalUploadError` skips class-23
+  /// integrity violations) and the "deleted" ingredient reappears on the
+  /// next sync-down. Returns false if the units differ.
   Future<bool> merge({required String sourceId, required String targetId}) async {
     if (sourceId == targetId) return true;
     final source = await (_db.select(_db.ingredients)
@@ -285,6 +291,85 @@ class IngredientRepository {
               .go();
         }
       }
+
+      // Generated rows are a derivable snapshot (ADR-004): re-pointing
+      // dish_ingredient above changes the plan fingerprint, so the
+      // generated layer regenerates automatically (FR-21). Just drop the
+      // stale rows tied to the source instead of merging them by hand.
+      await (_db.delete(_db.listGeneratedRows)
+            ..where((r) => r.ingredientId.equals(sourceId)))
+          .go();
+
+      // Persistent manual-layer rows: repoint to the target per shopping
+      // list; if the target already has one for that list, keep the
+      // target's and drop the source's to respect the per-list uniqueness.
+      final sourceOverrides = await (_db.select(_db.listOverrides)
+            ..where((o) => o.ingredientId.equals(sourceId)))
+          .get();
+      for (final row in sourceOverrides) {
+        final existing = await (_db.select(_db.listOverrides)
+              ..where((o) =>
+                  o.shoppingListId.equals(row.shoppingListId) &
+                  o.ingredientId.equals(targetId)))
+            .getSingleOrNull();
+        if (existing == null) {
+          await (_db.update(_db.listOverrides)
+                ..where((o) => o.id.equals(row.id)))
+              .write(ListOverridesCompanion(
+            ingredientId: Value(targetId),
+            updatedAt: Value(DateTime.now().toUtc()),
+          ));
+        } else {
+          await (_db.delete(_db.listOverrides)
+                ..where((o) => o.id.equals(row.id)))
+              .go();
+        }
+      }
+
+      final sourceExclusions = await (_db.select(_db.listRecurringExclusions)
+            ..where((e) => e.ingredientId.equals(sourceId)))
+          .get();
+      for (final row in sourceExclusions) {
+        final existing = await (_db.select(_db.listRecurringExclusions)
+              ..where((e) =>
+                  e.shoppingListId.equals(row.shoppingListId) &
+                  e.ingredientId.equals(targetId)))
+            .getSingleOrNull();
+        if (existing == null) {
+          await (_db.update(_db.listRecurringExclusions)
+                ..where((e) => e.id.equals(row.id)))
+              .write(ListRecurringExclusionsCompanion(
+            ingredientId: Value(targetId),
+          ));
+        } else {
+          await (_db.delete(_db.listRecurringExclusions)
+                ..where((e) => e.id.equals(row.id)))
+              .go();
+        }
+      }
+
+      final sourceChecks = await (_db.select(_db.listChecks)
+            ..where((c) => c.ingredientId.equals(sourceId)))
+          .get();
+      for (final row in sourceChecks) {
+        final existing = await (_db.select(_db.listChecks)
+              ..where((c) =>
+                  c.shoppingListId.equals(row.shoppingListId) &
+                  c.ingredientId.equals(targetId)))
+            .getSingleOrNull();
+        if (existing == null) {
+          await (_db.update(_db.listChecks)
+                ..where((c) => c.id.equals(row.id)))
+              .write(ListChecksCompanion(
+            ingredientId: Value(targetId),
+            updatedAt: Value(DateTime.now().toUtc()),
+          ));
+        } else {
+          await (_db.delete(_db.listChecks)..where((c) => c.id.equals(row.id)))
+              .go();
+        }
+      }
+
       await (_db.delete(_db.ingredients)..where((i) => i.id.equals(sourceId)))
           .go();
     });
