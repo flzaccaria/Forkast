@@ -1,7 +1,7 @@
 # CLAUDE.md — Weekly Menu & Shopping List App
 
 > Context file for Claude Code. Read at every session. Keep it concise and up to date.
-> Complete sources of truth: `docs/Requisiti Funzionali v0.6.md`, `Mappa_Flussi_e_Schermate_v1.1.docx`, `ADR_Architettura_v1.1.docx`.
+> Complete sources of truth: `docs/Requisiti Funzionali v0.7.md`, `docs/Mappa_Flussi_e_Schermate_v1.1.md`, `docs/ADR_Architettura_v1.1.md`.
 > If a request contradicts this file or an ADR, **stop and flag it** instead of deciding on your own.
 
 ---
@@ -11,6 +11,8 @@
 An app (iPhone, Android, Web) for a couple/family: plan the week's **dinner** menu and generate the **shopping list** with quantities proportional to the number of guests.
 
 Scope of this phase: private, family use, **dinners only**, **two devices + web**. Accounts, invites, and formal sharing are deferred, but the architecture must not preclude them.
+
+**Distribution (phase 1)**: installable **PWA only** ("Add to Home Screen"), no App Store / Play Store publishing. No `ios/` native project exists in the repo; `android/` is scaffold only, not a store distribution channel. See FR spec §2.
 
 ---
 
