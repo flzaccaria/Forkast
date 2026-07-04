@@ -87,6 +87,8 @@
   "pickerEmptyCatalog": "No dishes in the catalog.",
   "pickerAlreadyInDinner": "Already in this dinner",
 
+  "listThisWeek": "This week",
+  "listNextWeek": "Next week",
   "listEmpty": "Nothing in the list yet.\nPlan some dinners and I'll take care of it.",
   "listGeneratedEmpty": "The generated layer is empty: this week's plan has no dishes with ingredients.",
   "listModified": "modified",

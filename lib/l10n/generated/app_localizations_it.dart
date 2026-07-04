@@ -264,6 +264,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pickerAlreadyInDinner => 'Già in questa cena';
 
   @override
+  String get listThisWeek => 'Questa settimana';
+
+  @override
+  String get listNextWeek => 'Settimana prossima';
+
+  @override
   String get listEmpty =>
       'Ancora niente in lista.\nPianifica qualche cena e ci penso io.';
 

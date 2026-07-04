@@ -235,6 +235,17 @@ Week plans persist indefinitely (keyed by `(householdId, year, week)`). No clean
 
 ---
 
+## List screen: current/next week browsing (FR-32, v0.7)
+
+The Lista tab only ever shows the current week's shopping list or the **immediately next** one — capped at one week ahead. Rationale: perishables (verdure, carni, latticini) make it pointless (and wasteful) to shop further in advance; the cap is intentional, not a placeholder for open-ended browsing.
+
+- **`lib/ui/list/list_screen.dart`**: `_ListScreenState` tracks `_weekOffset` (0 or 1, clamped by `_maxWeekOffset = 1`) instead of a fixed `DateTime.now()`. `_reference` derives from the offset; `_year`/`_week` derive from `_reference` via the same `isoWeekYear`/`isoWeekNumber` helpers used everywhere else (`lib/core/week.dart`).
+- **`_ListWeekHeader`**: chevron header mirroring the plan screen's week header, but bounded — the prev chevron disables at offset 0, the next chevron disables at offset 1 (no arbitrary past/future navigation, no "today"/history button; that's `PlanRepository`'s `history_screen.dart` territory for *past* weeks).
+- Switching weeks re-points `_weekPlanStream` (`PlanRepository.watchWeekPlan(year, week)`) and resets the cached `_listStream`/`_listStreamWeekPlanId`, exactly like `didChangeDependencies` already did on first load — each week has its own independent `week_plan`/`shopping_list` pair (ADR-005 aggregate root is `household`, not "the current week"), so navigating between them never mutates or regenerates the other week's list.
+- If the next week has no plan yet, `watchWeekPlan` emits `null` and the screen shows the existing `listEmpty` empty state — no auto-creation of a `week_plan` row just from browsing.
+
+---
+
 ## "Da quanto non lo facciamo" (FR-24/25, v0.7)
 
 Per-dish "last planned" date, derived at query time (not denormalized). Rationale: the data already exists in `plan_day_dish → plan_day → week_plan`; denormalization would require sync-aware maintenance.
@@ -318,6 +329,7 @@ The ingredient picker in `DishEditorScreen` (`_IngredientPicker`) provides:
 - Legacy JWT authentication: HS256→ES256/JWKS migration guide in `docs/auth_jwt_migration.md`. Dashboard configuration only, no code changes.
 - Ordering the list by aisle: **fixed list** of aisles in `lib/core/reparto.dart`, nullable `ingredient.category` field (migration `00003`); the shopping list is grouped by aisle in the order of the in-store route.
 - Whether the course is mandatory: **stays optional** (product decision). A dish can be saved without a course.
+- Shopping list only ever showing the current week, with no way to shop ahead for next week (FR-32): resolved by capping List screen browsing at **one week in the future** (perishables make further-ahead planning pointless), not open-ended navigation like the plan screen's history.
 
 ---
 

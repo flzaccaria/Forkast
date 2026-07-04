@@ -562,6 +562,18 @@ abstract class AppLocalizations {
   /// **'Già in questa cena'**
   String get pickerAlreadyInDinner;
 
+  /// No description provided for @listThisWeek.
+  ///
+  /// In it, this message translates to:
+  /// **'Questa settimana'**
+  String get listThisWeek;
+
+  /// No description provided for @listNextWeek.
+  ///
+  /// In it, this message translates to:
+  /// **'Settimana prossima'**
+  String get listNextWeek;
+
   /// No description provided for @listEmpty.
   ///
   /// In it, this message translates to:

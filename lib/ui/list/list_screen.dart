@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/diacritics.dart';
 import '../../core/qty_format.dart';
@@ -39,9 +40,17 @@ class _ListScreenState extends State<ListScreen> {
   Stream<ShoppingList?>? _listStream;
   String? _listStreamWeekPlanId;
 
-  final _now = DateTime.now();
-  int get _year => isoWeekYear(_now);
-  int get _week => isoWeekNumber(_now);
+  /// The list only ever shows the current week or the next one: perishables
+  /// (verdure, carni, latticini) make planning the shop further ahead
+  /// pointless, so browsing is capped at one week in the future.
+  static const _maxWeekOffset = 1;
+  int _weekOffset = 0;
+  int _weekStartDay = DateTime.monday;
+
+  DateTime get _reference =>
+      DateTime.now().add(Duration(days: 7 * _weekOffset));
+  int get _year => isoWeekYear(_reference);
+  int get _week => isoWeekNumber(_reference);
 
   bool _generating = false;
 
@@ -51,9 +60,37 @@ class _ListScreenState extends State<ListScreen> {
     final scope = AppScope.of(context);
     _repo = ListRepository(scope.database, scope.householdId);
     _planRepo = PlanRepository(scope.database, scope.householdId);
+    _refreshWeekPlanStream();
+    _planRepo.weekStartDay().then((v) {
+      if (mounted) setState(() => _weekStartDay = v);
+    });
+  }
+
+  void _refreshWeekPlanStream() {
     _weekPlanStream = _planRepo.watchWeekPlan(_year, _week);
     _listStream = null;
     _listStreamWeekPlanId = null;
+  }
+
+  void _shiftWeek(int delta) {
+    final next = _weekOffset + delta;
+    if (next < 0 || next > _maxWeekOffset) return;
+    setState(() {
+      _weekOffset = next;
+      _refreshWeekPlanStream();
+    });
+  }
+
+  String _shortMonthName(DateTime date) {
+    final locale = Localizations.localeOf(context).toString();
+    return DateFormat.MMM(locale).format(date);
+  }
+
+  String _rangeLabel() {
+    final first = dateOfIsoWeek(_year, _week, _weekStartDay);
+    final last = first.add(const Duration(days: 6));
+    return '${first.day} ${_shortMonthName(first)} – '
+        '${last.day} ${_shortMonthName(last)}';
   }
 
   Stream<ShoppingList?> _ensureListStream(String weekPlanId) {
@@ -87,48 +124,111 @@ class _ListScreenState extends State<ListScreen> {
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
     return Scaffold(
       appBar: forkastAppBar(context),
-      body: StreamBuilder<WeekPlan?>(
-        stream: _weekPlanStream,
-        builder: (context, planSnap) {
-          final weekPlan = planSnap.data;
-          if (weekPlan == null) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.event_busy_outlined, size: 48,
-                        color: tokens.inkMuted),
-                    const SizedBox(height: 12),
-                    Text(
-                      l.listEmpty,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: tokens.inkMuted, fontSize: 15),
+      body: Column(
+        children: [
+          _ListWeekHeader(
+            label: _weekOffset == 0 ? l.listThisWeek : l.listNextWeek,
+            range: _rangeLabel(),
+            canGoPrev: _weekOffset > 0,
+            canGoNext: _weekOffset < _maxWeekOffset,
+            onPrev: () => _shiftWeek(-1),
+            onNext: () => _shiftWeek(1),
+          ),
+          Divider(height: 0.5, color: tokens.border),
+          Expanded(
+            child: StreamBuilder<WeekPlan?>(
+              stream: _weekPlanStream,
+              builder: (context, planSnap) {
+                final weekPlan = planSnap.data;
+                if (weekPlan == null) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.event_busy_outlined, size: 48,
+                              color: tokens.inkMuted),
+                          const SizedBox(height: 12),
+                          Text(
+                            l.listEmpty,
+                            textAlign: TextAlign.center,
+                            style:
+                                TextStyle(color: tokens.inkMuted, fontSize: 15),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
-                ),
-              ),
-            );
-          }
-          return StreamBuilder<ShoppingList?>(
-            stream: _ensureListStream(weekPlan.id),
-            builder: (context, listSnap) {
-              final list = listSnap.data;
-              if (list == null) {
-                _scheduleGenerate(weekPlan.id);
-                return const Center(child: CircularProgressIndicator());
-              }
-              return _ListContent(
-                repo: _repo,
-                weekPlanId: weekPlan.id,
-                list: list,
-                generating: _generating,
-                onRegenerate: () => _generate(weekPlan.id),
-              );
-            },
-          );
-        },
+                  );
+                }
+                return StreamBuilder<ShoppingList?>(
+                  stream: _ensureListStream(weekPlan.id),
+                  builder: (context, listSnap) {
+                    final list = listSnap.data;
+                    if (list == null) {
+                      _scheduleGenerate(weekPlan.id);
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return _ListContent(
+                      repo: _repo,
+                      weekPlanId: weekPlan.id,
+                      list: list,
+                      generating: _generating,
+                      onRegenerate: () => _generate(weekPlan.id),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ListWeekHeader extends StatelessWidget {
+  const _ListWeekHeader({
+    required this.label,
+    required this.range,
+    required this.canGoPrev,
+    required this.canGoNext,
+    required this.onPrev,
+    required this.onNext,
+  });
+
+  final String label;
+  final String range;
+  final bool canGoPrev;
+  final bool canGoNext;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<ForkastTokens>()!;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.chevron_left),
+            onPressed: canGoPrev ? onPrev : null,
+          ),
+          Expanded(
+            child: Column(
+              children: [
+                Text(label, style: Theme.of(context).textTheme.titleSmall),
+                Text(range,
+                    style: TextStyle(fontSize: 13, color: tokens.inkMuted)),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.chevron_right),
+            onPressed: canGoNext ? onNext : null,
+          ),
+        ],
       ),
     );
   }

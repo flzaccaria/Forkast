@@ -254,6 +254,16 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-184 | 🟡 | Dopo esclusione, avanza alla settimana dopo, genera lista | L'ingrediente ricorrente riappare (esclusione non persiste) | FR-29: esclusione non persiste |
 | BT-185 | 🟡 | Ingredienti → filtro "Ricorrenti" | Mostra solo gli ingredienti con "Sempre in lista" attivo | FR-28: filtro ricorrenti |
 
+## Vista Lista: settimana corrente/prossima (FR-32)
+
+| ID | Pri | Passi | Atteso | Previene |
+| --- | --- | --- | --- | --- |
+| BT-200 | 🟡 | Apri la tab Lista | Intestazione mostra "Questa settimana" + intervallo date corretto; freccia sinistra **disabilitata** | stato iniziale / regressione cap indietro |
+| BT-201 | 🔴 | Piano → freccia destra (settimana prossima) → aggiungi un piatto a un giorno vuoto → vai su Lista → tocca la freccia destra dell'intestazione | Intestazione passa a "Settimana prossima"; la lista mostrata è quella generata per quel piano e include gli ingredienti del piatto appena aggiunto | bug segnalato: "aggiungo un piatto alla settimana prossima e la lista non si aggiorna" — la Lista non aveva alcun modo di mostrare una settimana diversa da quella ISO corrente |
+| BT-202 | 🟡 | Su "Settimana prossima", tocca di nuovo la freccia destra | Il pulsante è disabilitato: non si naviga oltre una settimana nel futuro (deperibili) | cap a +1 settimana violato |
+| BT-203 | 🟡 | Da "Settimana prossima", tocca la freccia sinistra | Torna a "Questa settimana" con i dati corretti (nessun dato della settimana prossima residuo) | navigazione bidirezionale / stream non ripulito |
+| BT-204 | 🟡 | Vai su "Settimana prossima" quando quel piano è ancora vuoto (nessun piatto pianificato) | Stato vuoto standard ("Ancora niente in lista..."), **nessuna** `shopping_list`/`week_plan` creata solo navigando | creazione spuria di riga solo per aver "guardato" la settimana |
+
 ## Storico esecuzioni (compila a ogni giro)
 
 | Data | Build / Version ID | Smoke | Note / fail |

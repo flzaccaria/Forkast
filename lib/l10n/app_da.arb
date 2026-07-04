@@ -87,6 +87,8 @@
   "pickerEmptyCatalog": "Ingen retter i kataloget.",
   "pickerAlreadyInDinner": "Allerede i denne middag",
 
+  "listThisWeek": "Denne uge",
+  "listNextWeek": "Næste uge",
   "listEmpty": "Intet på listen endnu.\nPlanlæg nogle middage, så klarer jeg resten.",
   "listGeneratedEmpty": "Det genererede lag er tomt: denne uges plan har ingen retter med ingredienser.",
   "listModified": "ændret",

@@ -91,6 +91,8 @@
   "pickerEmptyCatalog": "Nessun piatto nel catalogo.",
   "pickerAlreadyInDinner": "Già in questa cena",
 
+  "listThisWeek": "Questa settimana",
+  "listNextWeek": "Settimana prossima",
   "listEmpty": "Ancora niente in lista.\nPianifica qualche cena e ci penso io.",
   "listGeneratedEmpty": "Lo strato generato è vuoto: il piano di questa settimana non ha piatti con ingredienti.",
   "listModified": "modificato",

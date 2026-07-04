@@ -98,6 +98,7 @@ Il sistema ruota attorno a cinque concetti collegati:
 | **FR-12** | Gli ingredienti identici provenienti da piatti diversi sono aggregati sommando le quantità in un'unica riga. La somma è sempre coerente perché una stessa voce di catalogo ha un'unica unità. |
 | **FR-13** | L'utente può effettuare un override manuale della lista: aggiungere, modificare o rimuovere righe a mano. |
 | **FR-21** | La lista è organizzata su **due strati**. Le righe generate dal piano si **rigenerano automaticamente** quando il piano cambia, **senza intervento né avviso** all'utente. Le aggiunte manuali, le spunte di acquisto e gli override a righe generate **persistono** alla rigenerazione. Un override resta **reversibile**: un comando "ripristina" riporta la riga al valore calcolato. *(Rispetto alla v0.5 cadono l'avviso di aggiornamento e l'opzione di rigenerazione manuale.)* |
+| **FR-32** | La schermata Lista permette di consultare, oltre alla lista della settimana corrente, anche quella della **settimana immediatamente successiva** (per fare la spesa nel weekend in vista della settimana ventura). La navigazione è limitata a **una sola settimana nel futuro**: non è possibile spingersi oltre, perché una pianificazione più anticipata esporrebbe la lista a ingredienti deperibili (verdure, carni, latticini) acquistati troppo presto. Ogni settimana ha la propria lista generata (FR-10/FR-21), indipendente; passare da una all'altra non modifica né rigenera quella dell'altra settimana. |
 
 ## 5. Impostazioni
 

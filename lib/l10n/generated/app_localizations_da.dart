@@ -261,6 +261,12 @@ class AppLocalizationsDa extends AppLocalizations {
   String get pickerAlreadyInDinner => 'Allerede i denne middag';
 
   @override
+  String get listThisWeek => 'Denne uge';
+
+  @override
+  String get listNextWeek => 'Næste uge';
+
+  @override
   String get listEmpty =>
       'Intet på listen endnu.\nPlanlæg nogle middage, så klarer jeg resten.';
 
