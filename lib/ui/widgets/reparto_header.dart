@@ -17,7 +17,7 @@ class RepartoDepartmentHeader extends StatelessWidget {
     final surfacePage = Theme.of(context).extension<ForkastTokens>()!.surfacePage;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
       color: surfacePage,
       child: Text(
         localizedReparto(dbKey, l).toUpperCase(),

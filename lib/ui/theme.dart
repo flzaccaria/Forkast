@@ -1,6 +1,21 @@
 import 'package:flutter/material.dart';
 
 // ---------------------------------------------------------------------------
+// Spacing tokens — shared list/scroll-view density and clearance values.
+// Centralized here so screens don't scatter their own magic numbers.
+// ---------------------------------------------------------------------------
+
+/// Bottom padding for scrollable lists that sit under a floating action
+/// button, so the FAB (56dp + its default 16dp margin) never covers the
+/// last item.
+const double kListFabClearance = 96;
+
+/// Vertical padding for dense one/two-line list rows (Ingredienti-style):
+/// tight enough to show ~7-8 rows on a standard phone while keeping the
+/// tap target comfortably above the 44-48dp minimum.
+const double kDenseRowVerticalPadding = 10;
+
+// ---------------------------------------------------------------------------
 // Design tokens — Forkast Design Brief v0.2 §1
 // ---------------------------------------------------------------------------
 

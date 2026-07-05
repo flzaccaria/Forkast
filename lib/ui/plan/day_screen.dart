@@ -148,6 +148,7 @@ class _DayScreenState extends State<DayScreen> {
           );
         }
         return ListView.separated(
+          padding: const EdgeInsets.only(bottom: kListFabClearance),
           itemCount: dishes.length,
           separatorBuilder: (_, __) => const Divider(height: 1),
           itemBuilder: (context, i) {

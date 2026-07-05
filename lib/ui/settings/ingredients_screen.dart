@@ -442,7 +442,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
       nameOf: (x) => normalizeForSearch(ingredientDisplayName(x.ingredient, locale)),
     );
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 80),
+      padding: const EdgeInsets.only(bottom: kListFabClearance),
       itemCount: entries.length,
       itemBuilder: (context, i) {
         final entry = entries[i];
@@ -467,7 +467,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
   ) {
     final sorted = _applySort(items, locale);
     return ListView.separated(
-      padding: const EdgeInsets.only(bottom: 80),
+      padding: const EdgeInsets.only(bottom: kListFabClearance),
       itemCount: sorted.length,
       separatorBuilder: (_, __) => Divider(
         height: 0.5,
@@ -505,6 +505,7 @@ class _IngredientTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
     final ing = item.ingredient;
     final unitLabel = ing.isQb
         ? l.quantoBasta
@@ -512,13 +513,34 @@ class _IngredientTile extends StatelessWidget {
     final subtitle = item.usageCount > 0
         ? '$unitLabel · ${l.ingredientsUsageCountLabel(item.usageCount)}'
         : unitLabel;
-    return ListTile(
-      title: Text(ingredientDisplayName(ing, locale)),
-      subtitle: Text(subtitle),
-      trailing: ing.isQb
-          ? const Icon(Icons.all_inclusive_outlined, size: 18)
-          : null,
+    return InkWell(
       onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: kDenseRowVerticalPadding,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(ingredientDisplayName(ing, locale),
+                      style: textTheme.bodyLarge),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: textTheme.bodySmall),
+                ],
+              ),
+            ),
+            if (ing.isQb) ...[
+              const SizedBox(width: 8),
+              const Icon(Icons.all_inclusive_outlined, size: 18),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

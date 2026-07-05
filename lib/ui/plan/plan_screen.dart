@@ -355,21 +355,28 @@ class _DayRow extends StatelessWidget {
     final locale = Localizations.localeOf(context).toString();
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
     final primary = Theme.of(context).colorScheme.primary;
+    final isEmpty = dishes.isEmpty;
+    // Empty days are shrunk and lightened relative to planned ones (avatar +
+    // padding scale down together) so a week with only a few dinners planned
+    // doesn't read as emptier than it is.
+    final avatarSize = isEmpty ? 36.0 : 44.0;
+    final verticalPadding = isEmpty ? 8.0 : 14.0;
     return InkWell(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: verticalPadding),
         decoration: isToday
             ? BoxDecoration(
                 color: primary.withValues(alpha: 0.06),
               )
             : null,
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment:
+              isEmpty ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           children: [
             Container(
-              width: 44,
-              height: 44,
+              width: avatarSize,
+              height: avatarSize,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: isToday ? primary : Colors.transparent,
@@ -381,7 +388,7 @@ class _DayRow extends StatelessWidget {
                   Text(
                     dayName,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: isEmpty ? 10 : 11,
                       fontWeight: FontWeight.w500,
                       color: isToday ? Colors.white : tokens.inkMuted,
                     ),
@@ -389,7 +396,7 @@ class _DayRow extends StatelessWidget {
                   Text(
                     '$dayNumber',
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: isEmpty ? 13 : 15,
                       fontWeight: FontWeight.w500,
                       color: isToday ? Colors.white : tokens.ink,
                     ),
@@ -399,15 +406,12 @@ class _DayRow extends StatelessWidget {
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: dishes.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Text(
-                        l.planNoDishes,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: tokens.inkMuted,
-                        ),
+              child: isEmpty
+                  ? Text(
+                      l.planNoDishes,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: tokens.inkMuted,
                       ),
                     )
                   : Column(

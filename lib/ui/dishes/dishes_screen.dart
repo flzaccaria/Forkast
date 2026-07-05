@@ -153,7 +153,7 @@ class _DishesScreenState extends State<DishesScreen> {
                 }
                 final dishes = _applySortAndFilter(raw);
                 return ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 80),
+                  padding: const EdgeInsets.only(bottom: kListFabClearance),
                   itemCount: dishes.length,
                   separatorBuilder: (_, __) => Divider(
                     height: 0.5,

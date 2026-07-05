@@ -404,7 +404,8 @@ class _ListContentState extends State<_ListContent> {
             onTapRow: _editGenerated,
           ),
           _ManualSection(repo: widget.repo, listId: widget.list.id),
-          const SliverToBoxAdapter(child: SizedBox(height: 80)),
+          const SliverToBoxAdapter(
+              child: SizedBox(height: kListFabClearance)),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
