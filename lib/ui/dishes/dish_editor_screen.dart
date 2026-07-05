@@ -15,6 +15,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 import '../theme.dart';
 import '../settings/ingredient_form.dart';
+import '../widgets/group_tag_chip.dart';
 import 'confirm_delete_dish.dart';
 
 class DishEditorScreen extends StatefulWidget {
@@ -293,8 +294,9 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
             spacing: 8,
             children: [
               for (final d in Difficulty.values)
-                ChoiceChip(
-                  label: Text(d.localizedLabel(l)),
+                GroupTagChip(
+                  kind: TagGroupKind.difficolta,
+                  label: d.localizedLabel(l),
                   selected: _difficulty == d,
                   onSelected: (sel) =>
                       setState(() => _difficulty = sel ? d : null),
@@ -309,8 +311,9 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
             spacing: 8,
             children: [
               for (final t in TimeEstimate.values)
-                ChoiceChip(
-                  label: Text(t.localizedLabel(l)),
+                GroupTagChip(
+                  kind: TagGroupKind.tempo,
+                  label: t.localizedLabel(l),
                   selected: _timeEstimate == t,
                   onSelected: (sel) =>
                       setState(() => _timeEstimate = sel ? t : null),
@@ -458,8 +461,9 @@ class _PortataSection extends StatelessWidget {
               spacing: 8,
               children: [
                 for (final tag in tags)
-                  ChoiceChip(
-                    label: Text(tag.name),
+                  GroupTagChip(
+                    kind: TagGroupKind.portata,
+                    label: tag.name,
                     selected: portataId == tag.id,
                     onSelected: (sel) =>
                         onPortataChanged(sel ? tag.id : null),

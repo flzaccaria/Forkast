@@ -266,12 +266,30 @@ InputDecorationTheme _inputTheme(Color border, Color ink) =>
       filled: false,
     );
 
-ChipThemeData _chipTheme(Color border, Color surface) => ChipThemeData(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: border, width: 0.5),
-      ),
+// Selected chips fill solid coral with a white label (mirrors Save/Confirm),
+// so "selected" is unambiguous everywhere a chip is used — dish filters,
+// the dish editor's Portata/Difficoltà/Tempo choices, ingredient filters.
+// Unselected chips keep a neutral outline. This is theme-wide on purpose:
+// every FilterChip/ChoiceChip in the app inherits it, so no screen can
+// silently fall back to the old grey-on-grey look.
+ChipThemeData _chipTheme(Color border, Color surface, Color primary, Color ink) =>
+    ChipThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      side: WidgetStateBorderSide.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return BorderSide(color: primary, width: 0.5);
+        }
+        return BorderSide(color: border, width: 0.5);
+      }),
       backgroundColor: surface,
+      selectedColor: primary,
+      checkmarkColor: Colors.white,
+      labelStyle: TextStyle(
+        color: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return Colors.white;
+          return ink;
+        }),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
     );
 
@@ -324,7 +342,7 @@ ThemeData _build(Brightness brightness) {
     listTileTheme: _listTileTheme(ink),
     floatingActionButtonTheme: _fabTheme(),
     inputDecorationTheme: _inputTheme(border, ink),
-    chipTheme: _chipTheme(border, surfaceCard),
+    chipTheme: _chipTheme(border, surfaceCard, _primary, ink),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: _primary,

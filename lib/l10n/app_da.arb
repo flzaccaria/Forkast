@@ -44,6 +44,11 @@
   "dishesEmptyState": "Ingen retter endnu.\nTryk + for at oprette den første.",
   "dishesNoResults": "Ingen retter fundet.",
   "filterAll": "Alle",
+  "dishesFilterTitle": "Filtre",
+  "dishesFilterReset": "Nulstil filtre",
+  "dishesResultCount": "{count, plural, =1{1 ret} other{{count} retter}}",
+  "@dishesResultCount": { "placeholders": { "count": { "type": "int" } } },
+  "dishesSortLabel": "Sortér efter",
 
   "dishEditorNewTitle": "Ny ret",
   "dishEditorEditTitle": "Rediger ret",

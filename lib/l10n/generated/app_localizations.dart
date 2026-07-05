@@ -334,6 +334,30 @@ abstract class AppLocalizations {
   /// **'Tutti'**
   String get filterAll;
 
+  /// No description provided for @dishesFilterTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Filtri'**
+  String get dishesFilterTitle;
+
+  /// No description provided for @dishesFilterReset.
+  ///
+  /// In it, this message translates to:
+  /// **'Azzera filtri'**
+  String get dishesFilterReset;
+
+  /// No description provided for @dishesResultCount.
+  ///
+  /// In it, this message translates to:
+  /// **'{count, plural, =1{1 piatto} other{{count} piatti}}'**
+  String dishesResultCount(int count);
+
+  /// No description provided for @dishesSortLabel.
+  ///
+  /// In it, this message translates to:
+  /// **'Ordina per'**
+  String get dishesSortLabel;
+
   /// No description provided for @dishEditorNewTitle.
   ///
   /// In it, this message translates to:

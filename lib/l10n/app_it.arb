@@ -44,6 +44,11 @@
   "dishesEmptyState": "Nessun piatto ancora.\nTocca + per creare il primo.",
   "dishesNoResults": "Nessun piatto trovato.",
   "filterAll": "Tutti",
+  "dishesFilterTitle": "Filtri",
+  "dishesFilterReset": "Azzera filtri",
+  "dishesResultCount": "{count, plural, =1{1 piatto} other{{count} piatti}}",
+  "@dishesResultCount": { "placeholders": { "count": { "type": "int" } } },
+  "dishesSortLabel": "Ordina per",
 
   "dishEditorNewTitle": "Nuovo piatto",
   "dishEditorEditTitle": "Modifica piatto",

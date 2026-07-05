@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/dish_enums.dart';
+import '../../core/dish_filter.dart';
 import '../../core/display_name.dart';
 import '../../core/l10n_enums.dart';
 import '../../core/last_planned.dart';
@@ -11,10 +12,9 @@ import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
+import '../widgets/group_tag_chip.dart';
 import 'confirm_delete_dish.dart';
 import 'dish_editor_screen.dart';
-
-enum _DishSort { name, leastRecent }
 
 class DishesScreen extends StatefulWidget {
   const DishesScreen({super.key});
@@ -29,11 +29,7 @@ class _DishesScreenState extends State<DishesScreen> {
   late Stream<List<DishWithLastPlanned>> _stream;
   final _searchController = TextEditingController();
   String _query = '';
-  String? _filterTagId;
-  Difficulty? _filterDifficulty;
-  TimeEstimate? _filterTime;
-  _DishSort _sort = _DishSort.name;
-  int? _notMadeSinceWeeks;
+  DishFilterState _filter = const DishFilterState();
 
   @override
   void didChangeDependencies() {
@@ -45,23 +41,20 @@ class _DishesScreenState extends State<DishesScreen> {
   }
 
   void _refreshStream() {
-    _stream = _repo.watchAllWithTagsAndLastPlanned(
-      query: _query,
-      tagId: _filterTagId,
-      difficulty: _filterDifficulty?.dbValue,
-      timeEstimate: _filterTime?.dbValue,
-    );
+    _stream = _repo.watchAllWithTagsAndLastPlanned(query: _query);
   }
 
-  List<DishWithLastPlanned> _applySortAndFilter(List<DishWithLastPlanned> items) {
-    var result = items;
-    if (_notMadeSinceWeeks != null) {
-      result = result.where((d) {
-        final w = weeksAgo(d.lastPlannedDate);
-        return w < 0 || w >= _notMadeSinceWeeks!;
-      }).toList();
-    }
-    if (_sort == _DishSort.leastRecent) {
+  List<DishWithLastPlanned> _applyFilterAndSort(
+      List<DishWithLastPlanned> items) {
+    var result = items
+        .where((d) => _filter.matches(
+              tagIds: d.tags.map((t) => t.id),
+              difficulty: d.dish.difficulty,
+              timeEstimate: d.dish.timeEstimate,
+              lastPlannedDate: d.lastPlannedDate,
+            ))
+        .toList();
+    if (_filter.sort == DishSort.leastRecent) {
       result = [...result]..sort((a, b) {
         final aw = a.lastPlannedDate?.millisecondsSinceEpoch ?? 0;
         final bw = b.lastPlannedDate?.millisecondsSinceEpoch ?? 0;
@@ -69,6 +62,22 @@ class _DishesScreenState extends State<DishesScreen> {
       });
     }
     return result;
+  }
+
+  void _resetFilters() {
+    setState(() => _filter = const DishFilterState());
+  }
+
+  Future<void> _openFilters() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _DishFilterSheet(
+        tagRepo: _tagRepo,
+        initial: _filter,
+        onApply: (f) => setState(() => _filter = f),
+      ),
+    );
   }
 
   @override
@@ -104,30 +113,10 @@ class _DishesScreenState extends State<DishesScreen> {
               },
             ),
           ),
-          _FilterBar(
-            tagRepo: _tagRepo,
-            selectedTagId: _filterTagId,
-            selectedDifficulty: _filterDifficulty,
-            selectedTime: _filterTime,
-            sort: _sort,
-            notMadeSinceWeeks: _notMadeSinceWeeks,
-            onTagSelected: (id) {
-              _filterTagId = id;
-              _refreshStream();
-              setState(() {});
-            },
-            onDifficultySelected: (d) {
-              _filterDifficulty = d;
-              _refreshStream();
-              setState(() {});
-            },
-            onTimeSelected: (t) {
-              _filterTime = t;
-              _refreshStream();
-              setState(() {});
-            },
-            onSortChanged: (s) => setState(() => _sort = s),
-            onNotMadeSinceChanged: (w) => setState(() => _notMadeSinceWeeks = w),
+          _DishToolbar(
+            hasFilters: _filter.hasActiveFilters,
+            onOpenFilters: _openFilters,
+            onResetFilters: _resetFilters,
           ),
           Expanded(
             child: StreamBuilder<List<DishWithLastPlanned>>(
@@ -151,35 +140,80 @@ class _DishesScreenState extends State<DishesScreen> {
                     ),
                   );
                 }
-                final dishes = _applySortAndFilter(raw);
-                return ListView.separated(
-                  padding: const EdgeInsets.only(bottom: kListFabClearance),
-                  itemCount: dishes.length,
-                  separatorBuilder: (_, __) => Divider(
-                    height: 0.5,
-                    indent: 20,
-                    endIndent: 20,
-                    color: tokens.border,
-                  ),
-                  itemBuilder: (context, i) {
-                    final item = dishes[i];
-                    return _DishRow(
-                      dish: item.dish,
-                      tags: item.tags,
-                      lastPlannedDate: item.lastPlannedDate,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              DishEditorScreen(dishId: item.dish.id),
+                final dishes = _applyFilterAndSort(raw);
+                if (dishes.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            l.dishesNoResults,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: tokens.inkMuted),
+                          ),
+                          if (_filter.hasActiveFilters) ...[
+                            const SizedBox(height: 12),
+                            TextButton.icon(
+                              onPressed: _resetFilters,
+                              icon: const Icon(Icons.filter_alt_off, size: 18),
+                              label: Text(l.dishesFilterReset),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                return Column(
+                  children: [
+                    if (_query.isNotEmpty || _filter.hasActiveFilters)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            l.dishesResultCount(dishes.length),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: tokens.inkMuted,
+                            ),
+                          ),
                         ),
                       ),
-                      onDismiss: () => confirmAndDeleteDish(
-                        context,
-                        repo: _repo,
-                        dishId: item.dish.id,
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.only(bottom: kListFabClearance),
+                        itemCount: dishes.length,
+                        separatorBuilder: (_, __) => Divider(
+                          height: 0.5,
+                          indent: 20,
+                          endIndent: 20,
+                          color: tokens.border,
+                        ),
+                        itemBuilder: (context, i) {
+                          final item = dishes[i];
+                          return _DishRow(
+                            dish: item.dish,
+                            tags: item.tags,
+                            lastPlannedDate: item.lastPlannedDate,
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    DishEditorScreen(dishId: item.dish.id),
+                              ),
+                            ),
+                            onDismiss: () => confirmAndDeleteDish(
+                              context,
+                              repo: _repo,
+                              dishId: item.dish.id,
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
+                    ),
+                  ],
                 );
               },
             ),
@@ -216,12 +250,22 @@ class _DishRow extends StatelessWidget {
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
     final chips = <Widget>[];
     for (final tag in tags) {
-      chips.add(_TagChip(tag: tag));
+      chips.add(GroupTagChip(kind: TagGroupKind.portata, label: tag.name));
     }
     final diff = Difficulty.tryParse(dish.difficulty);
-    if (diff != null) chips.add(_SmallChip(label: diff.localizedLabel(l)));
+    if (diff != null) {
+      chips.add(GroupTagChip(
+        kind: TagGroupKind.difficolta,
+        label: diff.localizedLabel(l),
+      ));
+    }
     final time = TimeEstimate.tryParse(dish.timeEstimate);
-    if (time != null) chips.add(_SmallChip(label: time.localizedLabel(l)));
+    if (time != null) {
+      chips.add(GroupTagChip(
+        kind: TagGroupKind.tempo,
+        label: time.localizedLabel(l),
+      ));
+    }
 
     return Dismissible(
       key: ValueKey(dish.id),
@@ -278,173 +322,245 @@ class _DishRow extends StatelessWidget {
   }
 }
 
-class _TagChip extends StatelessWidget {
-  const _TagChip({required this.tag});
+// ---------------------------------------------------------------------------
+// Toolbar: filter icon (badge when active) + reset
+// ---------------------------------------------------------------------------
 
-  final Tag tag;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<ForkastTokens>()!;
-    final color = tag.color != null
-        ? Color(int.parse('FF${tag.color}', radix: 16))
-        : Theme.of(context).colorScheme.primary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.25), width: 0.5),
-      ),
-      child: Text(
-        tag.name,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          color: tokens.ink,
-        ),
-      ),
-    );
-  }
-}
-
-class _SmallChip extends StatelessWidget {
-  const _SmallChip({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<ForkastTokens>()!;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: tokens.border.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          color: tokens.inkMuted,
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({
-    required this.tagRepo,
-    required this.selectedTagId,
-    required this.selectedDifficulty,
-    required this.selectedTime,
-    required this.sort,
-    required this.notMadeSinceWeeks,
-    required this.onTagSelected,
-    required this.onDifficultySelected,
-    required this.onTimeSelected,
-    required this.onSortChanged,
-    required this.onNotMadeSinceChanged,
+class _DishToolbar extends StatelessWidget {
+  const _DishToolbar({
+    required this.hasFilters,
+    required this.onOpenFilters,
+    required this.onResetFilters,
   });
 
-  final TagRepository tagRepo;
-  final String? selectedTagId;
-  final Difficulty? selectedDifficulty;
-  final TimeEstimate? selectedTime;
-  final _DishSort sort;
-  final int? notMadeSinceWeeks;
-  final ValueChanged<String?> onTagSelected;
-  final ValueChanged<Difficulty?> onDifficultySelected;
-  final ValueChanged<TimeEstimate?> onTimeSelected;
-  final ValueChanged<_DishSort> onSortChanged;
-  final ValueChanged<int?> onNotMadeSinceChanged;
+  final bool hasFilters;
+  final VoidCallback onOpenFilters;
+  final VoidCallback onResetFilters;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return StreamBuilder<List<Tag>>(
-      stream: tagRepo.watchByGroup(TagGroup.portata),
-      builder: (context, snapshot) {
-        final portate = snapshot.data ?? const [];
-        final hasFilters = portate.isNotEmpty;
-        if (!hasFilters &&
-            selectedDifficulty == null &&
-            selectedTime == null) {
-          return const SizedBox(height: 8);
-        }
-        return SizedBox(
-          height: 48,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  label: Text(l.filterAll),
-                  selected: selectedTagId == null &&
-                      selectedDifficulty == null &&
-                      selectedTime == null,
-                  onSelected: (_) {
-                    onTagSelected(null);
-                    onDifficultySelected(null);
-                    onTimeSelected(null);
-                  },
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Badge(
+            isLabelVisible: hasFilters,
+            child: IconButton(
+              icon: Icon(
+                hasFilters ? Icons.filter_alt : Icons.filter_alt_outlined,
+                size: 20,
               ),
-              for (final tag in portate)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text(tag.name),
-                    selected: selectedTagId == tag.id,
-                    onSelected: (sel) => onTagSelected(sel ? tag.id : null),
-                  ),
-                ),
-              for (final d in Difficulty.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text(d.localizedLabel(l)),
-                    selected: selectedDifficulty == d,
-                    onSelected: (sel) =>
-                        onDifficultySelected(sel ? d : null),
-                  ),
-                ),
-              for (final t in TimeEstimate.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text(t.localizedLabel(l)),
-                    selected: selectedTime == t,
-                    onSelected: (sel) => onTimeSelected(sel ? t : null),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  label: Text(l.dishSortLeastRecent),
-                  selected: sort == _DishSort.leastRecent,
-                  onSelected: (sel) => onSortChanged(
-                      sel ? _DishSort.leastRecent : _DishSort.name),
-                ),
-              ),
-              for (final w in [2, 4, 8])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text('${l.dishFilterNotMadeSince} ${l.dishFilterWeeks(w)}'),
-                    selected: notMadeSinceWeeks == w,
-                    onSelected: (sel) =>
-                        onNotMadeSinceChanged(sel ? w : null),
-                  ),
-                ),
-            ],
+              tooltip: l.dishesFilterTitle,
+              onPressed: onOpenFilters,
+            ),
           ),
-        );
-      },
+          if (hasFilters)
+            IconButton(
+              icon: const Icon(Icons.filter_alt_off, size: 18),
+              tooltip: l.dishesFilterReset,
+              onPressed: onResetFilters,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Filter bottom sheet (FR-15, FR-25): Portata/Difficoltà/Tempo multi-select
+// in OR per group, recency threshold, sort — batch-applied via Confirm,
+// same pattern as the Ingredienti filter sheet.
+// ---------------------------------------------------------------------------
+
+class _DishFilterSheet extends StatefulWidget {
+  const _DishFilterSheet({
+    required this.tagRepo,
+    required this.initial,
+    required this.onApply,
+  });
+
+  final TagRepository tagRepo;
+  final DishFilterState initial;
+  final ValueChanged<DishFilterState> onApply;
+
+  @override
+  State<_DishFilterSheet> createState() => _DishFilterSheetState();
+}
+
+class _DishFilterSheetState extends State<_DishFilterSheet> {
+  late final Set<String> _portataIds = Set.of(widget.initial.portataIds);
+  late final Set<Difficulty> _difficulties = Set.of(widget.initial.difficulties);
+  late final Set<TimeEstimate> _times = Set.of(widget.initial.times);
+  late int? _notMadeSinceWeeks = widget.initial.notMadeSinceWeeks;
+  late DishSort _sort = widget.initial.sort;
+
+  void _apply() {
+    widget.onApply(DishFilterState(
+      portataIds: _portataIds,
+      difficulties: _difficulties,
+      times: _times,
+      notMadeSinceWeeks: _notMadeSinceWeeks,
+      sort: _sort,
+    ));
+    Navigator.of(context).pop();
+  }
+
+  void _reset() {
+    setState(() {
+      _portataIds.clear();
+      _difficulties.clear();
+      _times.clear();
+      _notMadeSinceWeeks = null;
+      _sort = DishSort.name;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Row(
+              children: [
+                Text(l.dishesFilterTitle,
+                    style: Theme.of(context).textTheme.titleLarge),
+                const Spacer(),
+                TextButton(onPressed: _reset, child: Text(l.dishesFilterReset)),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            Text(l.dishEditorCourse,
+                style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            StreamBuilder<List<Tag>>(
+              stream: widget.tagRepo.watchByGroup(TagGroup.portata),
+              builder: (context, snapshot) {
+                final tags = snapshot.data ?? const [];
+                if (tags.isEmpty) {
+                  return Text(
+                    l.dishEditorNoCoursesDefined,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  );
+                }
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final tag in tags)
+                      GroupTagChip(
+                        kind: TagGroupKind.portata,
+                        label: tag.name,
+                        selected: _portataIds.contains(tag.id),
+                        onSelected: (sel) => setState(() {
+                          if (sel) {
+                            _portataIds.add(tag.id);
+                          } else {
+                            _portataIds.remove(tag.id);
+                          }
+                        }),
+                      ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+
+            Text(l.dishEditorDifficulty,
+                style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final d in Difficulty.values)
+                  GroupTagChip(
+                    kind: TagGroupKind.difficolta,
+                    label: d.localizedLabel(l),
+                    selected: _difficulties.contains(d),
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _difficulties.add(d);
+                      } else {
+                        _difficulties.remove(d);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            Text(l.dishEditorTime,
+                style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final t in TimeEstimate.values)
+                  GroupTagChip(
+                    kind: TagGroupKind.tempo,
+                    label: t.localizedLabel(l),
+                    selected: _times.contains(t),
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _times.add(t);
+                      } else {
+                        _times.remove(t);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            Text(l.dishLastPlannedLabel,
+                style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final w in [2, 4, 8])
+                  ChoiceChip(
+                    label: Text('${l.dishFilterNotMadeSince} ${l.dishFilterWeeks(w)}'),
+                    selected: _notMadeSinceWeeks == w,
+                    onSelected: (sel) =>
+                        setState(() => _notMadeSinceWeeks = sel ? w : null),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            Text(l.dishesSortLabel,
+                style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text(l.ingredientsSortName),
+                  selected: _sort == DishSort.name,
+                  onSelected: (_) => setState(() => _sort = DishSort.name),
+                ),
+                ChoiceChip(
+                  label: Text(l.dishSortLeastRecent),
+                  selected: _sort == DishSort.leastRecent,
+                  onSelected: (_) => setState(() => _sort = DishSort.leastRecent),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            FilledButton(onPressed: _apply, child: Text(l.confirm)),
+          ],
+        ),
+      ),
     );
   }
 }

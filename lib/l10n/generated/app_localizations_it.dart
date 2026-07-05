@@ -131,6 +131,26 @@ class AppLocalizationsIt extends AppLocalizations {
   String get filterAll => 'Tutti';
 
   @override
+  String get dishesFilterTitle => 'Filtri';
+
+  @override
+  String get dishesFilterReset => 'Azzera filtri';
+
+  @override
+  String dishesResultCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count piatti',
+      one: '1 piatto',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dishesSortLabel => 'Ordina per';
+
+  @override
   String get dishEditorNewTitle => 'Nuovo piatto';
 
   @override

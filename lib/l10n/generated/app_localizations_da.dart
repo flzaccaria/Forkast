@@ -128,6 +128,26 @@ class AppLocalizationsDa extends AppLocalizations {
   String get filterAll => 'Alle';
 
   @override
+  String get dishesFilterTitle => 'Filtre';
+
+  @override
+  String get dishesFilterReset => 'Nulstil filtre';
+
+  @override
+  String dishesResultCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count retter',
+      one: '1 ret',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dishesSortLabel => 'Sortér efter';
+
+  @override
   String get dishEditorNewTitle => 'Ny ret';
 
   @override

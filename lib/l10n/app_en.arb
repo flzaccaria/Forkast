@@ -44,6 +44,11 @@
   "dishesEmptyState": "No dishes yet.\nTap + to create the first one.",
   "dishesNoResults": "No dishes found.",
   "filterAll": "All",
+  "dishesFilterTitle": "Filters",
+  "dishesFilterReset": "Clear filters",
+  "dishesResultCount": "{count, plural, =1{1 dish} other{{count} dishes}}",
+  "@dishesResultCount": { "placeholders": { "count": { "type": "int" } } },
+  "dishesSortLabel": "Sort by",
 
   "dishEditorNewTitle": "New dish",
   "dishEditorEditTitle": "Edit dish",
