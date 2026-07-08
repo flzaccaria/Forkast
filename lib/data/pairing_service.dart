@@ -24,12 +24,20 @@ class PairingService {
   /// Second device: redeems the code and joins the inviter's household.
   /// Returns the adopted `household_id`. Throws [PairingException] with a
   /// readable reason on error.
+  ///
+  /// Contract (see migration 00017): the RPC returns the household UUID on
+  /// success, **null** on an invalid/expired code (deliberate — the server must
+  /// commit its brute-force counter, and a raised exception would roll it back),
+  /// and raises `too_many_attempts` while the device is throttled.
   Future<String> redeemCode(String code) async {
     try {
       final res = await _client.rpc(
         'redeem_pairing_code',
         params: {'p_code': normalizeCode(code)},
       );
+      if (res == null) {
+        throw PairingException('Codice non valido o scaduto.');
+      }
       return res as String;
     } on PostgrestException catch (e) {
       throw PairingException.fromPostgrest(e);
@@ -67,6 +75,11 @@ class PairingException implements Exception {
 
   factory PairingException.fromPostgrest(PostgrestException e) {
     final reason = e.message;
+    if (reason.contains('too_many_attempts')) {
+      return PairingException(
+          'Troppi tentativi. Attendi qualche minuto e riprova.');
+    }
+    // Defensive: older deployments raised this instead of returning null.
     if (reason.contains('invalid_or_expired_code')) {
       return PairingException('Codice non valido o scaduto.');
     }

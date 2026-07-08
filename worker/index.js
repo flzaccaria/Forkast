@@ -1,9 +1,61 @@
-// Cloudflare Worker that injects Cross-Origin Isolation headers.
-// Required for SharedArrayBuffer, which PowerSync's SQLite WASM needs.
-// Uses "credentialless" (not "require-corp") so cross-origin resources
-// like CanvasKit (gstatic) and the passkeys bundle (GitHub) still load.
+// Cloudflare Worker that injects Cross-Origin Isolation + security headers.
+//
+// Cross-Origin Isolation (COOP/COEP/CORP) is required for SharedArrayBuffer,
+// which PowerSync's SQLite WASM needs. We use "credentialless" (not
+// "require-corp") so cross-origin resources like CanvasKit (gstatic) still load.
+//
+// Security headers (P2.2) are added on document (HTML) responses only; the
+// critical asset path (.worker.js / .wasm) is left untouched apart from the
+// isolation + cache headers it already needs.
 
 const CRITICAL_ASSET_RE = /\.(worker\.js|wasm)$/;
+
+// Content-Security-Policy tuned for Flutter Web (CanvasKit renderer) + Supabase
+// + PowerSync. Shipped in REPORT-ONLY first (see the header name below): it
+// surfaces violations in the browser console without blocking, so the policy
+// can be tightened against a real deployment before enforcing.
+//
+// To ENFORCE: rename the response header from
+//   'Content-Security-Policy-Report-Only'  ->  'Content-Security-Policy'
+// after confirming the console shows no blocking violations (acceptance: app +
+// sync work, no CSP errors). Consider narrowing the wildcard origins below to
+// the exact Supabase project + PowerSync instance hosts at that point.
+//
+// Notes on the directives:
+//  - 'wasm-unsafe-eval' + gstatic: CanvasKit loads canvaskit.js (script) and
+//    canvaskit.wasm (fetch) from https://www.gstatic.com and compiles WASM.
+//  - 'unsafe-inline' style: Flutter injects inline <style> for its glass pane.
+//  - blob:/worker-src: PowerSync spins up web workers, some from blob: URLs.
+//  - connect-src: Supabase REST/Realtime (https + wss) and the PowerSync
+//    streaming endpoint (journeyapps.com). Wildcards keep this deploy-agnostic.
+const CSP = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  "child-src 'self' blob:",
+  "connect-src 'self' https://www.gstatic.com " +
+    "https://*.supabase.co wss://*.supabase.co " +
+    "https://*.journeyapps.com wss://*.journeyapps.com",
+  "manifest-src 'self'",
+].join('; ');
+
+const PERMISSIONS_POLICY = [
+  'accelerometer=()',
+  'camera=()',
+  'geolocation=()',
+  'gyroscope=()',
+  'magnetometer=()',
+  'microphone=()',
+  'payment=()',
+  'usb=()',
+].join(', ');
 
 export default {
   async fetch(request, env) {
@@ -24,12 +76,33 @@ export default {
     const response = await env.ASSETS.fetch(req);
     const newResponse = new Response(response.body, response);
 
+    // Cross-origin isolation (unchanged — required by PowerSync WASM).
     newResponse.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
     newResponse.headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
     newResponse.headers.set('Cross-Origin-Resource-Policy', 'same-origin');
 
+    // Safe on every response: stop MIME sniffing of scripts/wasm/json.
+    newResponse.headers.set('X-Content-Type-Options', 'nosniff');
+
     if (isCriticalAsset) {
       newResponse.headers.set('Cache-Control', 'no-cache');
+    }
+
+    // Document-only security headers. Detect an HTML navigation by content
+    // type so we never attach CSP to assets/JSON/wasm.
+    const contentType = newResponse.headers.get('content-type') || '';
+    if (contentType.includes('text/html')) {
+      // Report-only first; flip the header name to enforce once verified.
+      newResponse.headers.set('Content-Security-Policy-Report-Only', CSP);
+      newResponse.headers.set(
+        'Strict-Transport-Security',
+        'max-age=63072000; includeSubDomains; preload',
+      );
+      newResponse.headers.set(
+        'Referrer-Policy',
+        'strict-origin-when-cross-origin',
+      );
+      newResponse.headers.set('Permissions-Policy', PERMISSIONS_POLICY);
     }
 
     return newResponse;

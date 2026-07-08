@@ -1,4 +1,4 @@
-name: Deploy web to Cloudflare Pages
+name: Deploy web to Cloudflare Workers
 
 on:
   push:
@@ -8,6 +8,14 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # TODO(P3.2 — gate di approvazione manuale sul deploy):
+    #   1. GitHub → Settings → Environments → New environment → "production"
+    #   2. nell'environment aggiungi "Required reviewers" (te stesso)
+    #   3. riabilita qui la riga seguente:
+    #        environment: production
+    #   Da quel momento ogni deploy (anche su push a main) attende l'approvazione.
+    #   Senza l'environment la riga fa segnalare il linter e il gate non esiste,
+    #   quindi la teniamo commentata finché l'environment non è creato.
     permissions:
       contents: read
       deployments: write
@@ -33,7 +41,7 @@ jobs:
             --dart-define=POWERSYNC_URL=${{ secrets.POWERSYNC_URL }} \
             --dart-define=APP_URL=${{ secrets.APP_URL }}
 
-      - name: Deploy su Cloudflare
+      - name: Deploy del Worker su Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

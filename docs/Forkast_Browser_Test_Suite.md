@@ -60,6 +60,8 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-03 | 🔴 | Network: POST su `/rest/v1/ingredient` durante il seed | Status 201, **nessun 400/403** | 23502, RLS recursion 42P17 |
 | BT-04 | 🟡 | Conta le POST di upload del seed | **Poche** richieste (upsert in blocco), non ~190 | upload riga-per-riga lento |
 | BT-05 | 🟡 | Crea un ingrediente, controlla Supabase `ingredient` | Riga presente entro ~30s | coda bloccata da op fatale |
+| BT-06 | 🟡 | Response del document HTML: header di sicurezza | `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy-Report-Only` presenti; COOP/COEP invariati | P2.2 security headers nel Worker |
+| BT-07 | 🟡 | Console del browser sul primo caricamento | **Zero** violazioni CSP bloccanti (siamo in Report-Only: eventuali report non devono corrispondere a risorse davvero necessarie) prima di passare a enforce | P2.2 CSP tarata su CanvasKit/Supabase/PowerSync |
 
 ## 2. Reattività (stesso dispositivo, MAI fare refresh)
 
@@ -108,6 +110,12 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-52 | 🟡 | Dopo l'abbinamento, fai refresh sul telefono | Resta sull'app, **non** torna ad "Abbina"; URL senza `?code=` | replaceState deep-link |
 | BT-53 | 🔴 | Device B inserisce il codice → si unisce | B vede **solo** i dati di A (niente set vuoto "suo" in più) | doppio household |
 | BT-54 | 🔴 | Modifica su A → osserva B (e viceversa), senza refresh | Si propaga entro pochi secondi nei due sensi | bridge sync / coda |
+| BT-55 | 🔴 | Con un JWT anonimo (es. `curl` con anon key + access token) fai `GET /rest/v1/pairing_code?select=*` | 0 righe / `permission denied` — nessun codice di altre famiglie leggibile | P0.1 pairing_code senza RLS (migration 00015) |
+| BT-56 | 🔴 | Con un JWT anonimo, `POST /rest/v1/membership` con un `household_id` di cui NON sei membro | Rifiutato (403 / `42501`); bootstrap e redeem del codice continuano a funzionare | P0.2 self-join in membership_insert (migration 00016) |
+| BT-57 | 🟡 | Loop di redeem con ~6 codici casuali sbagliati dallo stesso device | Dopo 5 tentativi falliti in 10 min → `too_many_attempts` (blocco ~15 min); il messaggio UI è "Troppi tentativi", non il generico | P1.1 throttle brute-force (migration 00017) |
+| BT-58 | 🟡 | Device A genera un codice, poi ne genera un secondo; prova a redimere il **primo** | Il primo codice non è più valido (uno solo attivo per household) | P1.1 single-active-code (migration 00017) |
+| BT-59 | 🟡 | Con un JWT anonimo, `PATCH /rest/v1/membership?id=eq.<tua>` con `{"role":"owner"}` | Rifiutato (`membership_immutable_field`); il ruolo non cambia | P2.1 anti-escalation (migration 00018) |
+| BT-60b | 🟡 | Con un JWT anonimo, `DELETE /rest/v1/membership?id=eq.<unico membro>` sul tuo household a singolo device | Rifiutato (`cannot_remove_last_member`); bootstrap/pairing intatti | P2.1 no last-member delete (migration 00018) |
 
 ## 7. Eliminazione e protezioni (FR-16/17)
 
@@ -175,6 +183,8 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-130 | 🟡 | Crea un piatto con un URL ricetta (es. `https://example.com/ricetta`) → salva → riaprilo | Il campo "Link alla ricetta" mostra l'URL salvato | C: recipe_url non persistito |
 | BT-131 | 🟡 | Piatto con URL → tap sull'icona di apertura | Si apre il browser esterno con l'URL | C: url_launcher non funziona |
 | BT-132 | 🟡 | Crea un piatto **senza** URL ricetta | Il campo resta vuoto, nessuna icona di apertura | C: campo obbligatorio per errore |
+| BT-133 | 🟡 | Inserisci `javascript:alert(1)` (o `file:///etc/passwd`) come URL → tap apertura | **Non** apre nulla; SnackBar "Link non valido: usa un indirizzo http(s)" | P2.3 allowlist schema recipe_url |
+| BT-134 | ⚪ | Inserisci `example.com/ricetta` senza schema → tap apertura | Apre `https://example.com/ricetta` (schema aggiunto) | P2.3 prepend https solo se sicuro |
 
 ## 14. Autocomplete ingredienti nell'editor piatto (D3)
 

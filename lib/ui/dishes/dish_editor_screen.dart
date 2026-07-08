@@ -7,6 +7,7 @@ import '../../core/dish_enums.dart';
 import '../../core/display_name.dart';
 import '../../core/l10n_enums.dart';
 import '../../core/qty_format.dart';
+import '../../core/recipe_url.dart';
 import '../../data/database.dart';
 import '../../data/repositories/dish_repository.dart';
 import '../../data/repositories/ingredient_repository.dart';
@@ -102,12 +103,19 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
   }
 
   Future<void> _openRecipeUrl() async {
-    final url = _recipeUrlController.text.trim();
-    if (url.isEmpty) return;
-    final uri = Uri.tryParse(url.startsWith('http') ? url : 'https://$url');
-    if (uri != null) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    // P2.3: only http/https URLs with a host are ever opened. parseRecipeUri
+    // rejects javascript:/data:/file:/… so launchUrl never sees them.
+    final uri = parseRecipeUri(_recipeUrlController.text);
+    if (uri == null) {
+      if (mounted) {
+        final l = AppLocalizations.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l.dishEditorInvalidRecipeUrl)),
+        );
+      }
+      return;
     }
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   Future<void> _pickIngredient() async {

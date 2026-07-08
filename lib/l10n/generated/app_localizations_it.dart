@@ -61,6 +61,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get bootstrapError => 'Errore di avvio';
 
   @override
+  String get bootstrapErrorGeneric =>
+      'Si è verificato un errore imprevisto all\'avvio. Controlla la connessione e riavvia l\'app.';
+
+  @override
   String get settingsTitle => 'Impostazioni';
 
   @override
@@ -161,6 +165,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get dishEditorRecipeUrl => 'Link alla ricetta';
+
+  @override
+  String get dishEditorInvalidRecipeUrl =>
+      'Link non valido: usa un indirizzo http(s).';
 
   @override
   String get dishEditorNameRequired => 'Inserisci il nome del piatto';

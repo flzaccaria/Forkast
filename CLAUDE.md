@@ -160,6 +160,23 @@ Migration `00006` introduces `auth_household_ids()`, a `SECURITY DEFINER` functi
 
 ---
 
+## Security hardening (threat model: anon key is public)
+
+The anon key ships in the bundle and the identity is an anonymous Supabase user (`device_id = auth.uid()`), so **anyone can obtain an `authenticated` JWT**. RLS + the `SECURITY DEFINER` RPCs are the *only* real access control. Every policy must be read as "`authenticated` ≈ all of the internet".
+
+- **`pairing_code` RLS lockdown** (migration `00015`, P0.1): the table shipped **without RLS**, so any holder of the anon key could `SELECT` every household's active codes and redeem onto an arbitrary household. Fix: `ENABLE ROW LEVEL SECURITY` with **no policy** (deny-all for non-owner) + `REVOKE ALL … FROM anon, authenticated`. `create/redeem_pairing_code()` are `SECURITY DEFINER` (run as owner, bypass RLS), so pairing still works with no table grant. `pairing_code` is also excluded from PowerSync (never synced), so the lockdown cannot break sync.
+- **`membership_insert` self-join closed** (migration `00016`, P0.2): the `00006` policy allowed `device_id = auth.uid()`, which let any device insert itself into **any** household by UUID — a pairing bypass / household takeover. Fix: `WITH CHECK (household_id IN (SELECT auth_household_ids()))` only. Bootstrap and pairing insert membership inside `SECURITY DEFINER` functions (bypass RLS); the client never inserts membership locally (it arrives via sync-down), so removing the branch breaks neither.
+- **Membership anti-escalation** (migration `00018`, P2.1): a `BEFORE UPDATE/DELETE` trigger `membership_guard()` makes membership rows **immutable from the client** (no `role`/`device_id`/`household_id` change) and blocks deleting the **last member** of a household. The trigger is SECURITY INVOKER and enforces **only for the `authenticated`/`anon` roles**; the `SECURITY DEFINER` RPCs run as the owner and are exempt — critical because `redeem_pairing_code` legitimately deletes a device's old, last (empty-household) membership while re-homing it. No `owner` role was introduced (phase-1 = trusted family); a full role model is deferred (see Open points). Limitation: a member can still remove *another* (non-last) member — acceptable in the family phase, revisit before opening wider.
+
+- **Worker security headers** (`worker/index.js`, P2.2): document (HTML) responses now carry `Content-Security-Policy-Report-Only` (tuned for CanvasKit + Supabase + PowerSync), `Strict-Transport-Security` (2y, preload), `Referrer-Policy: strict-origin-when-cross-origin`, and a minimal `Permissions-Policy`; `X-Content-Type-Options: nosniff` is on every response; `frame-ancestors 'none'` is inside the CSP. The COOP/COEP/CORP isolation headers (required by PowerSync WASM) and the `.worker.js`/`.wasm` critical-asset path are unchanged. **CSP ships report-only on purpose** — flip the header name to `Content-Security-Policy` to enforce once the console shows no blocking violations (the CSP allows `'wasm-unsafe-eval'`, gstatic, and `blob:` workers, which Flutter/PowerSync need). Wildcard origins (`*.supabase.co`, `*.journeyapps.com`) keep it deploy-agnostic; narrow them to exact hosts when enforcing.
+
+- **Uniform `WITH CHECK`** (migration `00019`, P3.2): `list_recurring_exclusion`'s UPDATE policy had `USING` but no `WITH CHECK` (an update could rewrite `household_id` out of scope). Added, aligning every write policy across all tables.
+- **Secret hygiene & CI** (P3.2): `.gitignore` now covers `env.json`, `env.*.json`, `.env`, `.env.*`, `.dev.vars*` (none were ever committed — verified). The deploy workflow (`.github/workflows/deploy.yml`) is renamed to reflect it deploys a **Worker** (not Pages). The manual-approval gate (`environment: production`) is left as a **commented TODO** in the workflow: it requires a GitHub Environment named `production` (Settings → Environments) with "Required reviewers" — create it and uncomment the line to gate every deploy. Until then the deploy runs on every push to `main` (unchanged).
+
+> **Invariant for future migrations**: never re-introduce a `device_id = auth.uid()` write path on `membership`, and never create a table without RLS. New tables get RLS + policies with an explicit `WITH CHECK` on every write (`SELECT/INSERT/UPDATE/DELETE`). Privileged cross-household writes go through a `SECURITY DEFINER` RPC, not a permissive policy.
+
+---
+
 ## Household bootstrap & device pairing — DONE
 
 Both operations use server-side `SECURITY DEFINER` functions because RLS blocks a device that is not yet a member from writing to `household`/`membership` (chicken-and-egg). See `docs/bootstrap_household.md` for the full rationale.
@@ -170,7 +187,8 @@ Both operations use server-side `SECURITY DEFINER` functions because RLS blocks 
 - Offline fallback: if the RPC fails for network, `BootstrapException` is thrown; the app shows an error screen and retries on next restart. The first launch always requires network (anonymous sign-in).
 
 ### Pairing (second device)
-- Postgres functions `create_pairing_code()` and `redeem_pairing_code(p_code)` (`supabase/migrations/00002_pairing.sql`): encapsulate the only other privileged writes. `pairing_code` stays server-side, excluded from PowerSync.
+- Postgres functions `create_pairing_code()` and `redeem_pairing_code(p_code)` (`supabase/migrations/00002_pairing.sql`, hardened in `00017`): encapsulate the only other privileged writes. `pairing_code` stays server-side, excluded from PowerSync, and is RLS-locked (migration `00015`).
+- **Brute-force hardening** (migration `00017`, P1.1): the 6-digit code stays (easy to dictate) but is now generated from `gen_random_uuid()` (core CSPRNG — not pgcrypto's `gen_random_bytes`, which sits in the `extensions` schema and won't resolve under `search_path = public`). On create, the household's previous code is invalidated (**one active code per household**) and stale codes are swept. `redeem_pairing_code` is **throttled** per device via the server-only `pairing_attempt` table (RLS-locked, never synced): 5 failed attempts in a 10-min window → 15-min lockout (`too_many_attempts`). **Contract change**: redeem now returns the household UUID on success and **NULL on an invalid code** (a RAISE would roll back the failure counter); `PairingService.redeemCode` maps NULL → "codice non valido". ⚠️ **The throttle is per-device (`auth.uid()`); anonymous sign-in mints identities for free, so it is only fully effective combined with P1.3 (CAPTCHA/attestation on anon sign-in).**
 - Join model: the second phone **adopts the inviter's household** and abandons its own (empty) bootstrap one; blocked if it already has its own data.
 - Client: `lib/data/pairing_service.dart` (`rpc()` wrapper), `PairingScreen` (show code + QR / enter code), `householdId` switchable at runtime via `AppScope.onHouseholdChanged`.
 - **QR payload**: `https://<APP_URL>?code=123456` (compile-time `APP_URL` via `--dart-define`, defined in `lib/config.dart`; fallback: raw 6 digits if `APP_URL` is empty). `APP_URL` should point to the Cloudflare Workers deployment (e.g. `https://your-app.workers.dev`). The system camera reads the QR, opens the PWA, the `?code=` param pre-fills the code field and opens the "Inserisci codice" tab. Manual entry remains the primary input method.
@@ -222,7 +240,8 @@ Stored as nullable TEXT columns `difficulty` and `time_estimate` on `dish` (Supa
 `dish.recipe_url` — optional TEXT column (Supabase/drift migration `00013`, PowerSync schema updated). Stores a link to an external recipe.
 
 - **Editor**: `DishEditorScreen` shows a URL text field below the name. When non-empty, a tap icon opens the URL in the external browser via `url_launcher`.
-- **Validation**: light — the field accepts any text; if it lacks a scheme prefix, `https://` is prepended before launching.
+- **Validation & scheme allowlist** (P2.3): opening goes through `parseRecipeUri()` in `lib/core/recipe_url.dart` (pure, unit-tested). Only **`http`/`https` with a non-empty host** is ever handed to `launchUrl`; `javascript:`, `data:`, `file:`, `mailto:`, etc. are rejected (a dangerous scheme is never "fixed" by prepending https). A missing scheme gets `https://` prepended. Invalid input → a localized SnackBar (`dishEditorInvalidRecipeUrl`), never a launch. The field still stores arbitrary text; validation is at open-time.
+- **SSRF design note (future importer)**: a planned "paste a URL → import recipe (JSON-LD)" feature must **not** fetch arbitrary URLs server-side without SSRF protections — block private/link-local/loopback IP ranges, disallow redirects to internal hosts, enforce a timeout and response-size cap, and keep the `http(s)`-only scheme allowlist. Prefer fetching client-side or via a hardened, allowlisted proxy. Do not send the anon-key/JWT to the fetched origin.
 - **Sync**: the field syncs like any other dish column (PowerSync ↔ Supabase). No special handling.
 
 ---
@@ -323,12 +342,16 @@ The ingredient picker in `DishEditorScreen` (`_IngredientPicker`) provides:
 
 ## Open points (flag, don't decide on your own)
 
-- None at the moment.
+### Outstanding security config (manual — dashboard only, no code)
+These are **not done**. They cannot be applied from the repo; they are Supabase/PowerSync dashboard changes. Do them before any use beyond the trusted family circle. Log the outcome (date + confirmation) here when completed.
+
+- **P1.2 — JWT asymmetric (JWKS) migration** — status: ⛔ NOT DONE. Follow `docs/auth_jwt_migration.md`: switch Supabase JWT from the shared HS256 secret to asymmetric ES256, configure PowerSync to verify via the JWKS endpoint, then **rotate and remove the shared secret**. Acceptance: PowerSync verifies tokens via JWKS; the shared secret is configured nowhere; a clean device reaches "Connected" with no auth errors. *(Record here: date + "Connected OK on clean device".)*
+- **P1.3 — Anti-abuse on anonymous sign-in** — status: ⛔ NOT DONE. Enable CAPTCHA/attestation on anonymous sign-in in Supabase Auth and verify platform rate limits. This is the **prerequisite that makes the P1.1 pairing throttle actually effective** (without it, an attacker mints fresh device identities for free and sidesteps the per-device lockout). Acceptance: anonymous sign-in requires CAPTCHA/attestation; documented choice + date here.
 
 ### Resolved
 - "Copy previous week" onto a non-empty week (FR-19): the user chooses **replace or add** at copy time.
 - Removing a tag in use (FR-14): **protected** (blocked if in use, shows the count), consistent with FR-17.
-- Legacy JWT authentication: HS256→ES256/JWKS migration guide in `docs/auth_jwt_migration.md`. Dashboard configuration only, no code changes.
+- Legacy JWT authentication: HS256→ES256/JWKS migration **guide** written in `docs/auth_jwt_migration.md` (dashboard config only, no code changes). ⚠️ The guide exists but the **config is not applied** — tracked as P1.2 under "Outstanding security config" above.
 - Ordering the list by aisle: **fixed list** of aisles in `lib/core/reparto.dart`, nullable `ingredient.category` field (migration `00003`); the shopping list is grouped by aisle in the order of the in-store route.
 - Whether the course is mandatory: **stays optional** (product decision). A dish can be saved without a course.
 - Shopping list only ever showing the current week, with no way to shop ahead for next week (FR-32): resolved by capping List screen browsing at **one week in the future** (perishables make further-ahead planning pointless), not open-ended navigation like the plan screen's history.

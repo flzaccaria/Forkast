@@ -20,6 +20,7 @@
 
   "bootstrapMissingConfig": "Missing configuration. Launch with --dart-define for SUPABASE_URL, SUPABASE_ANON_KEY and POWERSYNC_URL.",
   "bootstrapError": "Startup error",
+  "bootstrapErrorGeneric": "An unexpected error occurred at startup. Check your connection and restart the app.",
 
   "settingsTitle": "Settings",
   "settingsPlanning": "Planning",
@@ -54,6 +55,7 @@
   "dishEditorEditTitle": "Edit dish",
   "dishEditorNameLabel": "Dish name",
   "dishEditorRecipeUrl": "Recipe link",
+  "dishEditorInvalidRecipeUrl": "Invalid link: use an http(s) address.",
   "dishEditorNameRequired": "Enter the dish name",
   "dishEditorInvalidQty": "Invalid quantity for {name}",
   "dishEditorSaveError": "Error saving dish",

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -167,6 +168,11 @@ class _BootstrapErrorScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    // BootstrapException carries a message written for the user; anything else
+    // is unexpected and must not leak internals in release (P3.1). Raw error
+    // text + stack trace are shown only in debug builds.
+    final userMessage =
+        error is BootstrapException ? error.toString() : l.bootstrapErrorGeneric;
     return Scaffold(
       appBar: AppBar(title: Text(l.bootstrapError)),
       body: SingleChildScrollView(
@@ -175,15 +181,23 @@ class _BootstrapErrorScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SelectableText(
-              error.toString(),
+              userMessage,
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 16),
-            if (stackTrace != null)
+            if (kDebugMode) ...[
+              const SizedBox(height: 16),
               SelectableText(
-                stackTrace.toString(),
-                style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                error.toString(),
+                style: const TextStyle(fontSize: 12),
               ),
+              if (stackTrace != null) ...[
+                const SizedBox(height: 8),
+                SelectableText(
+                  stackTrace.toString(),
+                  style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                ),
+              ],
+            ],
           ],
         ),
       ),

@@ -20,6 +20,7 @@
 
   "bootstrapMissingConfig": "Configurazione mancante. Lancia con --dart-define per SUPABASE_URL, SUPABASE_ANON_KEY e POWERSYNC_URL.",
   "bootstrapError": "Errore di avvio",
+  "bootstrapErrorGeneric": "Si è verificato un errore imprevisto all'avvio. Controlla la connessione e riavvia l'app.",
 
   "settingsTitle": "Impostazioni",
   "settingsPlanning": "Pianificazione",
@@ -54,6 +55,7 @@
   "dishEditorEditTitle": "Modifica piatto",
   "dishEditorNameLabel": "Nome del piatto",
   "dishEditorRecipeUrl": "Link alla ricetta",
+  "dishEditorInvalidRecipeUrl": "Link non valido: usa un indirizzo http(s).",
   "dishEditorNameRequired": "Inserisci il nome del piatto",
   "dishEditorInvalidQty": "Quantità non valida per {name}",
   "@dishEditorInvalidQty": { "placeholders": { "name": { "type": "String" } } },

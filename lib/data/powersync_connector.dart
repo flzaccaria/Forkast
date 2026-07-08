@@ -193,11 +193,21 @@ Map<String, dynamic> _entryToRow(CrudEntry e) {
 }
 
 void _logSkipped(CrudEntry op, PostgrestException e) {
-  developer.log(
-    'Skipping fatally rejected op ${op.op.toJson()} '
-    '${op.table}/${op.id}: ${e.code} – ${e.message}',
-    name: 'SupabaseConnector',
-  );
+  // P3.1: the Postgrest message can echo offending column values (e.g. on a
+  // constraint violation). Log the full detail only in debug; in release keep
+  // it to table + error code, no row data.
+  if (kDebugMode) {
+    developer.log(
+      'Skipping fatally rejected op ${op.op.toJson()} '
+      '${op.table}/${op.id}: ${e.code} – ${e.message}',
+      name: 'SupabaseConnector',
+    );
+  } else {
+    developer.log(
+      'Skipping fatally rejected op on ${op.table} (code ${e.code})',
+      name: 'SupabaseConnector',
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

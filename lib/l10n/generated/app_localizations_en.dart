@@ -61,6 +61,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bootstrapError => 'Startup error';
 
   @override
+  String get bootstrapErrorGeneric =>
+      'An unexpected error occurred at startup. Check your connection and restart the app.';
+
+  @override
   String get settingsTitle => 'Settings';
 
   @override
@@ -159,6 +163,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dishEditorRecipeUrl => 'Recipe link';
+
+  @override
+  String get dishEditorInvalidRecipeUrl =>
+      'Invalid link: use an http(s) address.';
 
   @override
   String get dishEditorNameRequired => 'Enter the dish name';

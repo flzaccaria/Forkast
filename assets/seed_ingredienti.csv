@@ -77,6 +77,7 @@ Sgombro,Pescheria,pz,false,sgombro
 Trota,Pescheria,pz,false,trota
 Prosciutto crudo,Salumi e formaggi,g,false,prosciutto-crudo
 Prosciutto cotto,Salumi e formaggi,g,false,prosciutto-cotto
+Prosciutto cotto a cubetti,Salumi e formaggi,g,false,prosciutto-cotto-a-cubetti
 Mortadella,Salumi e formaggi,g,false,mortadella
 Salame,Salumi e formaggi,g,false,salame
 Speck,Salumi e formaggi,g,false,speck
@@ -87,6 +88,7 @@ Grana Padano,Salumi e formaggi,g,false,grana-padano
 Pecorino,Salumi e formaggi,g,false,pecorino
 Mozzarella,Salumi e formaggi,pz,false,mozzarella
 Mozzarella di bufala,Salumi e formaggi,pz,false,mozzarella-di-bufala
+Mozzarella a strisce,Salumi e formaggi,g,false,mozzarella-a-strisce
 Gorgonzola,Salumi e formaggi,g,false,gorgonzola
 Stracchino,Salumi e formaggi,g,false,stracchino
 Ricotta,Salumi e formaggi,g,false,ricotta
@@ -117,7 +119,10 @@ Pasta spaghetti,Dispensa,g,false,pasta-spaghetti
 Pasta penne,Dispensa,g,false,pasta-penne
 Pasta fusilli,Dispensa,g,false,pasta-fusilli
 Riso,Dispensa,g,false,riso
+Riso Parboiled,Dispensa,g,false,riso-parboiled
 Riso basmati,Dispensa,g,false,riso-basmati
+Riso arborio,Dispensa,g,false,riso-arborio
+Riso carnaroli,Dispensa,g,false,riso-carnaroli
 Orzo,Dispensa,g,false,orzo
 Farro,Dispensa,g,false,farro
 Cous cous,Dispensa,g,false,cous-cous
@@ -132,7 +137,8 @@ Lievito di birra,Dispensa,pz,false,lievito-di-birra
 Cacao amaro,Dispensa,g,false,cacao-amaro
 Cioccolato fondente,Dispensa,g,false,cioccolato-fondente
 Vanillina,Dispensa,pz,true,vanillina
-Passata di pomodoro,Dispensa,g,false,passata-di-pomodoro
+Passata di pomodoro,Dispensa,ml,false,passata-di-pomodoro
+Pesto in vasetto,Dispensa,g,false,pesto-in-vasetto
 Pomodori pelati,Dispensa,g,false,pomodori-pelati
 Pomodori a pezzi in barattolo,Dispensa,g,false,pomodori-a-pezzi-in-barattolo
 Concentrato di pomodoro,Dispensa,g,false,concentrato-di-pomodoro
@@ -144,6 +150,10 @@ Lenticchie,Dispensa,g,false,lenticchie
 Olive,Dispensa,g,false,olive
 Capperi,Dispensa,g,true,capperi
 Acciughe sottolio,Dispensa,g,true,acciughe-sottolio
+Cipolline sottaceto,Dispensa,g,false,cipolline-sottaceto
+Carciofini sottolio,Dispensa,g,false,carciofini-sottolio
+Pomodori secchi sottolio,Dispensa,g,false,pomodori-secchi-sottolio
+Funghi sottolio,Dispensa,g,false,funghi-sottolio
 Dado da brodo,Dispensa,pz,false,dado-da-brodo
 Olio extravergine di oliva,Dispensa,ml,true,olio-extravergine-di-oliva
 Olio di semi,Dispensa,ml,true,olio-di-semi

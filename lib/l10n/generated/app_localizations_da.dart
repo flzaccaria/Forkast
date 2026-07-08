@@ -61,6 +61,10 @@ class AppLocalizationsDa extends AppLocalizations {
   String get bootstrapError => 'Opstartsfejl';
 
   @override
+  String get bootstrapErrorGeneric =>
+      'Der opstod en uventet fejl ved opstart. Tjek din forbindelse, og genstart appen.';
+
+  @override
   String get settingsTitle => 'Indstillinger';
 
   @override
@@ -158,6 +162,10 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String get dishEditorRecipeUrl => 'Opskriftslink';
+
+  @override
+  String get dishEditorInvalidRecipeUrl =>
+      'Ugyldigt link: brug en http(s)-adresse.';
 
   @override
   String get dishEditorNameRequired => 'Indtast retnavnet';

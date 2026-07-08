@@ -202,6 +202,12 @@ abstract class AppLocalizations {
   /// **'Errore di avvio'**
   String get bootstrapError;
 
+  /// No description provided for @bootstrapErrorGeneric.
+  ///
+  /// In it, this message translates to:
+  /// **'Si è verificato un errore imprevisto all\'avvio. Controlla la connessione e riavvia l\'app.'**
+  String get bootstrapErrorGeneric;
+
   /// No description provided for @settingsTitle.
   ///
   /// In it, this message translates to:
@@ -381,6 +387,12 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'Link alla ricetta'**
   String get dishEditorRecipeUrl;
+
+  /// No description provided for @dishEditorInvalidRecipeUrl.
+  ///
+  /// In it, this message translates to:
+  /// **'Link non valido: usa un indirizzo http(s).'**
+  String get dishEditorInvalidRecipeUrl;
 
   /// No description provided for @dishEditorNameRequired.
   ///

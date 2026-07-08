@@ -44,4 +44,10 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Secrets / local config — never commit (P3.2)
 env.json
+env.*.json
+.env
+.env.*
+.dev.vars
+.dev.vars.*
