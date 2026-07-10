@@ -1,226 +1,83 @@
-piatto,ingrediente,quantita,,,,,,,,nome,reparto,unita,qb,seed_key
-Hamburger,Panini per hamburger,4,OK,pz,,,,,,Pomodori freschi,Ortofrutta,pz,FALSE,pomodori-freschi
-Hamburger,Carne macinata di manzo,600,OK,g,,,,,,Pomodorini,Ortofrutta,g,FALSE,pomodorini
-Hamburger,Pomodori freschi,4,OK,pz,,,,,,Insalata,Ortofrutta,pz,FALSE,insalata
-Hamburger,Insalata,1,OK,pz,,,,,,Rucola,Ortofrutta,g,FALSE,rucola
-Hamburger,Sale fino,,OK,g,TRUE,,,,,Carote,Ortofrutta,g,FALSE,carote
-Insalatona,Insalata,2,OK,pz,,,,,,Cipolle,Ortofrutta,pz,FALSE,cipolle
-Insalatona,Pomodorini,400,OK,g,,,,,,Cipolla rossa,Ortofrutta,pz,FALSE,cipolla-rossa
-Insalatona,Olio extravergine di oliva,,OK,ml,TRUE,,,,,Aglio,Ortofrutta,pz,FALSE,aglio
-Insalatona,Sale fino,,OK,g,TRUE,,,,,Patate,Ortofrutta,g,FALSE,patate
-Insalatona,Mais in scatola,300,OK,g,,,,,,Zucchine,Ortofrutta,pz,FALSE,zucchine
-Insalatona,Mozzarella,4,OK,pz,,,,,,Melanzane,Ortofrutta,pz,FALSE,melanzane
-Prosciutto e melone,Melone,2,OK,pz,,,,,,Peperoni,Ortofrutta,pz,FALSE,peperoni
-Prosciutto e melone,Prosciutto cotto,150,OK,g,,,,,,Sedano,Ortofrutta,pz,FALSE,sedano
-Prosciutto e melone,Prosciutto crudo,150,OK,g,,,,,,Finocchi,Ortofrutta,pz,FALSE,finocchi
-Riso freddo,Prosciutto cotto a cubetti,,OK,g,,,,,,Spinaci,Ortofrutta,g,FALSE,spinaci
-Riso freddo,Riso parboiled,500,#N/A,#N/A,#N/A,,,,,Broccoli,Ortofrutta,g,FALSE,broccoli
-Riso freddo,Fontina,,OK,g,,,,,,Cavolfiore,Ortofrutta,pz,FALSE,cavolfiore
-Riso freddo,Cipolline sottaceto,,OK,g,,,,,,Verza,Ortofrutta,pz,FALSE,verza
-Riso freddo,Carciofini sottolio,,OK,g,,,,,,Funghi champignon,Ortofrutta,g,FALSE,funghi-champignon
-Riso freddo,Pomodori secchi sottolio,,OK,g,,,,,,Zucca,Ortofrutta,g,FALSE,zucca
-Riso freddo,Funghi sottolio,,OK,g,,,,,,Fagiolini,Ortofrutta,g,FALSE,fagiolini
-Riso freddo,Mais in scatola,150,OK,g,,,,,,Piselli freschi,Ortofrutta,g,FALSE,piselli-freschi
-Risotto giallo,Cipolle,1,OK,pz,,,,,,Asparagi,Ortofrutta,g,FALSE,asparagi
-Risotto giallo,Riso carnaroli,500,OK,g,,,,,,Radicchio,Ortofrutta,pz,FALSE,radicchio
-Risotto giallo,Zafferano,1,OK,pz,TRUE,,,,,Cetrioli,Ortofrutta,pz,FALSE,cetrioli
-Pizza,Base per pizza,4,OK,pz,,,,,,Porri,Ortofrutta,pz,FALSE,porri
-Pizza,Mozzarella a strisce,400,OK,g,,,,,,Bietola,Ortofrutta,g,FALSE,bietola
-Pollo cremoso al limone,Petto di Pollo,1000,OK,g,,,,,,Basilico,Ortofrutta,pz,TRUE,basilico
-Pollo cremoso al limone,Limoni,2,OK,pz,,,,,,Prezzemolo,Ortofrutta,pz,TRUE,prezzemolo
-Pollo cremoso al limone,Farina 00,,OK,g,,,,,,Rosmarino,Ortofrutta,pz,TRUE,rosmarino
-Pollo cremoso al limone,Olio extravergine di oliva,,OK,ml,TRUE,,,,,Salvia,Ortofrutta,pz,TRUE,salvia
-Riso con gamberi e verdure,Riso basmati,500,OK,g,,,,,,Peperoncino fresco,Ortofrutta,pz,TRUE,peperoncino-fresco
-Riso con gamberi e verdure,Gamberi surgelati,300,OK,g,,,,,,Zenzero,Ortofrutta,g,FALSE,zenzero
-Riso con gamberi e verdure,Verdure miste surgelate,500,OK,g,,,,,,Limoni,Ortofrutta,pz,FALSE,limoni
-Riso con gamberi e verdure,Cipolle,1,OK,pz,,,,,,Arance,Ortofrutta,pz,FALSE,arance
-Riso con gamberi e verdure,Aglio,1,OK,pz,,,,,,Mele,Ortofrutta,pz,FALSE,mele
-Riso con gamberi e verdure,prezzemolo,,OK,pz,TRUE,,,,,Banane,Ortofrutta,pz,FALSE,banane
-Salmone al forno,,,#N/A,#N/A,#N/A,,,,,Pere,Ortofrutta,pz,FALSE,pere
-,Patate,500,OK,g,,,,,,Fragole,Ortofrutta,g,FALSE,fragole
-,,,#N/A,#N/A,#N/A,,,,,Uva,Ortofrutta,g,FALSE,uva
-,,,#N/A,#N/A,#N/A,,,,,Pesche,Ortofrutta,pz,FALSE,pesche
-,,,#N/A,#N/A,#N/A,,,,,Kiwi,Ortofrutta,pz,FALSE,kiwi
-,,,#N/A,#N/A,#N/A,,,,,Melone,Ortofrutta,pz,FALSE,melone
-,,,,,,,,,,Mandarini,Ortofrutta,pz,FALSE,mandarini
-,,,,,,,,,,Ciliegie,Ortofrutta,g,FALSE,ciliegie
-,,,,,,,,,,Mirtilli,Ortofrutta,g,FALSE,mirtilli
-,,,,,,,,,,Avocado,Ortofrutta,pz,FALSE,avocado
-,,,,,,,,,,Carne macinata di manzo,Macelleria,g,FALSE,carne-macinata-di-manzo
-,,,,,,,,,,Carne macinata mista,Macelleria,g,FALSE,carne-macinata-mista
-,,,,,,,,,,Petto di pollo,Macelleria,g,FALSE,petto-di-pollo
-,,,,,,,,,,Cosce di pollo,Macelleria,g,FALSE,cosce-di-pollo
-,,,,,,,,,,Pollo intero,Macelleria,pz,FALSE,pollo-intero
-,,,,,,,,,,Fettine di vitello,Macelleria,g,FALSE,fettine-di-vitello
-,,,,,,,,,,Bistecca di manzo,Macelleria,g,FALSE,bistecca-di-manzo
-,,,,,,,,,,Arrosto di maiale,Macelleria,g,FALSE,arrosto-di-maiale
-,,,,,,,,,,Salsicce,Macelleria,g,FALSE,salsicce
-,,,,,,,,,,Costine di maiale,Macelleria,g,FALSE,costine-di-maiale
-,,,,,,,,,,Spezzatino di manzo,Macelleria,g,FALSE,spezzatino-di-manzo
-,,,,,,,,,,Fettine di tacchino,Macelleria,g,FALSE,fettine-di-tacchino
-,,,,,,,,,,Coniglio,Macelleria,pz,FALSE,coniglio
-,,,,,,,,,,Braciole di maiale,Macelleria,g,FALSE,braciole-di-maiale
-,,,,,,,,,,Lonza di maiale,Macelleria,g,FALSE,lonza-di-maiale
-,,,,,,,,,,Salmone,Pescheria,g,FALSE,salmone
-,,,,,,,,,,Tonno fresco,Pescheria,g,FALSE,tonno-fresco
-,,,,,,,,,,Orata,Pescheria,pz,FALSE,orata
-,,,,,,,,,,Branzino,Pescheria,pz,FALSE,branzino
-,,,,,,,,,,Gamberi,Pescheria,g,FALSE,gamberi
-,,,,,,,,,,Calamari,Pescheria,g,FALSE,calamari
-,,,,,,,,,,Cozze,Pescheria,g,FALSE,cozze
-,,,,,,,,,,Vongole,Pescheria,g,FALSE,vongole
-,,,,,,,,,,Merluzzo,Pescheria,g,FALSE,merluzzo
-,,,,,,,,,,Platessa,Pescheria,g,FALSE,platessa
-,,,,,,,,,,Seppie,Pescheria,g,FALSE,seppie
-,,,,,,,,,,Polpo,Pescheria,g,FALSE,polpo
-,,,,,,,,,,Sgombro,Pescheria,pz,FALSE,sgombro
-,,,,,,,,,,Trota,Pescheria,pz,FALSE,trota
-,,,,,,,,,,Prosciutto crudo,Salumi e formaggi,g,FALSE,prosciutto-crudo
-,,,,,,,,,,Prosciutto cotto,Salumi e formaggi,g,FALSE,prosciutto-cotto
-,,,,,,,,,,Mortadella,Salumi e formaggi,g,FALSE,mortadella
-,,,,,,,,,,Salame,Salumi e formaggi,g,FALSE,salame
-,,,,,,,,,,Speck,Salumi e formaggi,g,FALSE,speck
-,,,,,,,,,,Pancetta,Salumi e formaggi,g,FALSE,pancetta
-,,,,,,,,,,Bresaola,Salumi e formaggi,g,FALSE,bresaola
-,,,,,,,,,,Parmigiano Reggiano,Salumi e formaggi,g,FALSE,parmigiano-reggiano
-,,,,,,,,,,Grana Padano,Salumi e formaggi,g,FALSE,grana-padano
-,,,,,,,,,,Pecorino,Salumi e formaggi,g,FALSE,pecorino
-,,,,,,,,,,Mozzarella,Salumi e formaggi,pz,FALSE,mozzarella
-,,,,,,,,,,Mozzarella di bufala,Salumi e formaggi,pz,FALSE,mozzarella-di-bufala
-,,,,,,,,,,Gorgonzola,Salumi e formaggi,g,FALSE,gorgonzola
-,,,,,,,,,,Stracchino,Salumi e formaggi,g,FALSE,stracchino
-,,,,,,,,,,Ricotta,Salumi e formaggi,g,FALSE,ricotta
-,,,,,,,,,,Scamorza,Salumi e formaggi,pz,FALSE,scamorza
-,,,,,,,,,,Fontina,Salumi e formaggi,g,FALSE,fontina
-,,,,,,,,,,Mascarpone,Salumi e formaggi,g,FALSE,mascarpone
-,,,,,,,,,,Latte,Latticini e uova,l,FALSE,latte
-,,,,,,,,,,Latte parzialmente scremato,Latticini e uova,l,FALSE,latte-parzialmente-scremato
-,,,,,,,,,,Uova,Latticini e uova,pz,FALSE,uova
-,,,,,,,,,,Burro,Latticini e uova,g,FALSE,burro
-,,,,,,,,,,Yogurt bianco,Latticini e uova,g,FALSE,yogurt-bianco
-,,,,,,,,,,Yogurt greco,Latticini e uova,g,FALSE,yogurt-greco
-,,,,,,,,,,Panna fresca,Latticini e uova,ml,FALSE,panna-fresca
-,,,,,,,,,,Panna da cucina,Latticini e uova,ml,FALSE,panna-da-cucina
-,,,,,,,,,,Latte di soia,Latticini e uova,l,FALSE,latte-di-soia
-,,,,,,,,,,Pane,Pane e forno,g,FALSE,pane
-,,,,,,,,,,Panini per hamburger,Pane e forno,pz,FALSE,panini-per-hamburger
-,,,,,,,,,,Pane in cassetta,Pane e forno,pz,FALSE,pane-in-cassetta
-,,,,,,,,,,Baguette,Pane e forno,pz,FALSE,baguette
-,,,,,,,,,,Grissini,Pane e forno,g,FALSE,grissini
-,,,,,,,,,,Crackers,Pane e forno,g,FALSE,crackers
-,,,,,,,,,,Fette biscottate,Pane e forno,g,FALSE,fette-biscottate
-,,,,,,,,,,Pangrattato,Pane e forno,g,FALSE,pangrattato
-,,,,,,,,,,Piadina,Pane e forno,pz,FALSE,piadina
-,,,,,,,,,,Tortillas,Pane e forno,pz,FALSE,tortillas
-,,,,,,,,,,Base per pizza,Pane e forno,pz,FALSE,base-per-pizza
-,,,,,,,,,,Pasta spaghetti,Dispensa,g,FALSE,pasta-spaghetti
-,,,,,,,,,,Pasta penne,Dispensa,g,FALSE,pasta-penne
-,,,,,,,,,,Pasta fusilli,Dispensa,g,FALSE,pasta-fusilli
-,,,,,,,,,,Riso,Dispensa,g,FALSE,riso
-,,,,,,,,,,Riso basmati,Dispensa,g,FALSE,riso-basmati
-,,,,,,,,,,Orzo,Dispensa,g,FALSE,orzo
-,,,,,,,,,,Farro,Dispensa,g,FALSE,farro
-,,,,,,,,,,Cous cous,Dispensa,g,FALSE,cous-cous
-,,,,,,,,,,Farina di mais per polenta,Dispensa,g,FALSE,farina-di-mais-per-polenta
-,,,,,,,,,,Gnocchi,Dispensa,g,FALSE,gnocchi
-,,,,,,,,,,Farina 00,Dispensa,g,FALSE,farina-00
-,,,,,,,,,,Farina integrale,Dispensa,g,FALSE,farina-integrale
-,,,,,,,,,,Zucchero,Dispensa,g,FALSE,zucchero
-,,,,,,,,,,Zucchero di canna,Dispensa,g,FALSE,zucchero-di-canna
-,,,,,,,,,,Lievito per dolci,Dispensa,pz,FALSE,lievito-per-dolci
-,,,,,,,,,,Lievito di birra,Dispensa,pz,FALSE,lievito-di-birra
-,,,,,,,,,,Cacao amaro,Dispensa,g,FALSE,cacao-amaro
-,,,,,,,,,,Cioccolato fondente,Dispensa,g,FALSE,cioccolato-fondente
-,,,,,,,,,,Vanillina,Dispensa,pz,TRUE,vanillina
-,,,,,,,,,,Passata di pomodoro,Dispensa,g,FALSE,passata-di-pomodoro
-,,,,,,,,,,Pomodori pelati,Dispensa,g,FALSE,pomodori-pelati
-,,,,,,,,,,Pomodori a pezzi in barattolo,Dispensa,g,FALSE,pomodori-a-pezzi-in-barattolo
-,,,,,,,,,,Concentrato di pomodoro,Dispensa,g,FALSE,concentrato-di-pomodoro
-,,,,,,,,,,Tonno in scatola,Dispensa,g,FALSE,tonno-in-scatola
-,,,,,,,,,,Mais in scatola,Dispensa,g,FALSE,mais-in-scatola
-,,,,,,,,,,Fagioli in scatola,Dispensa,g,FALSE,fagioli-in-scatola
-,,,,,,,,,,Ceci in scatola,Dispensa,g,FALSE,ceci-in-scatola
-,,,,,,,,,,Lenticchie,Dispensa,g,FALSE,lenticchie
-,,,,,,,,,,Olive,Dispensa,g,FALSE,olive
-,,,,,,,,,,Capperi,Dispensa,g,TRUE,capperi
-,,,,,,,,,,Acciughe sottolio,Dispensa,g,TRUE,acciughe-sottolio
-,,,,,,,,,,Dado da brodo,Dispensa,pz,FALSE,dado-da-brodo
-,,,,,,,,,,Olio extravergine di oliva,Dispensa,ml,TRUE,olio-extravergine-di-oliva
-,,,,,,,,,,Olio di semi,Dispensa,ml,TRUE,olio-di-semi
-,,,,,,,,,,Aceto,Dispensa,ml,TRUE,aceto
-,,,,,,,,,,Aceto balsamico,Dispensa,ml,TRUE,aceto-balsamico
-,,,,,,,,,,Sale fino,Dispensa,g,TRUE,sale-fino
-,,,,,,,,,,Sale grosso,Dispensa,g,TRUE,sale-grosso
-,,,,,,,,,,Pepe nero,Dispensa,g,TRUE,pepe-nero
-,,,,,,,,,,Senape,Dispensa,g,TRUE,senape
-,,,,,,,,,,Maionese,Dispensa,g,FALSE,maionese
-,,,,,,,,,,Ketchup,Dispensa,ml,FALSE,ketchup
-,,,,,,,,,,Salsa di soia,Dispensa,ml,TRUE,salsa-di-soia
-,,,,,,,,,,Miele,Dispensa,g,FALSE,miele
-,,,,,,,,,,Marmellata,Dispensa,g,FALSE,marmellata
-,,,,,,,,,,Crema spalmabile alla nocciola,Dispensa,g,FALSE,crema-spalmabile-alla-nocciola
-,,,,,,,,,,Origano,Dispensa,g,TRUE,origano
-,,,,,,,,,,Cannella,Dispensa,g,TRUE,cannella
-,,,,,,,,,,Noce moscata,Dispensa,g,TRUE,noce-moscata
-,,,,,,,,,,Curcuma,Dispensa,g,TRUE,curcuma
-,,,,,,,,,,Paprika,Dispensa,g,TRUE,paprika
-,,,,,,,,,,Curry,Dispensa,g,TRUE,curry
-,,,,,,,,,,Peperoncino in polvere,Dispensa,g,TRUE,peperoncino-in-polvere
-,,,,,,,,,,Alloro,Dispensa,pz,TRUE,alloro
-,,,,,,,,,,Zafferano,Dispensa,pz,TRUE,zafferano
-,,,,,,,,,,Noci,Dispensa,g,FALSE,noci
-,,,,,,,,,,Mandorle,Dispensa,g,FALSE,mandorle
-,,,,,,,,,,Pinoli,Dispensa,g,TRUE,pinoli
-,,,,,,,,,,Uvetta,Dispensa,g,TRUE,uvetta
-,,,,,,,,,,Caffe,Dispensa,g,FALSE,caffe
-,,,,,,,,,,Te,Dispensa,pz,FALSE,te
-,,,,,,,,,,Cereali,Dispensa,g,FALSE,cereali
-,,,,,,,,,,Biscotti,Dispensa,g,FALSE,biscotti
-,,,,,,,,,,Piselli surgelati,Surgelati,g,FALSE,piselli-surgelati
-,,,,,,,,,,Spinaci surgelati,Surgelati,g,FALSE,spinaci-surgelati
-,,,,,,,,,,Minestrone surgelato,Surgelati,g,FALSE,minestrone-surgelato
-,,,,,,,,,,Bastoncini di pesce,Surgelati,pz,FALSE,bastoncini-di-pesce
-,,,,,,,,,,Gamberi surgelati,Surgelati,g,FALSE,gamberi-surgelati
-,,,,,,,,,,Patatine fritte surgelate,Surgelati,g,FALSE,patatine-fritte-surgelate
-,,,,,,,,,,Pizza surgelata,Surgelati,pz,FALSE,pizza-surgelata
-,,,,,,,,,,Gelato,Surgelati,g,FALSE,gelato
-,,,,,,,,,,Verdure miste surgelate,Surgelati,g,FALSE,verdure-miste-surgelate
-,,,,,,,,,,Filetti di merluzzo surgelati,Surgelati,g,FALSE,filetti-di-merluzzo-surgelati
-,,,,,,,,,,Acqua naturale,Bevande,l,FALSE,acqua-naturale
-,,,,,,,,,,Acqua frizzante,Bevande,l,FALSE,acqua-frizzante
-,,,,,,,,,,Vino rosso,Bevande,ml,FALSE,vino-rosso
-,,,,,,,,,,Vino bianco,Bevande,ml,FALSE,vino-bianco
-,,,,,,,,,,Birra,Bevande,ml,FALSE,birra
-,,,,,,,,,,Succo di arancia,Bevande,l,FALSE,succo-di-arancia
-,,,,,,,,,,Bibita gassata,Bevande,l,FALSE,bibita-gassata
-,,,,,,,,,,Detersivo per piatti,Cura della casa,ml,FALSE,detersivo-per-piatti
-,,,,,,,,,,Detersivo per lavatrice,Cura della casa,ml,FALSE,detersivo-per-lavatrice
-,,,,,,,,,,Carta igienica,Cura della casa,pz,FALSE,carta-igienica
-,,,,,,,,,,Rotolo da cucina,Cura della casa,pz,FALSE,rotolo-da-cucina
-,,,,,,,,,,Sacchetti per la spazzatura,Cura della casa,pz,FALSE,sacchetti-per-la-spazzatura
-,,,,,,,,,,Pellicola trasparente,Cura della casa,pz,FALSE,pellicola-trasparente
-,,,,,,,,,,Carta da forno,Cura della casa,pz,FALSE,carta-da-forno
-,,,,,,,,,,Rotolo di alluminio,Cura della casa,pz,FALSE,rotolo-di-alluminio
-,,,,,,,,,,Spugne,Cura della casa,pz,FALSE,spugne
-,,,,,,,,,,Ammorbidente,Cura della casa,ml,FALSE,ammorbidente
-,,,,,,,,,,Candeggina,Cura della casa,ml,FALSE,candeggina
-,,,,,,,,,,Dentifricio,Cura della persona,pz,FALSE,dentifricio
-,,,,,,,,,,Spazzolino,Cura della persona,pz,FALSE,spazzolino
-,,,,,,,,,,Sapone,Cura della persona,pz,FALSE,sapone
-,,,,,,,,,,Shampoo,Cura della persona,ml,FALSE,shampoo
-,,,,,,,,,,Bagnoschiuma,Cura della persona,ml,FALSE,bagnoschiuma
-,,,,,,,,,,Deodorante,Cura della persona,pz,FALSE,deodorante
-,,,,,,,,,,Rasoi,Cura della persona,pz,FALSE,rasoi
-,,,,,,,,,,Fazzoletti di carta,Cura della persona,pz,FALSE,fazzoletti-di-carta
-,,,,,,,,,,Cibo per gatti,Altro,g,FALSE,cibo-per-gatti
-,,,,,,,,,,Cibo per cani,Altro,g,FALSE,cibo-per-cani
-,,,,,,,,,,Pile,Altro,pz,FALSE,pile
-,,,,,,,,,,Lampadine,Altro,pz,FALSE,lampadine
-,,,,,,,,,,Prosciutto cotto a cubetti,Salumi e formaggi,g,FALSE,prosciutto-cotto-a-cubetti
-,,,,,,,,,,Cipolline sottaceto,Dispensa,g,FALSE,cipolline-sottaceto
-,,,,,,,,,,Carciofini sottolio,Dispensa,g,FALSE,carciofini-sottolio
-,,,,,,,,,,Pomodori secchi sottolio,Dispensa,g,FALSE,pomodori-secchi-sottolio
-,,,,,,,,,,Funghi sottolio,Dispensa,g,FALSE,funghi-sottolio
-,,,,,,,,,,Riso arborio,Dispensa,g,FALSE,riso-arborio
-,,,,,,,,,,Riso carnaroli,Dispensa,g,FALSE,riso-carnaroli
-,,,,,,,,,,Mozzarella a strisce,Salumi e formaggi,g,FALSE,mozzarella-a-strisce
+piatto,ingrediente,quantita
+Hamburger,Panini per hamburger,4
+Hamburger,Carne macinata di manzo,600
+Hamburger,Pomodori freschi,4
+Hamburger,Insalata,1
+Hamburger,Sale fino,
+Insalatona,Insalata,2
+Insalatona,Pomodorini,400
+Insalatona,Olio extravergine di oliva,
+Insalatona,Sale fino,
+Insalatona,Mais in scatola,300
+Insalatona,Mozzarella,4
+Prosciutto e melone,Melone,2
+Prosciutto e melone,Prosciutto cotto,150
+Prosciutto e melone,Prosciutto crudo,150
+Riso freddo,Prosciutto cotto a cubetti,
+Riso freddo,Riso parboiled,500
+Riso freddo,Fontina,
+Riso freddo,Cipolline sottaceto,
+Riso freddo,Carciofini sottolio,
+Riso freddo,Pomodori secchi sottolio,
+Riso freddo,Funghi sottolio,
+Riso freddo,Mais in scatola,150
+Risotto giallo,Cipolle,1
+Risotto giallo,Riso carnaroli,500
+Risotto giallo,Zafferano,1
+Pizza,Base per pizza,4
+Pizza,Mozzarella a strisce,400
+Pollo cremoso al limone,Petto di Pollo,1000
+Pollo cremoso al limone,Limoni,2
+Pollo cremoso al limone,Farina 00,
+Pollo cremoso al limone,Olio extravergine di oliva,
+Riso con gamberi e verdure,Riso basmati,500
+Riso con gamberi e verdure,Gamberi surgelati,300
+Riso con gamberi e verdure,Verdure miste surgelate,500
+Riso con gamberi e verdure,Cipolle,1
+Riso con gamberi e verdure,Aglio,1
+Riso con gamberi e verdure,prezzemolo,
+Salmone al forno,Salmone,500
+Salmone al forno,Patate,500
+Salmone al forno,Verdure miste surgelate,500
+Pasta al pesto,Pasta fusilli,500
+Pasta al pesto,Pesto in vasetto,190
+Frittata,Uova,8
+Polenta e brasato,Farina di mais per polenta,500
+Polenta e brasato,Passata di pomodoro,2000
+Polenta e brasato,Lenticchie,1600
+Polenta e brasato,Carote,200
+Polenta e brasato,Sedano,1
+Polenta e brasato,Cipolle,2
+Polenta e brasato,Gorgonzola,200
+Risotto con asparagi,Asparagi,300
+Risotto con asparagi,Cipolle,1
+Risotto con asparagi,Riso carnaroli,500
+Risotto alla zucca,Riso carnaroli,500
+Risotto alla zucca,Cipolle,1
+Risotto alla zucca,Zucca,1
+Risotto con radicchio e zola,Riso carnaroli,500
+Risotto con radicchio e zola,Cipolle,1
+Risotto con radicchio e zola,Radicchio,2
+Risotto con radicchio e zola,Gorgonzola,200
+Gnocchi burro e salvia,Salvia,1
+Gnocchi burro e salvia,Gnocchi,800
+Gnocchi burro e salvia,Burro,100
+Okonomiyaki,Salsa di soia,50
+Okonomiyaki,Salsa Worchestershire,50
+Okonomiyaki,Uova,6
+Okonomiyaki,Farina 00,180
+Okonomiyaki,Burro,20
+Okonomiyaki,Cavolo,500
+Okonomiyaki,Cipollotto,7
+Okonomiyaki,Creme Fraiche,100
+Pasta al ragu',Pasta fusilli,500
+Pasta al ragu',Carne macinata di manzo,400
+Pasta al ragu',Carote,2
+Pasta al ragu',Sedano,2
+Pasta al ragu',Cipolle,2
+Lasagne,Lasagne,500
+Lasagne,Carne macinata di manzo,400
+Lasagne,Carote,2
+Lasagne,Sedano,2
+Lasagne,Cipolle,2
+Lasagne,Besciamella,500
