@@ -215,5 +215,21 @@
   "cibo-per-gatti": { "it": "Cibo per gatti", "en": "Cat food", "da": "Kattemad" },
   "cibo-per-cani": { "it": "Cibo per cani", "en": "Dog food", "da": "Hundemad" },
   "pile": { "it": "Pile", "en": "Batteries", "da": "Batterier" },
-  "lampadine": { "it": "Lampadine", "en": "Light bulbs", "da": "Pærer" }
+  "lampadine": { "it": "Lampadine", "en": "Light bulbs", "da": "Pærer" },
+  "salsa-worcestershire": { "it": "Salsa Worcestershire", "en": "Worcestershire sauce", "da": "Worcestershiresauce" },
+  "cavolo": { "it": "Cavolo", "en": "Cabbage", "da": "Kål" },
+  "cipollotto": { "it": "Cipollotto", "en": "Spring onion", "da": "Forårsløg" },
+  "creme-fraiche": { "it": "Creme Fraiche", "en": "Crème fraîche", "da": "Crème fraiche" },
+  "lasagne-sheets": { "it": "Lasagne", "en": "Lasagne sheets", "da": "Lasagneplader" },
+  "besciamella": { "it": "Besciamella", "en": "Béchamel", "da": "Bechamelsauce" },
+  "riso-carnaroli": { "it": "Riso carnaroli", "en": "Carnaroli rice", "da": "Carnaroliris" },
+  "riso-arborio": { "it": "Riso arborio", "en": "Arborio rice", "da": "Arborioris" },
+  "riso-parboiled": { "it": "Riso Parboiled", "en": "Parboiled rice", "da": "Parboiled ris" },
+  "cipolline-sottaceto": { "it": "Cipolline sottaceto", "en": "Pickled baby onions", "da": "Syltede perleløg" },
+  "funghi-sottolio": { "it": "Funghi sottolio", "en": "Mushrooms in oil", "da": "Svampe i olie" },
+  "carciofini-sottolio": { "it": "Carciofini sottolio", "en": "Artichokes in oil", "da": "Artiskokker i olie" },
+  "pomodori-secchi-sottolio": { "it": "Pomodori secchi sottolio", "en": "Sun-dried tomatoes in oil", "da": "Soltørrede tomater i olie" },
+  "prosciutto-cotto-a-cubetti": { "it": "Prosciutto cotto a cubetti", "en": "Diced cooked ham", "da": "Kogt skinke i tern" },
+  "pesto-in-vasetto": { "it": "Pesto in vasetto", "en": "Jarred pesto", "da": "Pesto på glas" },
+  "mozzarella-a-strisce": { "it": "Mozzarella a strisce", "en": "Shredded mozzarella", "da": "Revet mozzarella" }
 }

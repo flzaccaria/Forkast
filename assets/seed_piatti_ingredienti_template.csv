@@ -10,11 +10,19 @@ Insalatona,Olio extravergine di oliva,
 Insalatona,Sale fino,
 Insalatona,Mais in scatola,300
 Insalatona,Mozzarella,4
-Prosciutto e melone,Melone,2
-Prosciutto e melone,Prosciutto cotto,150
-Prosciutto e melone,Prosciutto crudo,150
+Melone e prosciutto,Melone,2
+Melone e prosciutto,Prosciutto cotto,150
+Melone e prosciutto,Prosciutto crudo,150
+Pasta al ragu' di melanzana,Pasta fusilli,500
+Pasta al ragu' di melanzana,Melanzane,2
+Pasta al ragu' di melanzana,Passata di pomodoro,500
+Pasta al ragu' di melanzana,Cipolle,1
+Pasta al ragu' di melanzana,Aglio,1
+Pasta al ragu' di melanzana,Olio extravergine di oliva,
+Pasta al ragu' di melanzana,Sale fino,
+Pasta al ragu' di melanzana,Basilico,
 Riso freddo,Prosciutto cotto a cubetti,
-Riso freddo,Riso parboiled,500
+Riso freddo,Riso Parboiled,500
 Riso freddo,Fontina,
 Riso freddo,Cipolline sottaceto,
 Riso freddo,Carciofini sottolio,
@@ -26,50 +34,6 @@ Risotto giallo,Riso carnaroli,500
 Risotto giallo,Zafferano,1
 Pizza,Base per pizza,4
 Pizza,Mozzarella a strisce,400
-Pollo cremoso al limone,Petto di Pollo,1000
-Pollo cremoso al limone,Limoni,2
-Pollo cremoso al limone,Farina 00,
-Pollo cremoso al limone,Olio extravergine di oliva,
-Riso con gamberi e verdure,Riso basmati,500
-Riso con gamberi e verdure,Gamberi surgelati,300
-Riso con gamberi e verdure,Verdure miste surgelate,500
-Riso con gamberi e verdure,Cipolle,1
-Riso con gamberi e verdure,Aglio,1
-Riso con gamberi e verdure,prezzemolo,
-Salmone al forno,Salmone,500
-Salmone al forno,Patate,500
-Salmone al forno,Verdure miste surgelate,500
-Pasta al pesto,Pasta fusilli,500
-Pasta al pesto,Pesto in vasetto,190
-Frittata,Uova,8
-Polenta e brasato,Farina di mais per polenta,500
-Polenta e brasato,Passata di pomodoro,2000
-Polenta e brasato,Lenticchie,1600
-Polenta e brasato,Carote,200
-Polenta e brasato,Sedano,1
-Polenta e brasato,Cipolle,2
-Polenta e brasato,Gorgonzola,200
-Risotto con asparagi,Asparagi,300
-Risotto con asparagi,Cipolle,1
-Risotto con asparagi,Riso carnaroli,500
-Risotto alla zucca,Riso carnaroli,500
-Risotto alla zucca,Cipolle,1
-Risotto alla zucca,Zucca,1
-Risotto con radicchio e zola,Riso carnaroli,500
-Risotto con radicchio e zola,Cipolle,1
-Risotto con radicchio e zola,Radicchio,2
-Risotto con radicchio e zola,Gorgonzola,200
-Gnocchi burro e salvia,Salvia,1
-Gnocchi burro e salvia,Gnocchi,800
-Gnocchi burro e salvia,Burro,100
-Okonomiyaki,Salsa di soia,50
-Okonomiyaki,Salsa Worchestershire,50
-Okonomiyaki,Uova,6
-Okonomiyaki,Farina 00,180
-Okonomiyaki,Burro,20
-Okonomiyaki,Cavolo,500
-Okonomiyaki,Cipollotto,7
-Okonomiyaki,Creme Fraiche,100
 Pasta al ragu',Pasta fusilli,500
 Pasta al ragu',Carne macinata di manzo,400
 Pasta al ragu',Carote,2
@@ -81,3 +45,54 @@ Lasagne,Carote,2
 Lasagne,Sedano,2
 Lasagne,Cipolle,2
 Lasagne,Besciamella,500
+Pollo cremoso al limone,Petto di pollo,1000
+Pollo cremoso al limone,Limoni,2
+Pollo cremoso al limone,Farina 00,
+Pollo cremoso al limone,Olio extravergine di oliva,
+Pulled Chicken Burger,Panini per hamburger,4
+Pulled Chicken Burger,Petto di pollo,600
+Pulled Chicken Burger,Cipolla rossa,1
+Pulled Chicken Burger,Insalata,1
+Pulled Chicken Burger,Ketchup,100
+Pulled Chicken Burger,Salsa Worcestershire,
+Pulled Chicken Burger,Sale fino,
+Gnocchi burro e salvia,Salvia,1
+Gnocchi burro e salvia,Gnocchi,800
+Gnocchi burro e salvia,Burro,100
+Riso con gamberi e verdure,Riso basmati,500
+Riso con gamberi e verdure,Gamberi surgelati,300
+Riso con gamberi e verdure,Verdure miste surgelate,500
+Riso con gamberi e verdure,Cipolle,1
+Riso con gamberi e verdure,Aglio,1
+Riso con gamberi e verdure,Prezzemolo,
+Risotto alla zucca,Riso carnaroli,500
+Risotto alla zucca,Cipolle,1
+Risotto alla zucca,Zucca,1
+Salmone al forno,Salmone,500
+Salmone al forno,Patate,500
+Salmone al forno,Verdure miste surgelate,500
+Risotto con radicchio e zola,Riso carnaroli,500
+Risotto con radicchio e zola,Cipolle,1
+Risotto con radicchio e zola,Radicchio,2
+Risotto con radicchio e zola,Gorgonzola,200
+Risotto con asparagi,Asparagi,300
+Risotto con asparagi,Cipolle,1
+Risotto con asparagi,Riso carnaroli,500
+Polenta e brasato,Farina di mais per polenta,500
+Polenta e brasato,Passata di pomodoro,2000
+Polenta e brasato,Lenticchie,1600
+Polenta e brasato,Carote,200
+Polenta e brasato,Sedano,1
+Polenta e brasato,Cipolle,2
+Polenta e brasato,Gorgonzola,200
+Pasta al pesto,Pasta fusilli,500
+Pasta al pesto,Pesto in vasetto,190
+Frittata,Uova,8
+Okonomiyaki,Salsa di soia,50
+Okonomiyaki,Salsa Worcestershire,50
+Okonomiyaki,Uova,6
+Okonomiyaki,Farina 00,180
+Okonomiyaki,Burro,20
+Okonomiyaki,Cavolo,500
+Okonomiyaki,Cipollotto,7
+Okonomiyaki,Creme Fraiche,100
