@@ -49,8 +49,20 @@ GitHub → Settings → Secrets and variables → Actions → **New repository s
 
 ## Step 2 — One-time baseline of the remote history (LOCAL, do it once)
 
-Run these on your machine (needs the Supabase CLI + Docker not required for
-`link`/`repair`, only network):
+**Shortcut:** `scripts/baseline_supabase.sh` does the whole of Step 2 in one go
+(link → list → repair every version → list), with prerequisite checks and a
+confirmation prompt:
+
+```bash
+export SUPABASE_DB_PASSWORD=...      # Dashboard → Settings → Database
+export SUPABASE_ACCESS_TOKEN=...     # or run `supabase login` first
+scripts/baseline_supabase.sh <project-ref>
+```
+
+The manual equivalent, if you'd rather run it step by step:
+
+Run these on your machine (needs the Supabase CLI + network; Docker not required
+for `link`/`repair`):
 
 ```bash
 supabase login                       # or: export SUPABASE_ACCESS_TOKEN=...
