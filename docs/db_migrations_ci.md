@@ -31,19 +31,36 @@ There is also a **duplicate-version** issue (see below) to resolve before
 
 ---
 
-## Step 1 — Create the repository secrets
+## Step 1 — Create the repository secret
+
+The workflow connects with `supabase db push --db-url`, using the **Session
+pooler** connection string. This is deliberate: GitHub-hosted runners are
+**IPv4-only** and Supabase's *direct* database endpoint
+(`db.<ref>.supabase.co`) is **IPv6-only**, so the pooler (IPv4) is the only
+thing that connects from CI. (Same reason the direct connection "Failed to
+connect" on a home network.)
 
 GitHub → Settings → Secrets and variables → Actions → **New repository secret**:
 
-| Secret | Where to find it |
+| Secret | Value |
 | --- | --- |
-| `SUPABASE_ACCESS_TOKEN` | Supabase → Account → Access Tokens → Generate |
-| `SUPABASE_DB_PASSWORD` | Supabase → Project → Settings → Database → Database password |
-| `SUPABASE_PROJECT_ID` | Supabase → Project → Settings → General → Reference ID |
+| `SUPABASE_DB_URL` | The **Session pooler** URI: Dashboard → **Connect** → **Session pooler** (port `5432`), with the password **percent-encoded**. |
 
-> Do **not** add these until after Step 2, so an accidental run can't replay
-> migrations before the baseline exists. (Without the token the job just fails
-> at `supabase link` and changes nothing.)
+Format:
+
+```
+postgresql://postgres.<ref>:<encoded-password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+```
+
+⚠️ **Percent-encode the password** if it has special characters (`@ : / ? # …`),
+otherwise the URL is malformed and the connection fails — this is the single
+most common trip-up. In PowerShell: `[uri]::EscapeDataString("your-password")`.
+Use the **Session** pooler (`5432`), **not** the Transaction pooler (`6543`):
+migrations need session mode.
+
+> Add the secret only **after** Step 2 (baseline), so an accidental run can't
+> replay migrations first. (Without it the job just fails at `db push` and
+> changes nothing.)
 
 ---
 
@@ -57,6 +74,16 @@ confirmation prompt:
 export SUPABASE_DB_PASSWORD=...      # Dashboard → Settings → Database
 export SUPABASE_ACCESS_TOKEN=...     # or run `supabase login` first
 scripts/baseline_supabase.sh <project-ref>
+```
+
+**On an IPv4-only network** the direct connection above fails with
+`failed to connect to postgres`. Use the pooler instead — set `SUPABASE_DB_URL`
+to the Session-pooler string (same as the CI secret, password percent-encoded)
+and the script skips `link` and talks to the pooler directly:
+
+```bash
+export SUPABASE_DB_URL='postgresql://postgres.<ref>:<enc-pw>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+scripts/baseline_supabase.sh          # no project-ref / DB password needed here
 ```
 
 The manual equivalent, if you'd rather run it step by step:

@@ -8,12 +8,18 @@ name: Apply DB migrations to Supabase
 #   This project's migrations were applied by hand in the dashboard, so the
 #   remote migration history is empty. Without a one-time baseline, the first
 #   `db push` tries to REPLAY every migration against the live database.
-#   Do the baseline first; only then add the secrets below.
+#   Do the baseline first (scripts/baseline_supabase.sh); only then add the
+#   secret below.
 #
-# Required repository secrets (Settings → Secrets and variables → Actions):
-#   SUPABASE_ACCESS_TOKEN  — personal access token (Account → Access Tokens)
-#   SUPABASE_DB_PASSWORD   — database password (Settings → Database)
-#   SUPABASE_PROJECT_ID    — project ref (Settings → General → Reference ID)
+# Connection: GitHub-hosted runners are IPv4-only and Supabase's direct DB
+# endpoint is IPv6-only, so we connect via the Session pooler (IPv4) with
+# `--db-url`. No `supabase link` (it would hit the direct IPv6 endpoint).
+#
+# Required repository secret (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL — the Session pooler connection string
+#     (Dashboard → Connect → Session pooler, port 5432), password
+#     PERCENT-ENCODED. Example:
+#     postgresql://postgres.<ref>:<enc-pw>@aws-0-<region>.pooler.supabase.com:5432/postgres
 
 on:
   push:
@@ -31,14 +37,12 @@ jobs:
     #   2. aggiungi "Required reviewers" (te stesso)
     #   3. riabilita la riga seguente:
     #        environment: production
-    #   Da quel momento ogni apply attende l'approvazione manuale.
     #   (Stesso pattern di deploy.yml; tenuta commentata finché l'environment
     #   non esiste.)
     permissions:
       contents: read
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,11 +52,8 @@ jobs:
           # behavior under this job without an explicit bump.
           version: 2.109.1
 
-      - name: Link the hosted project
-        run: supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_ID }}"
-
-      - name: Show migration status (local vs remote)
-        run: supabase migration list
+      - name: Show what would be applied (dry-run)
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --dry-run
 
       - name: Apply pending migrations
-        run: supabase db push
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --yes
