@@ -60,6 +60,8 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-03 | 🔴 | Network: POST su `/rest/v1/ingredient` durante il seed | Status 201, **nessun 400/403** | 23502, RLS recursion 42P17 |
 | BT-04 | 🟡 | Conta le POST di upload del seed | **Poche** richieste (upsert in blocco), non ~190 | upload riga-per-riga lento |
 | BT-05 | 🟡 | Crea un ingrediente, controlla Supabase `ingredient` | Riga presente entro ~30s | coda bloccata da op fatale |
+| BT-05a | 🔴 | Primo avvio pulito → apri **Piatti** dopo il seed | Il catalogo piatti è popolato (es. Pasta al ragu', Okonomiyaki…) con portata e ingredienti; le portate (Primo/Secondo/Unico) compaiono nel vocabolario | importer piatti `seed_dishes.dart` (deve girare dopo il seed ingredienti) |
+| BT-05b | 🟡 | Riavvia l'app più volte / apri un secondo device pairato | I piatti **non** si duplicano | idempotenza per `dish.seed_key` |
 | BT-06 | 🟡 | Response del document HTML: header di sicurezza | `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy-Report-Only` presenti; COOP/COEP invariati | P2.2 security headers nel Worker |
 | BT-07 | 🟡 | Console del browser sul primo caricamento | **Zero** violazioni CSP bloccanti (siamo in Report-Only: eventuali report non devono corrispondere a risorse davvero necessarie) prima di passare a enforce | P2.2 CSP tarata su CanvasKit/Supabase/PowerSync |
 

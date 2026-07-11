@@ -108,6 +108,20 @@ UI: Settings screen (`lib/ui/settings/settings_screen.dart`) → Planning sectio
 
 ---
 
+## Dish & portata seeding — importer
+
+`lib/data/seed_dishes.dart` → `seedDishesIfNeeded(db, householdId, {dishesCsvOverride, mappingCsvOverride})` seeds the dish catalog + `dish_ingredient` rows from `assets/seed_piatti_template.csv` (`nome,portata,difficolta,tempo,ricetta_url`) and `assets/seed_piatti_ingredienti_template.csv` (`piatto,ingrediente,quantita`). Wired in `main.dart` **after** `seedCatalogIfNeeded` in an awaited chain, because dishes resolve ingredients **by name** against the local catalog.
+
+- **Idempotency is per-dish**, keyed by `dish.seed_key = dishSeedKey(name)` (slug, e.g. `Pasta al ragu'` → `pasta-al-ragu`, mirroring the ingredient seed_key/L2 convention). A dish already present — seeded here on a prior launch or arrived via sync-down — is skipped, so it is safe to run on every startup.
+- **Guard**: returns early if the local ingredient catalog is empty (e.g. a paired device before the first sync-down) — nothing to resolve against; retries next launch.
+- **Portata tags**: find-or-created by name (unique per household), ordered by `_portataOrder` (`Antipasto, Primo, Secondo, Contorno, Unico, Dolce`). **This is the only place portate get seeded** — there is no other default vocabulary.
+- **Ingredient resolution**: exact name match with an accent/case-insensitive fallback (`_norm`). Unresolved rows are `debugPrint`-logged and skipped — never fatal.
+- **q.b. rows**: empty `quantita` → `qty_base4 = null` (ignored for `is_qb`, FR-2).
+- **Cross-device**: best-effort (ADR §6); no global transaction guards a concurrent seed on a freshly paired device, but the pairing flow normally delivers dishes via sync-down before this would run.
+- **Tests**: `seed_dishes_test` (logic, idempotency, portata reuse, a real-asset end-to-end proving **0 unresolved** mapping rows); the CSV data itself is guarded by `seed_integrity_test`.
+
+---
+
 ## Diacritics-insensitive search
 
 `lib/core/diacritics.dart` — `removeDiacritics(String)` strips accents for case- and accent-insensitive matching. Covers Latin-1/Latin Extended-A (Italian, Danish, English). Danish `æ/ø/å` mapped to `ae/oe/aa`. Used in ingredient search filters.
@@ -362,7 +376,7 @@ These are **not done**. They cannot be applied from the repo; they are Supabase/
 
 - **Unit tests** in `test/`: organized by layer (`test/core/`, `test/data/`, root-level).
 - **`AppDatabase.forTesting(connection)`**: constructor that takes any drift `QueryExecutor` (typically in-memory SQLite). No PowerSync, no sync bridge. Allows testing repository logic with a real schema minus PowerSync's table management.
-- **Key test suites**: `scaling_test` (rounding/rescaling), `list_generation_test` (aggregation), `ingredient_rules_test` (FR-16/17/18), `plan_repository_test` (copy week), `tag_repository_test` (protected deletion), `powersync_connector_test` (fatal error classification), `seed_catalog_test`, `seed_name_resolver_test`, `display_name_test`, `qty_format_test`, `dish_repository_test` (CRUD + recipe_url), `household_repository_test` (settings), `ingredient_filter_test` (combined filters), `surprise_me_test` (P14 selection logic), `last_planned_test` (P13 weeksAgo).
+- **Key test suites**: `scaling_test` (rounding/rescaling), `list_generation_test` (aggregation), `ingredient_rules_test` (FR-16/17/18), `plan_repository_test` (copy week), `tag_repository_test` (protected deletion), `powersync_connector_test` (fatal error classification), `seed_catalog_test`, `seed_name_resolver_test`, `display_name_test`, `qty_format_test`, `dish_repository_test` (CRUD + recipe_url), `household_repository_test` (settings), `ingredient_filter_test` (combined filters), `surprise_me_test` (P14 selection logic), `last_planned_test` (P13 weeksAgo), `seed_integrity_test` (cross-checks the committed `assets/seed_*.csv` + `seed_translations.json`: valid units/reparti/enums, no duplicates, mapping↔catalog↔dish name integrity, full it/en/da translation coverage — read the real asset files from disk), `seed_dishes_test` (dish importer: logic, idempotency, portata reuse, real-asset end-to-end with 0 unresolved ingredients).
 - **Browser test suite** (manual): `docs/Forkast_Browser_Test_Suite.md` — E2E checklist for the deployed web app. Covers infra, sync, reactivity, calculation, two-layer list, localization, pairing, deletion, ingredient constraints, dish filters, plan navigation/copy/guests, reparti. See Manutenzione section below.
 
 ---

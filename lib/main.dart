@@ -16,6 +16,7 @@ import 'data/open_database.dart';
 import 'data/powersync_connector.dart';
 import 'data/repositories/ingredient_repository.dart';
 import 'data/seed_catalog.dart';
+import 'data/seed_dishes.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'ui/app_scope.dart';
 import 'ui/app_shell.dart';
@@ -94,9 +95,15 @@ class _BootstrapGateState extends State<_BootstrapGate> {
 
     unawaited(IngredientRepository(db, householdId).migrateUnitsToEnum());
 
-    unawaited(seedCatalogIfNeeded(db, householdId));
-    unawaited(backfillSeedKeys(db, householdId));
-    unawaited(backfillRoundingKind(db, householdId));
+    // Seed the ingredient catalog first, then the dishes that reference it by
+    // name. Chained so dish resolution always sees a populated catalog; the
+    // whole chain is fire-and-forget so it never blocks startup.
+    unawaited(() async {
+      await seedCatalogIfNeeded(db, householdId);
+      await backfillSeedKeys(db, householdId);
+      await backfillRoundingKind(db, householdId);
+      await seedDishesIfNeeded(db, householdId);
+    }());
 
     await SeedNameResolver.instance.load();
 
