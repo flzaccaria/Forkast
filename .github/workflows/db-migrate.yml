@@ -1,0 +1,58 @@
+name: Apply DB migrations to Supabase
+
+# Applies pending migrations in supabase/migrations/** to the HOSTED Supabase
+# project via `supabase db push`. Distinct from db-tests.yml (which runs the
+# pgTAP suite against an ephemeral LOCAL Postgres and needs no secrets).
+#
+# ⚠️ PREREQUISITES — read docs/db_migrations_ci.md BEFORE enabling this.
+#   This project's migrations were applied by hand in the dashboard, so the
+#   remote migration history is empty. Without a one-time baseline, the first
+#   `db push` tries to REPLAY every migration against the live database.
+#   Do the baseline first; only then add the secrets below.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_ACCESS_TOKEN  — personal access token (Account → Access Tokens)
+#   SUPABASE_DB_PASSWORD   — database password (Settings → Database)
+#   SUPABASE_PROJECT_ID    — project ref (Settings → General → Reference ID)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - ".github/workflows/db-migrate.yml"
+  workflow_dispatch:
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    # TODO(gate di approvazione manuale — CONSIGLIATO per scritture su prod DB):
+    #   1. GitHub → Settings → Environments → New environment → "production"
+    #   2. aggiungi "Required reviewers" (te stesso)
+    #   3. riabilita la riga seguente:
+    #        environment: production
+    #   Da quel momento ogni apply attende l'approvazione manuale.
+    #   (Stesso pattern di deploy.yml; tenuta commentata finché l'environment
+    #   non esiste.)
+    permissions:
+      contents: read
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          # Pinned (same as db-tests.yml) so a CLI release can't change push
+          # behavior under this job without an explicit bump.
+          version: 2.109.1
+
+      - name: Link the hosted project
+        run: supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_ID }}"
+
+      - name: Show migration status (local vs remote)
+        run: supabase migration list
+
+      - name: Apply pending migrations
+        run: supabase db push
