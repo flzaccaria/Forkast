@@ -105,6 +105,11 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 > Serve un **secondo dispositivo o una seconda sessione separata** (telefono, o secondo profilo/incognito). Due tab
 > normali condividono identità e store, quindi NON valgono come "due dispositivi".
 
+> **RLS ora ha una suite automatica** (`supabase/tests/`, pgTAP, gira in CI su ogni PR che tocca `supabase/**` —
+> vedi CLAUDE.md "Test RLS"). I casi BT-55/56/57/58/59/60b sotto sono marcati **automatizzato** dove pgTAP prova
+> lo stesso comportamento a livello Postgres — non cancellarli: pgTAP non passa dallo strato PostgREST/HTTP
+> (status code, corpo dell'errore), quindi questi BT restano l'unico modo per verificarlo dal vivo.
+
 | ID | Pri | Passi | Atteso | Previene |
 | --- | --- | --- | --- | --- |
 | BT-50 | 🔴 | Device A: genera codice di abbinamento | 6 cifre + countdown + immagine QR, niente 400/403 | create_pairing_code, household 403 |
@@ -112,12 +117,12 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-52 | 🟡 | Dopo l'abbinamento, fai refresh sul telefono | Resta sull'app, **non** torna ad "Abbina"; URL senza `?code=` | replaceState deep-link |
 | BT-53 | 🔴 | Device B inserisce il codice → si unisce | B vede **solo** i dati di A (niente set vuoto "suo" in più) | doppio household |
 | BT-54 | 🔴 | Modifica su A → osserva B (e viceversa), senza refresh | Si propaga entro pochi secondi nei due sensi | bridge sync / coda |
-| BT-55 | 🔴 | Con un JWT anonimo (es. `curl` con anon key + access token) fai `GET /rest/v1/pairing_code?select=*` | 0 righe / `permission denied` — nessun codice di altre famiglie leggibile | P0.1 pairing_code senza RLS (migration 00015) |
-| BT-56 | 🔴 | Con un JWT anonimo, `POST /rest/v1/membership` con un `household_id` di cui NON sei membro | Rifiutato (403 / `42501`); bootstrap e redeem del codice continuano a funzionare | P0.2 self-join in membership_insert (migration 00016) |
-| BT-57 | 🟡 | Loop di redeem con ~6 codici casuali sbagliati dallo stesso device | Dopo 5 tentativi falliti in 10 min → `too_many_attempts` (blocco ~15 min); il messaggio UI è "Troppi tentativi", non il generico | P1.1 throttle brute-force (migration 00017) |
-| BT-58 | 🟡 | Device A genera un codice, poi ne genera un secondo; prova a redimere il **primo** | Il primo codice non è più valido (uno solo attivo per household) | P1.1 single-active-code (migration 00017) |
-| BT-59 | 🟡 | Con un JWT anonimo, `PATCH /rest/v1/membership?id=eq.<tua>` con `{"role":"owner"}` | Rifiutato (`membership_immutable_field`); il ruolo non cambia | P2.1 anti-escalation (migration 00018) |
-| BT-60b | 🟡 | Con un JWT anonimo, `DELETE /rest/v1/membership?id=eq.<unico membro>` sul tuo household a singolo device | Rifiutato (`cannot_remove_last_member`); bootstrap/pairing intatti | P2.1 no last-member delete (migration 00018) |
+| BT-55 | 🔴 | Con un JWT anonimo (es. `curl` con anon key + access token) fai `GET /rest/v1/pairing_code?select=*` | 0 righe / `permission denied` — nessun codice di altre famiglie leggibile | P0.1 pairing_code senza RLS (migration 00015) — **automatizzato a livello Postgres/RLS**, `supabase/tests/01_pairing_code.sql`; questo BT resta per lo strato HTTP/PostgREST (status/body reale), non coperto da pgTAP |
+| BT-56 | 🔴 | Con un JWT anonimo, `POST /rest/v1/membership` con un `household_id` di cui NON sei membro | Rifiutato (403 / `42501`); bootstrap e redeem del codice continuano a funzionare | P0.2 self-join in membership_insert (migration 00016) — **automatizzato**, `supabase/tests/02_membership_insert.sql`; BT mantenuto per lo strato HTTP |
+| BT-57 | 🟡 | Loop di redeem con ~6 codici casuali sbagliati dallo stesso device | Dopo 5 tentativi falliti in 10 min → `too_many_attempts` (blocco ~15 min); il messaggio UI è "Troppi tentativi", non il generico | P1.1 throttle brute-force (migration 00017) — **automatizzato**, `supabase/tests/05_pairing_hardening.sql`; BT mantenuto per il messaggio UI (fuori portata di pgTAP) |
+| BT-58 | 🟡 | Device A genera un codice, poi ne genera un secondo; prova a redimere il **primo** | Il primo codice non è più valido (uno solo attivo per household) | P1.1 single-active-code (migration 00017) — **automatizzato**, `supabase/tests/05_pairing_hardening.sql` |
+| BT-59 | 🟡 | Con un JWT anonimo, `PATCH /rest/v1/membership?id=eq.<tua>` con `{"role":"owner"}` | Rifiutato (`membership_immutable_field`); il ruolo non cambia | P2.1 anti-escalation (migration 00018) — **automatizzato**, `supabase/tests/04_membership_anti_escalation.sql`; BT mantenuto per lo strato HTTP |
+| BT-60b | 🟡 | Con un JWT anonimo, `DELETE /rest/v1/membership?id=eq.<unico membro>` sul tuo household a singolo device | Rifiutato (`cannot_remove_last_member`); bootstrap/pairing intatti | P2.1 no last-member delete (migration 00018) — **automatizzato**, `supabase/tests/04_membership_anti_escalation.sql`; BT mantenuto per lo strato HTTP |
 
 ## 7. Eliminazione e protezioni (FR-16/17)
 

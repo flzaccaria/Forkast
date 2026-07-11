@@ -51,3 +51,8 @@ env.*.json
 .env.*
 .dev.vars
 .dev.vars.*
+
+# Supabase CLI local dev state (see supabase/config.toml, CLAUDE.md "Test
+# RLS") — ephemeral, machine-specific, never commit.
+supabase/.branches/
+supabase/.temp/

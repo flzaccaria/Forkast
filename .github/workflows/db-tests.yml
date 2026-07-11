@@ -1,0 +1,47 @@
+name: Database RLS tests (pgTAP)
+
+# Separate from deploy.yml on purpose: this job needs Docker (for the local
+# Supabase stack) but NO secrets -- supabase start/db reset/test db run
+# entirely against ephemeral local containers, never touch the hosted
+# project. See CLAUDE.md, "Test RLS".
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - "supabase/seed.sql"
+      - "supabase/config.toml"
+      - ".github/workflows/db-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - "supabase/seed.sql"
+      - "supabase/config.toml"
+      - ".github/workflows/db-tests.yml"
+  workflow_dispatch:
+
+jobs:
+  db-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          # Bump periodically; pinned (not @latest) so a CLI release can't
+          # silently change local Postgres/pgTAP behavior under this job.
+          version: 2.109.1
+
+      - name: Start the local Supabase stack
+        run: supabase start
+
+      - name: Apply migrations + seed (supabase/migrations/**, supabase/seed.sql)
+        run: supabase db reset
+
+      - name: Run pgTAP suite (supabase/tests/**)
+        run: supabase test db

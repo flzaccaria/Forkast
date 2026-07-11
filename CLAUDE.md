@@ -381,6 +381,45 @@ These are **not done**. They cannot be applied from the repo; they are Supabase/
 
 ---
 
+## Test RLS (pgTAP)
+
+Dart tests run against in-memory SQLite (`AppDatabase.forTesting`), which has no RLS engine at all — they cannot see a policy regression. RLS is Forkast's actual access-control boundary (anon key is public; identity is an anonymous Supabase user, so `authenticated` ≈ "all of the internet" — see "Security hardening" above), so it gets its own suite: **pgTAP**, running against a real local Postgres via the Supabase CLI, in `supabase/tests/`.
+
+### Running locally
+
+```bash
+supabase start       # local Postgres + auth in Docker (first run pulls images)
+supabase db reset    # applies supabase/migrations/** in order, then supabase/seed.sql
+supabase test db     # runs every supabase/tests/*.sql file via pg_prove
+```
+
+Requires Docker running and the Supabase CLI installed. Fully local/offline — no project link, no `SUPABASE_ACCESS_TOKEN`, cannot touch the hosted project.
+
+### What's there
+
+- **`supabase/config.toml`**: CLI scaffold. This repo's Supabase project was set up by hand (migrations pasted into the dashboard SQL Editor, per `docs/setup.md`) and never had one before; `db.major_version` here is a default (15) — confirm it matches Dashboard → Settings → Infrastructure and correct if not.
+- **`supabase/migrations/00001_powersync_publication.sql`**: bootstraps `CREATE PUBLICATION powersync FOR TABLE ...` for a from-scratch database. Needed because `00014_surprise_me_and_recurring.sql` does `ALTER PUBLICATION powersync ADD TABLE list_recurring_exclusion`, but no migration ever creates that publication — on the hosted project it was created once, out-of-band, by PowerSync's own connect-a-Postgres-source flow (see PowerSync's setup docs), never tracked here. Without this bootstrap, `supabase db reset` fails at 00014 on any clean database. Purely additive (`IF ... EXCEPTION WHEN duplicate_object`-guarded) and a no-op against the hosted project, where the publication already exists.
+- **`supabase/seed.sql`**: the `tests` schema — `tests.login_as(device_uuid)` / `tests.login_as_anon()` / `tests.logout()` (GUC-based device impersonation: sets `request.jwt.claims` so `auth.uid()` resolves, plus `SET LOCAL ROLE`, both transaction-scoped so they unwind for free on each test file's own `ROLLBACK`); two fixture households (A/B) with devices, each with a full FK chain across every `household_id` table; `tests.household_tables()` — the table list Group 3 loops over.
+- **`supabase/tests/00_sanity.sql` through `05_pairing_hardening.sql`**: Groups 0–5 — meta-tests (every table has RLS enabled; the suite itself isn't silently running with RLS bypassed), P0.1 (`pairing_code` had no RLS), P0.2 (`membership` self-join bypass), per-table household isolation (table-driven), P2.1 (membership anti-escalation trigger), P1.1 (pairing brute-force throttle). Each file is a self-contained `BEGIN…ROLLBACK`.
+
+### Rules for future changes
+
+- **Every new `household_id` table** needs an entry in `tests.household_tables()` (and, if it has any non-trivial NOT NULL/FK columns, a branch in `tests.sample_insert_sql()` — see that function's header comment for why a bare table name isn't enough) — or an explicit, documented exclusion (like `pairing_code`/`pairing_attempt`, which are deny-all and covered by Groups 1/5 instead).
+- **A missing `WITH CHECK` is not always silently permissive.** For `FOR ALL`/`FOR UPDATE` policies, Postgres defaults an omitted `WITH CHECK` to reuse the `USING` expression (confirmed against the Postgres docs) — so this shape is mostly a consistency/defense-in-depth gap, not automatically an active hole (this is why `00019`'s fix is annotated "no app path issues UPDATEs on this table"). The genuinely dangerous shape is a **`FOR INSERT`-only policy with no `WITH CHECK` at all** — that one really does default to `WITH CHECK (true)`, fully permissive. None currently exist; Group 0 doesn't yet have an automated tripwire for this specific shape (checking `pg_policies` for a NULL `with_check` on an insert-only policy) — worth adding if a new table's policies are ever split per-command.
+- **Known, harmless quirk**: `supabase/migrations/00006_bootstrap_household.sql` is dead — `docs/setup.md`'s manual apply history skips straight from `00005` to `00006_fix_infinite_recursion.sql` to `00007_bootstrap_household_membership.sql`, so this file was never applied to the hosted project. It's immediately superseded by `00007`'s `CREATE OR REPLACE` and later `00013`'s `DROP FUNCTION`+recreate, so it's harmless in a from-scratch `supabase db reset` — left in place rather than deleted, since migrations 00001–00019 are treated as historical record, not something to tidy up after the fact.
+- **Effective migration order on a clean `supabase db reset`**: 00001 → `00001_powersync_publication` (lexicographic tie-break: "i" < "p") → 00002 → 00003 → 00004 → 00005 → `00006_bootstrap_household` (dead, see above) → `00006_fix_infinite_recursion` → 00007 → ... → 00019, confirmed green end-to-end by the `db-tests` CI job. The two `00006_*` files are a standing footgun for a future duplicate-prefix collision — don't add a third file sharing an already-used number; if the CI reset ever goes red on ordering, that's the first thing to check.
+
+### What pgTAP does NOT cover
+
+- **PowerSync sync rules** (`powersync/sync-rules.yaml`) — bucket-level filtering in a separate service, not Postgres RLS, not reachable from pgTAP.
+- **The PostgREST HTTP layer** — pgTAP proves Postgres raises the right SQLSTATE (e.g. `42501`), not that PostgREST surfaces it as the expected HTTP status/error body. That's still the manual BT-55/56/59/60b curl-based cases in the browser test suite (kept, marked "automated at the Postgres/RLS layer" rather than deleted).
+- **P1.2/P1.3** (JWT JWKS migration, CAPTCHA on anonymous sign-in) — both still not done (see "Open points" below), both orthogonal to policy correctness.
+- **The pairing throttle's known limitation** — anonymous sign-in mints device identities for free, so pgTAP can prove the per-device counter logic is correct without that proving the throttle closes the real threat model (needs P1.3).
+
+CI: `.github/workflows/db-tests.yml`, a separate job from `deploy.yml` (Flutter/Cloudflare) — triggers on PRs/pushes touching `supabase/**`, needs no secrets (fully local Docker), no `continue-on-error`.
+
+---
+
 ## Commands
 
 ```bash

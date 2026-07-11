@@ -1,0 +1,68 @@
+# Supabase CLI local dev config.
+#
+# This project was originally set up by hand (migrations pasted into the
+# dashboard SQL Editor — see docs/setup.md) and never had a config.toml.
+# This file exists to let `supabase start` / `supabase db reset` /
+# `supabase test db` run a local Postgres for the pgTAP suite in
+# supabase/tests/ (see CLAUDE.md, "Test RLS"). It has no effect on the
+# hosted Supabase project unless someone later runs `supabase link` +
+# `supabase db push` against it.
+#
+# db.major_version: set to match the hosted project's Postgres version
+# (Dashboard -> Settings -> Infrastructure). Defaulted here to 15 (the
+# long-standing Supabase default) — confirm and correct if the dashboard
+# says otherwise.
+
+project_id = "forkast"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.pooler]
+enabled = false
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[studio]
+enabled = true
+port = 54323
+
+# Not used: PowerSync replicates via its own logical-replication connection
+# to Postgres, not through Supabase Realtime.
+[realtime]
+enabled = false
+
+# Not used in this phase (no attachments/photos).
+[storage]
+enabled = false
+
+# Not used (no Edge Functions in this project).
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+additional_redirect_urls = []
+jwt_expiry = 3600
+enable_signup = false
+# Anonymous sign-in is the only auth method this app uses (ADR / FR spec).
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false
