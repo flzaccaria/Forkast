@@ -231,5 +231,7 @@
   "pomodori-secchi-sottolio": { "it": "Pomodori secchi sottolio", "en": "Sun-dried tomatoes in oil", "da": "Soltørrede tomater i olie" },
   "prosciutto-cotto-a-cubetti": { "it": "Prosciutto cotto a cubetti", "en": "Diced cooked ham", "da": "Kogt skinke i tern" },
   "pesto-in-vasetto": { "it": "Pesto in vasetto", "en": "Jarred pesto", "da": "Pesto på glas" },
-  "mozzarella-a-strisce": { "it": "Mozzarella a strisce", "en": "Shredded mozzarella", "da": "Revet mozzarella" }
+  "mozzarella-a-strisce": { "it": "Mozzarella a strisce", "en": "Shredded mozzarella", "da": "Revet mozzarella" },
+  "carne-da-grill": { "it": "Carne da grill", "en": "Grilling meat", "da": "Grillkød" },
+  "pane-all-aglio": { "it": "Pane all'aglio", "en": "Garlic bread", "da": "Hvidløgsbrød" }
 }
