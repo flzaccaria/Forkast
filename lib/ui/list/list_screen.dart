@@ -1,19 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/diacritics.dart';
+import '../../core/display_name.dart';
 import '../../core/qty_format.dart';
 import '../../core/seed_name_resolver.dart';
-import '../../core/week.dart';
 import '../../data/database.dart';
+import '../../data/repositories/ingredient_repository.dart';
 import '../../data/repositories/list_repository.dart';
-import '../../data/repositories/plan_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
+import '../widgets/ingredient_picker.dart';
 import '../widgets/reparto_header.dart';
 
 String _resolvedName(GeneratedItemView item, String locale) {
@@ -25,6 +25,9 @@ String _resolvedName(GeneratedItemView item, String locale) {
   );
 }
 
+/// The shopping list is a single global list per household (FR-10 v0.7.1),
+/// aggregating every future planned dinner. No week navigation: past dinners
+/// drop out on their own as the horizon advances.
 class ListScreen extends StatefulWidget {
   const ListScreen({super.key});
 
@@ -34,24 +37,6 @@ class ListScreen extends StatefulWidget {
 
 class _ListScreenState extends State<ListScreen> {
   late ListRepository _repo;
-  late PlanRepository _planRepo;
-  late Stream<WeekPlan?> _weekPlanStream;
-
-  Stream<ShoppingList?>? _listStream;
-  String? _listStreamWeekPlanId;
-
-  /// The list only ever shows the current week or the next one: perishables
-  /// (verdure, carni, latticini) make planning the shop further ahead
-  /// pointless, so browsing is capped at one week in the future.
-  static const _maxWeekOffset = 1;
-  int _weekOffset = 0;
-  int _weekStartDay = DateTime.monday;
-
-  DateTime get _reference =>
-      DateTime.now().add(Duration(days: 7 * _weekOffset));
-  int get _year => isoWeekYear(_reference);
-  int get _week => isoWeekNumber(_reference);
-
   bool _generating = false;
 
   @override
@@ -59,176 +44,48 @@ class _ListScreenState extends State<ListScreen> {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _repo = ListRepository(scope.database, scope.householdId);
-    _planRepo = PlanRepository(scope.database, scope.householdId);
-    _refreshWeekPlanStream();
-    _planRepo.weekStartDay().then((v) {
-      if (mounted) setState(() => _weekStartDay = v);
-    });
   }
 
-  void _refreshWeekPlanStream() {
-    _weekPlanStream = _planRepo.watchWeekPlan(_year, _week);
-    _listStream = null;
-    _listStreamWeekPlanId = null;
-  }
-
-  void _shiftWeek(int delta) {
-    final next = _weekOffset + delta;
-    if (next < 0 || next > _maxWeekOffset) return;
-    setState(() {
-      _weekOffset = next;
-      _refreshWeekPlanStream();
-    });
-  }
-
-  String _shortMonthName(DateTime date) {
-    final locale = Localizations.localeOf(context).toString();
-    return DateFormat.MMM(locale).format(date);
-  }
-
-  String _rangeLabel() {
-    final first = dateOfIsoWeek(_year, _week, _weekStartDay);
-    final last = first.add(const Duration(days: 6));
-    return '${first.day} ${_shortMonthName(first)} – '
-        '${last.day} ${_shortMonthName(last)}';
-  }
-
-  Stream<ShoppingList?> _ensureListStream(String weekPlanId) {
-    if (_listStreamWeekPlanId != weekPlanId) {
-      _listStreamWeekPlanId = weekPlanId;
-      _listStream = _repo.watchList(weekPlanId);
-    }
-    return _listStream!;
-  }
-
-  Future<void> _generate(String weekPlanId) async {
+  Future<void> _generate() async {
     if (_generating) return;
     setState(() => _generating = true);
     try {
-      await _repo.generate(weekPlanId);
+      await _repo.generate();
     } finally {
       if (mounted) setState(() => _generating = false);
     }
   }
 
-  void _scheduleGenerate(String weekPlanId) {
+  void _scheduleGenerate() {
     if (_generating) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_generating) _generate(weekPlanId);
+      if (mounted && !_generating) _generate();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final tokens = Theme.of(context).extension<ForkastTokens>()!;
     return Scaffold(
       appBar: forkastAppBar(context),
-      body: Column(
-        children: [
-          _ListWeekHeader(
-            label: _weekOffset == 0 ? l.listThisWeek : l.listNextWeek,
-            range: _rangeLabel(),
-            canGoPrev: _weekOffset > 0,
-            canGoNext: _weekOffset < _maxWeekOffset,
-            onPrev: () => _shiftWeek(-1),
-            onNext: () => _shiftWeek(1),
-          ),
-          Divider(height: 0.5, color: tokens.border),
-          Expanded(
-            child: StreamBuilder<WeekPlan?>(
-              stream: _weekPlanStream,
-              builder: (context, planSnap) {
-                final weekPlan = planSnap.data;
-                if (weekPlan == null) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.event_busy_outlined, size: 48,
-                              color: tokens.inkMuted),
-                          const SizedBox(height: 12),
-                          Text(
-                            l.listEmpty,
-                            textAlign: TextAlign.center,
-                            style:
-                                TextStyle(color: tokens.inkMuted, fontSize: 15),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-                return StreamBuilder<ShoppingList?>(
-                  stream: _ensureListStream(weekPlan.id),
-                  builder: (context, listSnap) {
-                    final list = listSnap.data;
-                    if (list == null) {
-                      _scheduleGenerate(weekPlan.id);
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    return _ListContent(
-                      repo: _repo,
-                      weekPlanId: weekPlan.id,
-                      list: list,
-                      generating: _generating,
-                      onRegenerate: () => _generate(weekPlan.id),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ListWeekHeader extends StatelessWidget {
-  const _ListWeekHeader({
-    required this.label,
-    required this.range,
-    required this.canGoPrev,
-    required this.canGoNext,
-    required this.onPrev,
-    required this.onNext,
-  });
-
-  final String label;
-  final String range;
-  final bool canGoPrev;
-  final bool canGoNext;
-  final VoidCallback onPrev;
-  final VoidCallback onNext;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<ForkastTokens>()!;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.chevron_left),
-            onPressed: canGoPrev ? onPrev : null,
-          ),
-          Expanded(
-            child: Column(
-              children: [
-                Text(label, style: Theme.of(context).textTheme.titleSmall),
-                Text(range,
-                    style: TextStyle(fontSize: 13, color: tokens.inkMuted)),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.chevron_right),
-            onPressed: canGoNext ? onNext : null,
-          ),
-        ],
+      body: StreamBuilder<ShoppingList?>(
+        stream: _repo.watchList(),
+        builder: (context, listSnap) {
+          if (!listSnap.hasData && listSnap.connectionState != ConnectionState.active) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final list = listSnap.data;
+          if (list == null) {
+            // First open: create + generate the global list, then it streams in.
+            _scheduleGenerate();
+            return const Center(child: CircularProgressIndicator());
+          }
+          return _ListContent(
+            repo: _repo,
+            list: list,
+            generating: _generating,
+            onRegenerate: _generate,
+          );
+        },
       ),
     );
   }
@@ -237,14 +94,12 @@ class _ListWeekHeader extends StatelessWidget {
 class _ListContent extends StatefulWidget {
   const _ListContent({
     required this.repo,
-    required this.weekPlanId,
     required this.list,
     required this.generating,
     required this.onRegenerate,
   });
 
   final ListRepository repo;
-  final String weekPlanId;
   final ShoppingList list;
   final bool generating;
   final VoidCallback onRegenerate;
@@ -255,6 +110,7 @@ class _ListContent extends StatefulWidget {
 
 class _ListContentState extends State<_ListContent> {
   StreamSubscription<String>? _planHashSub;
+  Timer? _midnightTimer;
   late Stream<List<GeneratedItemView>> _generatedStream;
 
   @override
@@ -262,6 +118,7 @@ class _ListContentState extends State<_ListContent> {
     super.initState();
     _generatedStream = widget.repo.watchGeneratedItems(widget.list.id);
     _subscribePlanHash();
+    _scheduleMidnightCheck();
   }
 
   @override
@@ -269,8 +126,6 @@ class _ListContentState extends State<_ListContent> {
     super.didUpdateWidget(old);
     if (old.list.id != widget.list.id) {
       _generatedStream = widget.repo.watchGeneratedItems(widget.list.id);
-    }
-    if (old.weekPlanId != widget.weekPlanId) {
       _planHashSub?.cancel();
       _subscribePlanHash();
     }
@@ -283,14 +138,27 @@ class _ListContentState extends State<_ListContent> {
 
   void _subscribePlanHash() {
     _planHashSub = widget.repo
-        .watchPlanHash(widget.weekPlanId, listId: widget.list.id)
+        .watchPlanHash(listId: widget.list.id)
         .listen((_) => _autoRegenIfNeeded());
+  }
+
+  /// The horizon depends on the wall clock: at the next local midnight a
+  /// dinner may drop out of the list even though no table changed, so we
+  /// re-check the fingerprint then (and reschedule) — FR-10/FR-21 v0.7.1.
+  void _scheduleMidnightCheck() {
+    final now = DateTime.now();
+    final nextMidnight =
+        DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    final delay = nextMidnight.difference(now) + const Duration(seconds: 1);
+    _midnightTimer = Timer(delay, () {
+      _autoRegenIfNeeded();
+      if (mounted) _scheduleMidnightCheck();
+    });
   }
 
   Future<void> _autoRegenIfNeeded() async {
     if (widget.generating) return;
-    final current = await widget.repo
-        .currentPlanHash(widget.weekPlanId, listId: widget.list.id);
+    final current = await widget.repo.currentPlanHash(listId: widget.list.id);
     if (!mounted) return;
     if (current != widget.list.planHash) {
       widget.onRegenerate();
@@ -300,23 +168,76 @@ class _ListContentState extends State<_ListContent> {
   @override
   void dispose() {
     _planHashSub?.cancel();
+    _midnightTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _addManual() async {
-    final result = await showModalBottomSheet<_ManualDraft>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => const _ManualItemForm(),
+    final scope = AppScope.of(context);
+    final ingredientRepo =
+        IngredientRepository(scope.database, scope.householdId);
+    final catalog = await ingredientRepo.watchAll().first;
+    if (!mounted) return;
+
+    // FR-13: manual adds are chosen from the catalog (reuses the dish
+    // editor's autocomplete primitive). A brand-new ingredient is created
+    // deliberately, with an anti-duplicate warning, inside the picker.
+    final ingredient = await showIngredientPicker(
+      context,
+      ingredients: catalog,
+      repo: ingredientRepo,
     );
-    if (result != null) {
-      await widget.repo.addManualItem(
-        widget.list.id,
-        name: result.name,
-        qty: result.qty,
-        unit: result.unit,
-      );
+    if (ingredient == null || !mounted) return;
+
+    double? qty;
+    if (!ingredient.isQb) {
+      qty = await _askQty(ingredient);
+      if (qty == null) return; // cancelled
     }
+
+    // Referencing an ingredient_id folds the item into the aggregation, so it
+    // inherits the reparto/unit and sums with any existing row (FR-12/FR-22).
+    await widget.repo.addManualItem(
+      widget.list.id,
+      name: ingredient.name,
+      qty: qty,
+      unit: ingredient.unit,
+      ingredientId: ingredient.id,
+    );
+    widget.onRegenerate();
+  }
+
+  Future<double?> _askQty(Ingredient ingredient) {
+    final l = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toString();
+    final controller = TextEditingController();
+    return showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.listQtyDialogTitle(
+            ingredientDisplayName(ingredient, locale))),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(suffixText: ingredient.unit),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              final v = double.tryParse(controller.text.replaceAll(',', '.'));
+              if (v == null || v <= 0) return;
+              Navigator.of(ctx).pop(v);
+            },
+            child: Text(l.listManualAdd),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _editGenerated(GeneratedItemView item) async {
@@ -337,7 +258,6 @@ class _ListContentState extends State<_ListContent> {
                 widget.onRegenerate();
               }
             : null,
-        onIncludeRecurring: null,
       ),
     );
   }
@@ -741,7 +661,6 @@ class _GeneratedRowActions extends StatelessWidget {
     required this.onRemove,
     required this.onRestore,
     this.onExcludeRecurring,
-    this.onIncludeRecurring,
   });
 
   final GeneratedItemView item;
@@ -749,7 +668,6 @@ class _GeneratedRowActions extends StatelessWidget {
   final VoidCallback onRemove;
   final VoidCallback onRestore;
   final VoidCallback? onExcludeRecurring;
-  final VoidCallback? onIncludeRecurring;
 
   Future<void> _editQty(BuildContext context) async {
     final l = AppLocalizations.of(context);
@@ -823,114 +741,13 @@ class _GeneratedRowActions extends StatelessWidget {
           if (onExcludeRecurring != null)
             ListTile(
               leading: const Icon(Icons.block_outlined),
-              title: Text(l.listExcludeThisWeek),
+              title: Text(l.listExcludeFromList),
               onTap: () {
                 onExcludeRecurring!();
                 Navigator.of(context).pop();
               },
             ),
-          if (onIncludeRecurring != null)
-            ListTile(
-              leading: const Icon(Icons.add_circle_outline),
-              title: Text(l.listIncludeAgain),
-              onTap: () {
-                onIncludeRecurring!();
-                Navigator.of(context).pop();
-              },
-            ),
         ],
-      ),
-    );
-  }
-}
-
-class _ManualDraft {
-  _ManualDraft({required this.name, this.qty, this.unit});
-  final String name;
-  final double? qty;
-  final String? unit;
-}
-
-class _ManualItemForm extends StatefulWidget {
-  const _ManualItemForm();
-
-  @override
-  State<_ManualItemForm> createState() => _ManualItemFormState();
-}
-
-class _ManualItemFormState extends State<_ManualItemForm> {
-  final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _qtyController = TextEditingController();
-  final _unitController = TextEditingController();
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _qtyController.dispose();
-    _unitController.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    if (!_formKey.currentState!.validate()) return;
-    final qty = double.tryParse(_qtyController.text.replaceAll(',', '.'));
-    final unit = _unitController.text.trim();
-    Navigator.of(context).pop(_ManualDraft(
-      name: _nameController.text.trim(),
-      qty: qty,
-      unit: unit.isEmpty ? null : unit,
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + bottomInset),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(l.listManualTitle,
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _nameController,
-              autofocus: true,
-              decoration: InputDecoration(labelText: l.name),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? l.required : null,
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _qtyController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true),
-                    decoration: InputDecoration(
-                        labelText: l.listQtyLabel),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextFormField(
-                    controller: _unitController,
-                    decoration: InputDecoration(
-                        labelText: l.listUnitLabel),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: _save, child: Text(l.listManualAdd)),
-          ],
-        ),
       ),
     );
   }

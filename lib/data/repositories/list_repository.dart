@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/list_generation.dart';
+import '../../core/week.dart';
 import '../database.dart';
 
 /// Displayed row of the generated layer, with override and check applied.
@@ -59,9 +60,12 @@ class ManualItemView {
   final bool checked;
 }
 
-/// Two-layer shopping list (FR-13/21): snapshot generated from the plan
-/// (recreatable) + overrides/manual items/checks (persistent). All filtered
-/// by household (ADR-005), client-side UUIDs, local-first writes.
+/// Global two-layer shopping list (FR-10/12/13/21 v0.7.1). There is a single
+/// list per household (not per week): the generated layer aggregates every
+/// future planned dinner (plan days with date ≥ today), while the manual layer
+/// (catalog-referenced/free-text items, overrides, checks, recurring
+/// exclusions) persists across regenerations and across the advancing horizon.
+/// All filtered by household (ADR-005), client-side UUIDs, local-first writes.
 class ListRepository {
   ListRepository(this._db, this._householdId);
 
@@ -70,54 +74,100 @@ class ListRepository {
 
   static const _uuid = Uuid();
 
-  Stream<ShoppingList?> watchList(String weekPlanId) {
+  /// The single global shopping list for the household, if it exists yet.
+  /// Ordered by `created_at` + `id` and capped at one row so that, in the rare
+  /// window where two unsynced devices each created a list, every device
+  /// converges on the same (oldest) row once synced instead of crashing on
+  /// "too many rows" (cross-device invariants are best-effort, ADR §6).
+  Stream<ShoppingList?> watchList() {
     return (_db.select(_db.shoppingLists)
-          ..where((s) =>
-              s.householdId.equals(_householdId) &
-              s.weekPlanId.equals(weekPlanId)))
+          ..where((s) => s.householdId.equals(_householdId))
+          ..orderBy([
+            (s) => OrderingTerm.asc(s.createdAt),
+            (s) => OrderingTerm.asc(s.id),
+          ])
+          ..limit(1))
         .watchSingleOrNull();
+  }
+
+  Future<ShoppingList?> _getList() {
+    return (_db.select(_db.shoppingLists)
+          ..where((s) => s.householdId.equals(_householdId))
+          ..orderBy([
+            (s) => OrderingTerm.asc(s.createdAt),
+            (s) => OrderingTerm.asc(s.id),
+          ])
+          ..limit(1))
+        .getSingleOrNull();
   }
 
   // --- Snapshot generation (FR-10/11/12) ------------------------------------
 
-  static const _gatherLinesSql =
+  // Every plan-derived line across all week plans of the household, carrying
+  // the ISO year/week + weekday so the horizon (date ≥ today) is applied in
+  // Dart (ISO-week date maths lives in the tested core/week.dart, not SQL).
+  static const _planGatherSql =
       'SELECT di.ingredient_id AS ingredient_id, i.unit AS unit, '
-      'i.rounding_kind AS rounding_kind, '
-      'i.is_qb AS is_qb, di.qty_base4 AS qty_base4, pd.guests AS guests '
+      'i.rounding_kind AS rounding_kind, i.is_qb AS is_qb, '
+      'di.qty_base4 AS qty_base4, pd.guests AS guests, '
+      'wp.year AS year, wp.week AS week, pd.day_of_week AS day_of_week '
       'FROM plan_day pd '
+      'JOIN week_plan wp ON wp.id = pd.week_plan_id '
       'JOIN plan_day_dish pdd ON pdd.plan_day_id = pd.id '
       'JOIN dish_ingredient di ON di.dish_id = pdd.dish_id '
       'JOIN ingredient i ON i.id = di.ingredient_id '
-      'WHERE pd.week_plan_id = ?';
+      'WHERE wp.household_id = ?';
 
-  Set<ResultSetImplementation> get _gatherLinesReadsFrom => {
+  Set<ResultSetImplementation> get _planGatherReadsFrom => {
         _db.planDays,
+        _db.weekPlans,
         _db.planDayDishes,
         _db.dishIngredients,
         _db.ingredients,
       };
 
-  static ListLineInput _rowToLineInput(QueryRow r) => ListLineInput(
+  List<ListLineInput> _planRowsToLines(List<QueryRow> rows, DateTime now) {
+    final out = <ListLineInput>[];
+    for (final r in rows) {
+      final year = r.read<int>('year');
+      final week = r.read<int>('week');
+      final dow = r.read<int>('day_of_week');
+      // Past dinners fall out of the list on their own as the day advances.
+      if (!isPlanDayInHorizon(year, week, dow, now)) continue;
+      out.add(ListLineInput(
         ingredientId: r.read<String>('ingredient_id'),
         unit: r.read<String>('unit'),
         roundingKind: r.readNullable<String>('rounding_kind') ?? 'weight',
         isQb: r.read<int>('is_qb') != 0,
         qtyBase4: r.readNullable<double>('qty_base4'),
         guests: r.read<int>('guests'),
-      );
+      ));
+    }
+    return out;
+  }
 
-  Future<List<ListLineInput>> _gatherLines(String weekPlanId) async {
+  Future<List<ListLineInput>> _gatherPlanLines(DateTime now) async {
     final rows = await _db
         .customSelect(
-          _gatherLinesSql,
-          variables: [Variable.withString(weekPlanId)],
-          readsFrom: _gatherLinesReadsFrom,
+          _planGatherSql,
+          variables: [Variable.withString(_householdId)],
+          readsFrom: _planGatherReadsFrom,
         )
         .get();
-    return rows.map(_rowToLineInput).toList();
+    return _planRowsToLines(rows, now);
   }
 
   // --- Recurring ingredients (FR-28) ----------------------------------------
+
+  ListLineInput _recurringToLine(Ingredient i) => ListLineInput(
+        ingredientId: i.id,
+        unit: i.unit,
+        roundingKind: i.roundingKind ?? 'weight',
+        isQb: i.isQb,
+        // guests: 4 → identity scaling, so default_qty appears unchanged.
+        qtyBase4: i.isQb ? null : i.defaultQty,
+        guests: 4,
+      );
 
   Future<List<ListLineInput>> _gatherRecurringLines(String? listId) async {
     final recurring = await (_db.select(_db.ingredients)
@@ -136,122 +186,155 @@ class ListRepository {
 
     return recurring
         .where((i) => !excluded.contains(i.id))
-        .map((i) => ListLineInput(
-              ingredientId: i.id,
-              unit: i.unit,
-              roundingKind: i.roundingKind ?? 'weight',
-              isQb: i.isQb,
-              qtyBase4: i.isQb ? null : i.defaultQty,
-              guests: 4,
-            ))
+        .map(_recurringToLine)
         .toList();
   }
 
-  String _combinedHash(
-      List<ListLineInput> planLines, List<ListLineInput> recurringLines) {
-    final p = planHash(planLines);
-    final r = planHash(recurringLines);
-    return _fnv1a64Pair(p, r);
+  // --- Catalog-referenced manual items (FR-13 v0.7.1) -----------------------
+
+  // A manual item that references a catalog ingredient is folded into the
+  // aggregation as a synthetic line (guests: 4 → identity scaling), so its
+  // quantity sums with any plan-derived or recurring row for the same
+  // ingredient (FR-12) and it inherits the ingredient's reparto/unit (FR-22).
+  // Free-text items (ingredient_id NULL) stay in the separate manual section.
+  static const _manualCatalogSql =
+      'SELECT m.ingredient_id AS ingredient_id, m.qty AS qty, '
+      'i.unit AS unit, i.rounding_kind AS rounding_kind, i.is_qb AS is_qb '
+      'FROM list_manual_item m '
+      'JOIN ingredient i ON i.id = m.ingredient_id '
+      'WHERE m.shopping_list_id = ? AND m.ingredient_id IS NOT NULL';
+
+  ListLineInput _manualRowToLine(QueryRow r) {
+    final isQb = r.read<int>('is_qb') != 0;
+    return ListLineInput(
+      ingredientId: r.read<String>('ingredient_id'),
+      unit: r.read<String>('unit'),
+      roundingKind: r.readNullable<String>('rounding_kind') ?? 'weight',
+      isQb: isQb,
+      qtyBase4: isQb ? null : r.readNullable<double>('qty'),
+      guests: 4,
+    );
   }
 
-  static String _fnv1a64Pair(String a, String b) {
-    final s = '$a|$b';
-    final mask = (BigInt.one << 64) - BigInt.one;
-    var hash = BigInt.parse('14695981039346656037');
-    final prime = BigInt.parse('1099511628211');
-    for (final unit in s.codeUnits) {
-      hash = (hash ^ BigInt.from(unit)) & mask;
-      hash = (hash * prime) & mask;
-    }
-    return hash.toRadixString(16).padLeft(16, '0');
-  }
-
-  /// Current plan fingerprint, to detect divergence (FR-21).
-  /// Includes both plan-derived and recurring ingredient lines.
-  Future<String> currentPlanHash(String weekPlanId,
-      {String? listId}) async {
-    final planLines = await _gatherLines(weekPlanId);
-    final recurringLines = await _gatherRecurringLines(listId);
-    return _combinedHash(planLines, recurringLines);
-  }
-
-  /// Reactive plan fingerprint: re-emits whenever the plan tables or
-  /// recurring ingredient configuration changes. Used by the list screen
-  /// to trigger automatic regeneration (FR-21 v0.6, FR-28).
-  Stream<String> watchPlanHash(String weekPlanId, {String? listId}) {
-    final planStream = _db
+  Future<List<ListLineInput>> _gatherManualCatalogLines(String? listId) async {
+    if (listId == null) return const [];
+    final rows = await _db
         .customSelect(
-          _gatherLinesSql,
-          variables: [Variable.withString(weekPlanId)],
-          readsFrom: _gatherLinesReadsFrom,
+          _manualCatalogSql,
+          variables: [Variable.withString(listId)],
+          readsFrom: {_db.listManualItems, _db.ingredients},
+        )
+        .get();
+    return rows.map(_manualRowToLine).toList();
+  }
+
+  Future<List<ListLineInput>> _gatherAllLines(String? listId,
+      {DateTime? asOf}) async {
+    final now = asOf ?? DateTime.now();
+    final plan = await _gatherPlanLines(now);
+    final recurring = await _gatherRecurringLines(listId);
+    final manual = await _gatherManualCatalogLines(listId);
+    return [...plan, ...recurring, ...manual];
+  }
+
+  /// Current plan fingerprint over all future plan days + recurring + catalog
+  /// manual items, to detect divergence (FR-21). Because the horizon depends
+  /// on [asOf] (default: now), the hash changes on its own as days pass —
+  /// which is what makes a dinner leave the list the day after it was cooked.
+  Future<String> currentPlanHash({String? listId, DateTime? asOf}) async {
+    final lines = await _gatherAllLines(listId, asOf: asOf);
+    return planHash(lines);
+  }
+
+  /// Reactive plan fingerprint: re-emits whenever the plan tables, recurring
+  /// ingredient configuration or catalog manual items change. Used by the list
+  /// screen to trigger automatic regeneration (FR-21 v0.6/v0.7.1). The horizon
+  /// is evaluated at each emit; the screen additionally re-checks at midnight
+  /// so a day passing regenerates even with no table change.
+  Stream<String> watchPlanHash({String? listId}) {
+    final streams = <Stream<List<ListLineInput>>>[
+      _watchPlanLines(),
+      _watchRecurringLines(),
+      _watchManualCatalogLines(listId),
+    ];
+    return _combineLatestHash(streams);
+  }
+
+  Stream<List<ListLineInput>> _watchPlanLines() {
+    return _db
+        .customSelect(
+          _planGatherSql,
+          variables: [Variable.withString(_householdId)],
+          readsFrom: _planGatherReadsFrom,
         )
         .watch()
-        .map((rows) => rows.map(_rowToLineInput).toList());
+        .map((rows) => _planRowsToLines(rows, DateTime.now()));
+  }
 
-    final recurringStream = (_db.select(_db.ingredients)
+  Stream<List<ListLineInput>> _watchRecurringLines() {
+    return (_db.select(_db.ingredients)
           ..where((i) =>
-              i.householdId.equals(_householdId) &
-              i.alwaysInList.equals(true)))
-        .watch();
+              i.householdId.equals(_householdId) & i.alwaysInList.equals(true)))
+        .watch()
+        .map((ings) => ings.map(_recurringToLine).toList());
+  }
 
-    List<ListLineInput>? lastPlanLines;
-    List<Ingredient>? lastRecurring;
+  Stream<List<ListLineInput>> _watchManualCatalogLines(String? listId) {
+    if (listId == null) return Stream.value(const []);
+    return _db
+        .customSelect(
+          _manualCatalogSql,
+          variables: [Variable.withString(listId)],
+          readsFrom: {_db.listManualItems, _db.ingredients},
+        )
+        .watch()
+        .map((rows) => rows.map(_manualRowToLine).toList());
+  }
 
-    String computeHash() {
-      final pl = lastPlanLines ?? const [];
-      final rl = (lastRecurring ?? const [])
-          .map((i) => ListLineInput(
-                ingredientId: i.id,
-                unit: i.unit,
-                roundingKind: i.roundingKind ?? 'weight',
-                isQb: i.isQb,
-                qtyBase4: i.isQb ? null : i.defaultQty,
-                guests: 4,
-              ))
-          .toList();
-      return _combinedHash(pl, rl);
-    }
-
+  /// Emits a fresh hash whenever any source stream changes, once all sources
+  /// have produced their first value. Order-independent (planHash sorts).
+  Stream<String> _combineLatestHash(
+      List<Stream<List<ListLineInput>>> streams) {
+    final latest = List<List<ListLineInput>?>.filled(streams.length, null);
+    final subs = <StreamSubscription<List<ListLineInput>>>[];
     late StreamController<String> controller;
-    StreamSubscription<List<ListLineInput>>? planSub;
-    StreamSubscription<List<Ingredient>>? recurringSub;
+
+    void emitIfReady() {
+      if (latest.any((e) => e == null)) return;
+      controller.add(planHash([for (final l in latest) ...l!]));
+    }
 
     controller = StreamController<String>(
       onListen: () {
-        planSub = planStream.listen((lines) {
-          lastPlanLines = lines;
-          if (lastRecurring != null) controller.add(computeHash());
-        }, onError: controller.addError);
-        recurringSub = recurringStream.listen((ingredients) {
-          lastRecurring = ingredients;
-          if (lastPlanLines != null) controller.add(computeHash());
-        }, onError: controller.addError);
+        for (var i = 0; i < streams.length; i++) {
+          final idx = i;
+          subs.add(streams[idx].listen((v) {
+            latest[idx] = v;
+            emitIfReady();
+          }, onError: controller.addError));
+        }
       },
-      onCancel: () {
-        planSub?.cancel();
-        recurringSub?.cancel();
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
       },
     );
     return controller.stream;
   }
 
-  /// Generates (or regenerates) the snapshot on an explicit user action,
-  /// saving the plan hash. Replaces the generated rows; overrides, manual
-  /// items and checks remain (FR-21). Recurring ingredients (FR-28) are
-  /// included automatically and aggregated with plan-derived quantities.
-  Future<String> generate(String weekPlanId) async {
-    final existing = await (_db.select(_db.shoppingLists)
-          ..where((s) =>
-              s.householdId.equals(_householdId) &
-              s.weekPlanId.equals(weekPlanId)))
-        .getSingleOrNull();
+  /// Generates (or regenerates) the global snapshot, creating the list on
+  /// first use and saving the plan hash. Replaces the generated rows; the
+  /// manual layer (overrides, manual items, checks, exclusions) remains
+  /// (FR-21). Recurring ingredients (FR-28) and catalog-referenced manual
+  /// items (FR-13) are folded in and aggregated with plan-derived quantities.
+  Future<String> generate({DateTime? asOf}) async {
+    final existing = await _getList();
     final listId = existing?.id ?? _uuid.v4();
 
-    final planLines = await _gatherLines(weekPlanId);
-    final recurringLines = await _gatherRecurringLines(existing?.id);
-    final allLines = [...planLines, ...recurringLines];
-    final rows = aggregateList(allLines);
-    final hash = _combinedHash(planLines, recurringLines);
+    final lines = await _gatherAllLines(existing?.id, asOf: asOf);
+    final rows = aggregateList(lines);
+    final hash = planHash(lines);
     final now = DateTime.now().toUtc();
 
     await _db.transaction(() async {
@@ -260,7 +343,6 @@ class ListRepository {
               ShoppingListsCompanion.insert(
                 id: listId,
                 householdId: _householdId,
-                weekPlanId: weekPlanId,
                 generatedAt: now,
                 planHash: hash,
                 createdAt: now,
@@ -350,6 +432,8 @@ class ListRepository {
     });
   }
 
+  /// Free-text manual items only (legacy items with no catalog reference).
+  /// Catalog-referenced manual items live in the generated/aggregated layer.
   Stream<List<ManualItemView>> watchManualItems(String listId) {
     return _db.customSelect(
       'SELECT m.id AS id, m.name AS name, m.qty AS qty, m.unit AS unit, '
@@ -357,7 +441,7 @@ class ListRepository {
       'FROM list_manual_item m '
       'LEFT JOIN list_check c ON c.shopping_list_id = m.shopping_list_id '
       'AND c.manual_item_id = m.id '
-      'WHERE m.shopping_list_id = ? '
+      'WHERE m.shopping_list_id = ? AND m.ingredient_id IS NULL '
       'ORDER BY m.created_at',
       variables: [Variable.withString(listId)],
       readsFrom: {_db.listManualItems, _db.listChecks},
@@ -430,11 +514,17 @@ class ListRepository {
 
   // --- Manual items (FR-13) -------------------------------------------------
 
+  /// Adds a manual item. When [ingredientId] is set the item references the
+  /// catalog and is aggregated into the generated layer (the caller should
+  /// regenerate); when null it is a free-text item shown in the manual
+  /// section. New adds always go through the catalog lookup (FR-13 v0.7.1);
+  /// free text is only reachable via the deliberate "create ingredient" path.
   Future<void> addManualItem(
     String listId, {
     required String name,
     double? qty,
     String? unit,
+    String? ingredientId,
   }) {
     final now = DateTime.now().toUtc();
     return _db.into(_db.listManualItems).insert(
@@ -442,6 +532,7 @@ class ListRepository {
             id: _uuid.v4(),
             shoppingListId: listId,
             householdId: _householdId,
+            ingredientId: Value(ingredientId),
             name: name,
             qty: Value(qty),
             unit: Value(unit),
@@ -522,19 +613,27 @@ class ListRepository {
         );
   }
 
-  // --- Purchase check reset (FR-31) -----------------------------------------
+  // --- Shopping reset (FR-31 v0.7.1) ----------------------------------------
 
-  /// Clears all purchase checks for the given shopping list, preserving
-  /// generated rows, overrides, and manual items.
-  Future<void> resetChecks(String listId) {
-    return (_db.delete(_db.listChecks)
-          ..where((c) => c.shoppingListId.equals(listId)))
-        .go();
+  /// "Reset spesa": starts a new shopping cycle by clearing all purchase
+  /// checks and re-activating every excluded recurring ingredient (FR-29).
+  /// Preserves generated rows, overrides, and manual items.
+  Future<void> resetChecks(String listId) async {
+    await _db.transaction(() async {
+      await (_db.delete(_db.listChecks)
+            ..where((c) => c.shoppingListId.equals(listId)))
+          .go();
+      await (_db.delete(_db.listRecurringExclusions)
+            ..where((e) => e.shoppingListId.equals(listId)))
+          .go();
+    });
   }
 
-  // --- Recurring exclusions (FR-29) ------------------------------------------
+  // --- Recurring exclusions (FR-29 v0.7.1) ----------------------------------
 
-  /// Excludes a recurring ingredient from the current week's list.
+  /// Excludes a recurring ingredient from the global list. The exclusion
+  /// persists across regenerations and is cleared only by "reset spesa"
+  /// ([resetChecks]).
   Future<void> excludeRecurring(String listId, String ingredientId) async {
     final now = DateTime.now().toUtc();
     await _db.into(_db.listRecurringExclusions).insert(

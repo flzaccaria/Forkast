@@ -112,13 +112,12 @@ const forkastSchema = Schema([
   ]),
   Table('shopping_list', [
     Column.text('household_id'),
-    Column.text('week_plan_id'),
     Column.text('generated_at'),
     Column.text('plan_hash'),
     Column.text('created_at'),
     Column.text('updated_at'),
   ], indexes: [
-    Index('shopping_list_week_plan', [IndexedColumn('week_plan_id')]),
+    Index('shopping_list_household', [IndexedColumn('household_id')]),
   ]),
   Table('list_generated_row', [
     Column.text('shopping_list_id'),
@@ -145,6 +144,7 @@ const forkastSchema = Schema([
   Table('list_manual_item', [
     Column.text('shopping_list_id'),
     Column.text('household_id'),
+    Column.text('ingredient_id'),
     Column.text('name'),
     Column.real('qty'),
     Column.text('unit'),

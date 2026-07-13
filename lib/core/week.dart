@@ -28,6 +28,17 @@ DateTime dateOfIsoWeek(int year, int week, int weekday) {
   return DateTime(result.year, result.month, result.day);
 }
 
+/// Whether a plan day belongs to the shopping horizon (FR-10 v0.7.1): its
+/// calendar date (from the ISO `year`/`week` + `weekday`, 1=Mon..7=Sun) is
+/// today or later. A dinner drops out of the global shopping list the day
+/// after it was cooked. [now] is compared at day granularity (its time part
+/// is ignored).
+bool isPlanDayInHorizon(int year, int week, int weekday, DateTime now) {
+  final date = dateOfIsoWeek(year, week, weekday);
+  final today = DateTime(now.year, now.month, now.day);
+  return !date.isBefore(today);
+}
+
 /// The 7 days of the week (`weekday` values 1..7) ordered according to the
 /// week start day. `weekStartDay` follows the `DateTime.weekday` convention:
 /// 1 = Monday (default), 7 = Sunday. Out-of-range values fall back to Monday.

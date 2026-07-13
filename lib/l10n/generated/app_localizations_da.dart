@@ -715,17 +715,20 @@ class AppLocalizationsDa extends AppLocalizations {
   String get ingredientsFilterNonRecurring => 'Ikke tilbagevendende';
 
   @override
-  String get listResetChecks => 'Nulstil flueben';
+  String get listResetChecks => 'Nulstil indkøb';
 
   @override
   String get listResetConfirm =>
-      'Fjern alle flueben? Plan, rækker, tilpasninger og manuelle poster forbliver uændrede.';
+      'Vil du starte en ny indkøbsrunde? Flueben nulstilles, og ekskluderede faste varer kommer tilbage. Plan, genererede rækker, tilpasninger og manuelle poster forbliver uændrede.';
 
   @override
-  String get listResetDone => 'Flueben nulstillet.';
+  String get listResetDone => 'Indkøb nulstillet.';
 
   @override
   String get listExcludeThisWeek => 'Ekskluder denne uge';
+
+  @override
+  String get listExcludeFromList => 'Ekskluder fra listen';
 
   @override
   String get listIncludeAgain => 'Inkluder igen';

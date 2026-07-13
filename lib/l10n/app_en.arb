@@ -231,10 +231,11 @@
   "ingredientsFilterRecurringOnly": "Recurring only",
   "ingredientsFilterNonRecurring": "Non-recurring",
 
-  "listResetChecks": "Reset checks",
-  "listResetConfirm": "Clear all check marks? Plan, rows, overrides and manual items stay untouched.",
-  "listResetDone": "Checks reset.",
+  "listResetChecks": "Reset shopping",
+  "listResetConfirm": "Start a new shopping run? Check marks are cleared and excluded recurring items come back. Plan, generated rows, overrides and manual items stay untouched.",
+  "listResetDone": "Shopping reset.",
   "listExcludeThisWeek": "Exclude this week",
+  "listExcludeFromList": "Exclude from list",
   "listIncludeAgain": "Include again",
   "listRecurringLabel": "recurring",
 

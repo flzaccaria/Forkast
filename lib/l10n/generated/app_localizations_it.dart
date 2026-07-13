@@ -720,17 +720,20 @@ class AppLocalizationsIt extends AppLocalizations {
   String get ingredientsFilterNonRecurring => 'Non ricorrenti';
 
   @override
-  String get listResetChecks => 'Azzera spunte';
+  String get listResetChecks => 'Reset spesa';
 
   @override
   String get listResetConfirm =>
-      'Vuoi cancellare tutti i segni di spunta? Piano, righe, override e voci manuali restano invariati.';
+      'Vuoi iniziare un nuovo giro di spesa? Le spunte vengono azzerate e i ricorrenti esclusi tornano in lista. Piano, righe generate, override e voci manuali restano invariati.';
 
   @override
-  String get listResetDone => 'Spunte azzerate.';
+  String get listResetDone => 'Spesa azzerata.';
 
   @override
   String get listExcludeThisWeek => 'Escludi questa settimana';
+
+  @override
+  String get listExcludeFromList => 'Escludi dalla lista';
 
   @override
   String get listIncludeAgain => 'Includi di nuovo';

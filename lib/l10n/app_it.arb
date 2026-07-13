@@ -246,10 +246,11 @@
   "ingredientsFilterRecurringOnly": "Solo ricorrenti",
   "ingredientsFilterNonRecurring": "Non ricorrenti",
 
-  "listResetChecks": "Azzera spunte",
-  "listResetConfirm": "Vuoi cancellare tutti i segni di spunta? Piano, righe, override e voci manuali restano invariati.",
-  "listResetDone": "Spunte azzerate.",
+  "listResetChecks": "Reset spesa",
+  "listResetConfirm": "Vuoi iniziare un nuovo giro di spesa? Le spunte vengono azzerate e i ricorrenti esclusi tornano in lista. Piano, righe generate, override e voci manuali restano invariati.",
+  "listResetDone": "Spesa azzerata.",
   "listExcludeThisWeek": "Escludi questa settimana",
+  "listExcludeFromList": "Escludi dalla lista",
   "listIncludeAgain": "Includi di nuovo",
   "listRecurringLabel": "ricorrente",
 

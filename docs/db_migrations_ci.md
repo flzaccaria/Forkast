@@ -117,34 +117,46 @@ supabase migration list   # every row should show applied locally AND remotely
 
 From here on, `supabase db push` applies **only new** migrations (00020+).
 
-> Note on the two migrations that were **never** applied to the hosted project
-> (`00001_powersync_publication` — a no-op there, the publication already
-> exists; `00006_bootstrap_household` — dead, superseded by
-> `00006_fix_infinite_recursion`): they share versions `00001`/`00006` with
-> files that *were* applied, so marking those versions "applied" is correct for
-> the remote. See the duplicate-version note below.
+> Note (historical): two migrations were **never** applied to the hosted
+> project — the standalone `00001_powersync_publication` (a no-op there, the
+> publication already exists) and `00006_bootstrap_household` (dead, superseded
+> by `00006_fix_infinite_recursion`). They shared versions `00001`/`00006` with
+> files that *were* applied, so the baseline marking those versions "applied"
+> is correct for the remote. **Both duplicate files have since been removed**
+> (publication folded into `00001_initial_schema.sql`, dead bootstrap deleted)
+> — see the resolved duplicate-version note below.
 
 ---
 
-## ⚠️ Duplicate migration versions (must verify / resolve)
+## Duplicate migration versions (RESOLVED)
 
 The CLI derives a migration's **version** from the leading number before the
-first `_`, and expects it to be **unique**. Two pairs currently collide:
+first `_`, and requires it **unique**. Two pairs used to collide:
 
 - `00001_initial_schema.sql` **and** `00001_powersync_publication.sql` → both `00001`
 - `00006_bootstrap_household.sql` **and** `00006_fix_infinite_recursion.sql` → both `00006`
 
-`supabase db reset` (used by `db-tests.yml`) tolerates this — it just runs files
-in lexicographic order. `supabase db push` / `migration list` track by version
-and **may reject the duplicates**.
+Contrary to an earlier assumption, `supabase db reset` (used by `db-tests.yml`)
+does **not** tolerate this with the pinned CLI `2.109.1`: it inserts one row per
+version into `schema_migrations` and the second file of a pair violates the
+primary key (`duplicate key value … Key (version)=(00001) already exists`).
+`supabase db push` / `migration list` also reject the extras as out-of-order.
+Both DB workflows failed on this.
 
-**Do this before trusting the workflow:** after `supabase link` (Step 2), run
-`supabase migration list`. If it errors on the duplicate versions, resolve them
-— the "extra" file in each pair is the one *not* applied to the hosted project
-(`00001_powersync_publication`, `00006_bootstrap_household`), so it's the safe
-one to renumber to a unique, correctly-sorting version. Coordinate this with
-CLAUDE.md's rules on the migration history and re-run `db-tests` locally
-afterwards. If `migration list` is clean, no action needed.
+**Fix applied:** the "extra" file in each pair — the one *not* applied to the
+hosted project — was removed rather than renumbered (a renumber to a trailing
+version would break the local-reset ordering: the publication must exist before
+`00014`, and the dead bootstrap function must not overwrite `00007`'s):
+
+- `00001_powersync_publication.sql` → its guarded `CREATE PUBLICATION` block was
+  **folded into the tail of `00001_initial_schema.sql`** and the file deleted.
+- `00006_bootstrap_household.sql` (dead, superseded by `00007`) was **deleted**.
+
+Remote history is unaffected: versions `00001`/`00006` stay marked applied by the
+baseline, and each now maps to exactly one file. `supabase db reset` +
+`supabase test db` were re-run locally afterward. **Going forward:** never reuse
+a number / never add a second file sharing an existing prefix — prefer
+`supabase migration new` (timestamped, guaranteed unique).
 
 ---
 

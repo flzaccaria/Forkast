@@ -1345,19 +1345,19 @@ abstract class AppLocalizations {
   /// No description provided for @listResetChecks.
   ///
   /// In it, this message translates to:
-  /// **'Azzera spunte'**
+  /// **'Reset spesa'**
   String get listResetChecks;
 
   /// No description provided for @listResetConfirm.
   ///
   /// In it, this message translates to:
-  /// **'Vuoi cancellare tutti i segni di spunta? Piano, righe, override e voci manuali restano invariati.'**
+  /// **'Vuoi iniziare un nuovo giro di spesa? Le spunte vengono azzerate e i ricorrenti esclusi tornano in lista. Piano, righe generate, override e voci manuali restano invariati.'**
   String get listResetConfirm;
 
   /// No description provided for @listResetDone.
   ///
   /// In it, this message translates to:
-  /// **'Spunte azzerate.'**
+  /// **'Spesa azzerata.'**
   String get listResetDone;
 
   /// No description provided for @listExcludeThisWeek.
@@ -1365,6 +1365,12 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'Escludi questa settimana'**
   String get listExcludeThisWeek;
+
+  /// No description provided for @listExcludeFromList.
+  ///
+  /// In it, this message translates to:
+  /// **'Escludi dalla lista'**
+  String get listExcludeFromList;
 
   /// No description provided for @listIncludeAgain.
   ///

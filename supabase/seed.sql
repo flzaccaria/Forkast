@@ -167,7 +167,7 @@ $$;
 -- Same 14 tables, children-before-parents. Only needed for a loop that
 -- actually DELETEs real rows (Group 3's "device_a succeeds on its own
 -- household" battery): several FKs here are NOT ON DELETE CASCADE
--- (dish_ingredient.ingredient_id, plan_day_dish.dish_id, shopping_list.week_plan_id,
+-- (dish_ingredient.ingredient_id, plan_day_dish.dish_id,
 -- list_*.ingredient_id, list_recurring_exclusion/list_check/list_override/
 -- list_generated_row/list_manual_item.shopping_list_id -- see 00001/00014),
 -- so deleting e.g. `dish` before `plan_day_dish` raises a foreign-key
@@ -297,8 +297,8 @@ BEGIN
             'INSERT INTO plan_day_dish (id, plan_day_id, dish_id, household_id) VALUES (gen_random_uuid(), %L, %L, %L)',
             tests.fixture('plan_day_' || p_suffix), tests.fixture('dish_' || p_suffix), v_household)
         WHEN 'shopping_list' THEN format(
-            'INSERT INTO shopping_list (id, household_id, week_plan_id, generated_at, plan_hash) VALUES (gen_random_uuid(), %L, %L, now(), %L)',
-            v_household, tests.fixture('week_plan_' || p_suffix), 'probe-' || gen_random_uuid())
+            'INSERT INTO shopping_list (id, household_id, generated_at, plan_hash) VALUES (gen_random_uuid(), %L, now(), %L)',
+            v_household, 'probe-' || gen_random_uuid())
         WHEN 'list_generated_row' THEN format(
             'INSERT INTO list_generated_row (id, shopping_list_id, ingredient_id, household_id, unit) VALUES (gen_random_uuid(), %L, %L, %L, %L)',
             tests.fixture('shopping_list_' || p_suffix), tests.fixture('ingredient_' || p_suffix), v_household, 'g')
@@ -396,8 +396,8 @@ BEGIN
     INSERT INTO plan_day_dish (id, plan_day_id, dish_id, household_id)
     VALUES (gen_random_uuid(), v_plan_day, v_dish, v_household);
 
-    INSERT INTO shopping_list (id, household_id, week_plan_id, generated_at, plan_hash)
-    VALUES (v_shop_list, v_household, v_week_plan, now(), 'fixture-hash-' || p_suffix);
+    INSERT INTO shopping_list (id, household_id, generated_at, plan_hash)
+    VALUES (v_shop_list, v_household, now(), 'fixture-hash-' || p_suffix);
 
     INSERT INTO list_generated_row (id, shopping_list_id, ingredient_id, household_id, qty, unit)
     VALUES (gen_random_uuid(), v_shop_list, v_ingredient, v_household, 100, 'g');
@@ -416,5 +416,17 @@ BEGIN
 END;
 $$;
 
-SELECT tests._seed_household('a');
-SELECT tests._seed_household('b');
+-- Wrapped in a DO/PERFORM block rather than two bare `SELECT
+-- tests._seed_household(...)` statements: `supabase db reset` sends seed.sql
+-- to Postgres as a single pgx batch, and a trailing result-returning SELECT
+-- that calls into the `tests` schema trips the batch's describe/parse step
+-- with a misleading "schema \"tests\" does not exist" (SQLSTATE 3F000) even
+-- though every helper above created fine. A DO block is a utility statement
+-- with no result set to describe, so the batch executes cleanly. (Applying
+-- the same file via psql, which uses the simple protocol, works either way.)
+DO $seed$
+BEGIN
+    PERFORM tests._seed_household('a');
+    PERFORM tests._seed_household('b');
+END
+$seed$;
