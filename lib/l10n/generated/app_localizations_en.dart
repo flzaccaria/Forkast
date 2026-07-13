@@ -342,6 +342,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get listManualAdd => 'Add';
 
   @override
+  String get listShowChecked => 'Show checked';
+
+  @override
+  String get listHideChecked => 'Hide checked';
+
+  @override
+  String get listHistoryTitle => 'List history';
+
+  @override
+  String get listHistoryEmpty => 'No changes to the list yet.';
+
+  @override
+  String get listHistoryAdded => 'Added';
+
+  @override
+  String get listHistoryRemoved => 'Removed';
+
+  @override
   String get tagsTitle => 'Course vocabulary';
 
   @override

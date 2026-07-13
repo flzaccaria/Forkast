@@ -344,6 +344,24 @@ class AppLocalizationsIt extends AppLocalizations {
   String get listManualAdd => 'Aggiungi';
 
   @override
+  String get listShowChecked => 'Mostra spuntati';
+
+  @override
+  String get listHideChecked => 'Nascondi spuntati';
+
+  @override
+  String get listHistoryTitle => 'Storico lista';
+
+  @override
+  String get listHistoryEmpty => 'Ancora nessuna modifica alla lista.';
+
+  @override
+  String get listHistoryAdded => 'Aggiunto';
+
+  @override
+  String get listHistoryRemoved => 'Rimosso';
+
+  @override
   String get tagsTitle => 'Vocabolario portate';
 
   @override

@@ -6663,6 +6663,528 @@ class ListRecurringExclusionsCompanion
   }
 }
 
+class $ListEventsTable extends ListEvents
+    with TableInfo<$ListEventsTable, ListEvent> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ListEventsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+      'id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _shoppingListIdMeta =
+      const VerificationMeta('shoppingListId');
+  @override
+  late final GeneratedColumn<String> shoppingListId = GeneratedColumn<String>(
+      'shopping_list_id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _householdIdMeta =
+      const VerificationMeta('householdId');
+  @override
+  late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
+      'household_id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+      'action', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _ingredientIdMeta =
+      const VerificationMeta('ingredientId');
+  @override
+  late final GeneratedColumn<String> ingredientId = GeneratedColumn<String>(
+      'ingredient_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+      'name', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _qtyMeta = const VerificationMeta('qty');
+  @override
+  late final GeneratedColumn<double> qty = GeneratedColumn<double>(
+      'qty', aliasedName, true,
+      type: DriftSqlType.double, requiredDuringInsert: false);
+  static const VerificationMeta _unitMeta = const VerificationMeta('unit');
+  @override
+  late final GeneratedColumn<String> unit = GeneratedColumn<String>(
+      'unit', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _deviceMeta = const VerificationMeta('device');
+  @override
+  late final GeneratedColumn<String> device = GeneratedColumn<String>(
+      'device', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _createdAtMeta =
+      const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+      'created_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        shoppingListId,
+        householdId,
+        action,
+        ingredientId,
+        name,
+        qty,
+        unit,
+        device,
+        createdAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'list_event';
+  @override
+  VerificationContext validateIntegrity(Insertable<ListEvent> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('shopping_list_id')) {
+      context.handle(
+          _shoppingListIdMeta,
+          shoppingListId.isAcceptableOrUnknown(
+              data['shopping_list_id']!, _shoppingListIdMeta));
+    } else if (isInserting) {
+      context.missing(_shoppingListIdMeta);
+    }
+    if (data.containsKey('household_id')) {
+      context.handle(
+          _householdIdMeta,
+          householdId.isAcceptableOrUnknown(
+              data['household_id']!, _householdIdMeta));
+    } else if (isInserting) {
+      context.missing(_householdIdMeta);
+    }
+    if (data.containsKey('action')) {
+      context.handle(_actionMeta,
+          action.isAcceptableOrUnknown(data['action']!, _actionMeta));
+    } else if (isInserting) {
+      context.missing(_actionMeta);
+    }
+    if (data.containsKey('ingredient_id')) {
+      context.handle(
+          _ingredientIdMeta,
+          ingredientId.isAcceptableOrUnknown(
+              data['ingredient_id']!, _ingredientIdMeta));
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+          _nameMeta, name.isAcceptableOrUnknown(data['name']!, _nameMeta));
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('qty')) {
+      context.handle(
+          _qtyMeta, qty.isAcceptableOrUnknown(data['qty']!, _qtyMeta));
+    }
+    if (data.containsKey('unit')) {
+      context.handle(
+          _unitMeta, unit.isAcceptableOrUnknown(data['unit']!, _unitMeta));
+    }
+    if (data.containsKey('device')) {
+      context.handle(_deviceMeta,
+          device.isAcceptableOrUnknown(data['device']!, _deviceMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta,
+          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ListEvent map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ListEvent(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      shoppingListId: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}shopping_list_id'])!,
+      householdId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}household_id'])!,
+      action: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}action'])!,
+      ingredientId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}ingredient_id']),
+      name: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}name'])!,
+      qty: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}qty']),
+      unit: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}unit']),
+      device: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}device']),
+      createdAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+    );
+  }
+
+  @override
+  $ListEventsTable createAlias(String alias) {
+    return $ListEventsTable(attachedDatabase, alias);
+  }
+}
+
+class ListEvent extends DataClass implements Insertable<ListEvent> {
+  final String id;
+  final String shoppingListId;
+  final String householdId;
+
+  /// `added` / `removed` (the columns also allow `checked`/`unchecked` for
+  /// forward-compat, but the app only emits add/remove — automatic
+  /// regeneration churn and check/uncheck are deliberately not logged).
+  final String action;
+
+  /// Catalog reference, when the event concerns a catalog ingredient. Nullable
+  /// for free-text manual items and for durability after ingredient deletion.
+  final String? ingredientId;
+
+  /// Snapshot of the item's name and quantity at event time.
+  final String name;
+  final double? qty;
+  final String? unit;
+
+  /// Optional actor/device hint (unused in phase 1: anonymous per-device auth).
+  final String? device;
+  final DateTime createdAt;
+  const ListEvent(
+      {required this.id,
+      required this.shoppingListId,
+      required this.householdId,
+      required this.action,
+      this.ingredientId,
+      required this.name,
+      this.qty,
+      this.unit,
+      this.device,
+      required this.createdAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['shopping_list_id'] = Variable<String>(shoppingListId);
+    map['household_id'] = Variable<String>(householdId);
+    map['action'] = Variable<String>(action);
+    if (!nullToAbsent || ingredientId != null) {
+      map['ingredient_id'] = Variable<String>(ingredientId);
+    }
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || qty != null) {
+      map['qty'] = Variable<double>(qty);
+    }
+    if (!nullToAbsent || unit != null) {
+      map['unit'] = Variable<String>(unit);
+    }
+    if (!nullToAbsent || device != null) {
+      map['device'] = Variable<String>(device);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ListEventsCompanion toCompanion(bool nullToAbsent) {
+    return ListEventsCompanion(
+      id: Value(id),
+      shoppingListId: Value(shoppingListId),
+      householdId: Value(householdId),
+      action: Value(action),
+      ingredientId: ingredientId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ingredientId),
+      name: Value(name),
+      qty: qty == null && nullToAbsent ? const Value.absent() : Value(qty),
+      unit: unit == null && nullToAbsent ? const Value.absent() : Value(unit),
+      device:
+          device == null && nullToAbsent ? const Value.absent() : Value(device),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ListEvent.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ListEvent(
+      id: serializer.fromJson<String>(json['id']),
+      shoppingListId: serializer.fromJson<String>(json['shoppingListId']),
+      householdId: serializer.fromJson<String>(json['householdId']),
+      action: serializer.fromJson<String>(json['action']),
+      ingredientId: serializer.fromJson<String?>(json['ingredientId']),
+      name: serializer.fromJson<String>(json['name']),
+      qty: serializer.fromJson<double?>(json['qty']),
+      unit: serializer.fromJson<String?>(json['unit']),
+      device: serializer.fromJson<String?>(json['device']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'shoppingListId': serializer.toJson<String>(shoppingListId),
+      'householdId': serializer.toJson<String>(householdId),
+      'action': serializer.toJson<String>(action),
+      'ingredientId': serializer.toJson<String?>(ingredientId),
+      'name': serializer.toJson<String>(name),
+      'qty': serializer.toJson<double?>(qty),
+      'unit': serializer.toJson<String?>(unit),
+      'device': serializer.toJson<String?>(device),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  ListEvent copyWith(
+          {String? id,
+          String? shoppingListId,
+          String? householdId,
+          String? action,
+          Value<String?> ingredientId = const Value.absent(),
+          String? name,
+          Value<double?> qty = const Value.absent(),
+          Value<String?> unit = const Value.absent(),
+          Value<String?> device = const Value.absent(),
+          DateTime? createdAt}) =>
+      ListEvent(
+        id: id ?? this.id,
+        shoppingListId: shoppingListId ?? this.shoppingListId,
+        householdId: householdId ?? this.householdId,
+        action: action ?? this.action,
+        ingredientId:
+            ingredientId.present ? ingredientId.value : this.ingredientId,
+        name: name ?? this.name,
+        qty: qty.present ? qty.value : this.qty,
+        unit: unit.present ? unit.value : this.unit,
+        device: device.present ? device.value : this.device,
+        createdAt: createdAt ?? this.createdAt,
+      );
+  ListEvent copyWithCompanion(ListEventsCompanion data) {
+    return ListEvent(
+      id: data.id.present ? data.id.value : this.id,
+      shoppingListId: data.shoppingListId.present
+          ? data.shoppingListId.value
+          : this.shoppingListId,
+      householdId:
+          data.householdId.present ? data.householdId.value : this.householdId,
+      action: data.action.present ? data.action.value : this.action,
+      ingredientId: data.ingredientId.present
+          ? data.ingredientId.value
+          : this.ingredientId,
+      name: data.name.present ? data.name.value : this.name,
+      qty: data.qty.present ? data.qty.value : this.qty,
+      unit: data.unit.present ? data.unit.value : this.unit,
+      device: data.device.present ? data.device.value : this.device,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ListEvent(')
+          ..write('id: $id, ')
+          ..write('shoppingListId: $shoppingListId, ')
+          ..write('householdId: $householdId, ')
+          ..write('action: $action, ')
+          ..write('ingredientId: $ingredientId, ')
+          ..write('name: $name, ')
+          ..write('qty: $qty, ')
+          ..write('unit: $unit, ')
+          ..write('device: $device, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, shoppingListId, householdId, action,
+      ingredientId, name, qty, unit, device, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ListEvent &&
+          other.id == this.id &&
+          other.shoppingListId == this.shoppingListId &&
+          other.householdId == this.householdId &&
+          other.action == this.action &&
+          other.ingredientId == this.ingredientId &&
+          other.name == this.name &&
+          other.qty == this.qty &&
+          other.unit == this.unit &&
+          other.device == this.device &&
+          other.createdAt == this.createdAt);
+}
+
+class ListEventsCompanion extends UpdateCompanion<ListEvent> {
+  final Value<String> id;
+  final Value<String> shoppingListId;
+  final Value<String> householdId;
+  final Value<String> action;
+  final Value<String?> ingredientId;
+  final Value<String> name;
+  final Value<double?> qty;
+  final Value<String?> unit;
+  final Value<String?> device;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const ListEventsCompanion({
+    this.id = const Value.absent(),
+    this.shoppingListId = const Value.absent(),
+    this.householdId = const Value.absent(),
+    this.action = const Value.absent(),
+    this.ingredientId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.qty = const Value.absent(),
+    this.unit = const Value.absent(),
+    this.device = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ListEventsCompanion.insert({
+    required String id,
+    required String shoppingListId,
+    required String householdId,
+    required String action,
+    this.ingredientId = const Value.absent(),
+    required String name,
+    this.qty = const Value.absent(),
+    this.unit = const Value.absent(),
+    this.device = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  })  : id = Value(id),
+        shoppingListId = Value(shoppingListId),
+        householdId = Value(householdId),
+        action = Value(action),
+        name = Value(name),
+        createdAt = Value(createdAt);
+  static Insertable<ListEvent> custom({
+    Expression<String>? id,
+    Expression<String>? shoppingListId,
+    Expression<String>? householdId,
+    Expression<String>? action,
+    Expression<String>? ingredientId,
+    Expression<String>? name,
+    Expression<double>? qty,
+    Expression<String>? unit,
+    Expression<String>? device,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (shoppingListId != null) 'shopping_list_id': shoppingListId,
+      if (householdId != null) 'household_id': householdId,
+      if (action != null) 'action': action,
+      if (ingredientId != null) 'ingredient_id': ingredientId,
+      if (name != null) 'name': name,
+      if (qty != null) 'qty': qty,
+      if (unit != null) 'unit': unit,
+      if (device != null) 'device': device,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ListEventsCompanion copyWith(
+      {Value<String>? id,
+      Value<String>? shoppingListId,
+      Value<String>? householdId,
+      Value<String>? action,
+      Value<String?>? ingredientId,
+      Value<String>? name,
+      Value<double?>? qty,
+      Value<String?>? unit,
+      Value<String?>? device,
+      Value<DateTime>? createdAt,
+      Value<int>? rowid}) {
+    return ListEventsCompanion(
+      id: id ?? this.id,
+      shoppingListId: shoppingListId ?? this.shoppingListId,
+      householdId: householdId ?? this.householdId,
+      action: action ?? this.action,
+      ingredientId: ingredientId ?? this.ingredientId,
+      name: name ?? this.name,
+      qty: qty ?? this.qty,
+      unit: unit ?? this.unit,
+      device: device ?? this.device,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (shoppingListId.present) {
+      map['shopping_list_id'] = Variable<String>(shoppingListId.value);
+    }
+    if (householdId.present) {
+      map['household_id'] = Variable<String>(householdId.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
+    }
+    if (ingredientId.present) {
+      map['ingredient_id'] = Variable<String>(ingredientId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (qty.present) {
+      map['qty'] = Variable<double>(qty.value);
+    }
+    if (unit.present) {
+      map['unit'] = Variable<String>(unit.value);
+    }
+    if (device.present) {
+      map['device'] = Variable<String>(device.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ListEventsCompanion(')
+          ..write('id: $id, ')
+          ..write('shoppingListId: $shoppingListId, ')
+          ..write('householdId: $householdId, ')
+          ..write('action: $action, ')
+          ..write('ingredientId: $ingredientId, ')
+          ..write('name: $name, ')
+          ..write('qty: $qty, ')
+          ..write('unit: $unit, ')
+          ..write('device: $device, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -6686,6 +7208,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ListChecksTable listChecks = $ListChecksTable(this);
   late final $ListRecurringExclusionsTable listRecurringExclusions =
       $ListRecurringExclusionsTable(this);
+  late final $ListEventsTable listEvents = $ListEventsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6706,7 +7229,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         listOverrides,
         listManualItems,
         listChecks,
-        listRecurringExclusions
+        listRecurringExclusions,
+        listEvents
       ];
   @override
   DriftDatabaseOptions get options =>
@@ -10032,6 +10556,249 @@ typedef $$ListRecurringExclusionsTableProcessedTableManager
         ),
         ListRecurringExclusion,
         PrefetchHooks Function()>;
+typedef $$ListEventsTableCreateCompanionBuilder = ListEventsCompanion Function({
+  required String id,
+  required String shoppingListId,
+  required String householdId,
+  required String action,
+  Value<String?> ingredientId,
+  required String name,
+  Value<double?> qty,
+  Value<String?> unit,
+  Value<String?> device,
+  required DateTime createdAt,
+  Value<int> rowid,
+});
+typedef $$ListEventsTableUpdateCompanionBuilder = ListEventsCompanion Function({
+  Value<String> id,
+  Value<String> shoppingListId,
+  Value<String> householdId,
+  Value<String> action,
+  Value<String?> ingredientId,
+  Value<String> name,
+  Value<double?> qty,
+  Value<String?> unit,
+  Value<String?> device,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+
+class $$ListEventsTableFilterComposer
+    extends Composer<_$AppDatabase, $ListEventsTable> {
+  $$ListEventsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get shoppingListId => $composableBuilder(
+      column: $table.shoppingListId,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get householdId => $composableBuilder(
+      column: $table.householdId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get action => $composableBuilder(
+      column: $table.action, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get ingredientId => $composableBuilder(
+      column: $table.ingredientId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get name => $composableBuilder(
+      column: $table.name, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get qty => $composableBuilder(
+      column: $table.qty, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get unit => $composableBuilder(
+      column: $table.unit, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get device => $composableBuilder(
+      column: $table.device, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$ListEventsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ListEventsTable> {
+  $$ListEventsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get shoppingListId => $composableBuilder(
+      column: $table.shoppingListId,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get householdId => $composableBuilder(
+      column: $table.householdId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get action => $composableBuilder(
+      column: $table.action, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get ingredientId => $composableBuilder(
+      column: $table.ingredientId,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get name => $composableBuilder(
+      column: $table.name, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get qty => $composableBuilder(
+      column: $table.qty, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get unit => $composableBuilder(
+      column: $table.unit, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get device => $composableBuilder(
+      column: $table.device, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$ListEventsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ListEventsTable> {
+  $$ListEventsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get shoppingListId => $composableBuilder(
+      column: $table.shoppingListId, builder: (column) => column);
+
+  GeneratedColumn<String> get householdId => $composableBuilder(
+      column: $table.householdId, builder: (column) => column);
+
+  GeneratedColumn<String> get action =>
+      $composableBuilder(column: $table.action, builder: (column) => column);
+
+  GeneratedColumn<String> get ingredientId => $composableBuilder(
+      column: $table.ingredientId, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<double> get qty =>
+      $composableBuilder(column: $table.qty, builder: (column) => column);
+
+  GeneratedColumn<String> get unit =>
+      $composableBuilder(column: $table.unit, builder: (column) => column);
+
+  GeneratedColumn<String> get device =>
+      $composableBuilder(column: $table.device, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$ListEventsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $ListEventsTable,
+    ListEvent,
+    $$ListEventsTableFilterComposer,
+    $$ListEventsTableOrderingComposer,
+    $$ListEventsTableAnnotationComposer,
+    $$ListEventsTableCreateCompanionBuilder,
+    $$ListEventsTableUpdateCompanionBuilder,
+    (ListEvent, BaseReferences<_$AppDatabase, $ListEventsTable, ListEvent>),
+    ListEvent,
+    PrefetchHooks Function()> {
+  $$ListEventsTableTableManager(_$AppDatabase db, $ListEventsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ListEventsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ListEventsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ListEventsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> id = const Value.absent(),
+            Value<String> shoppingListId = const Value.absent(),
+            Value<String> householdId = const Value.absent(),
+            Value<String> action = const Value.absent(),
+            Value<String?> ingredientId = const Value.absent(),
+            Value<String> name = const Value.absent(),
+            Value<double?> qty = const Value.absent(),
+            Value<String?> unit = const Value.absent(),
+            Value<String?> device = const Value.absent(),
+            Value<DateTime> createdAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              ListEventsCompanion(
+            id: id,
+            shoppingListId: shoppingListId,
+            householdId: householdId,
+            action: action,
+            ingredientId: ingredientId,
+            name: name,
+            qty: qty,
+            unit: unit,
+            device: device,
+            createdAt: createdAt,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String id,
+            required String shoppingListId,
+            required String householdId,
+            required String action,
+            Value<String?> ingredientId = const Value.absent(),
+            required String name,
+            Value<double?> qty = const Value.absent(),
+            Value<String?> unit = const Value.absent(),
+            Value<String?> device = const Value.absent(),
+            required DateTime createdAt,
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              ListEventsCompanion.insert(
+            id: id,
+            shoppingListId: shoppingListId,
+            householdId: householdId,
+            action: action,
+            ingredientId: ingredientId,
+            name: name,
+            qty: qty,
+            unit: unit,
+            device: device,
+            createdAt: createdAt,
+            rowid: rowid,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$ListEventsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $ListEventsTable,
+    ListEvent,
+    $$ListEventsTableFilterComposer,
+    $$ListEventsTableOrderingComposer,
+    $$ListEventsTableAnnotationComposer,
+    $$ListEventsTableCreateCompanionBuilder,
+    $$ListEventsTableUpdateCompanionBuilder,
+    (ListEvent, BaseReferences<_$AppDatabase, $ListEventsTable, ListEvent>),
+    ListEvent,
+    PrefetchHooks Function()>;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -10068,4 +10835,6 @@ class $AppDatabaseManager {
   $$ListRecurringExclusionsTableTableManager get listRecurringExclusions =>
       $$ListRecurringExclusionsTableTableManager(
           _db, _db.listRecurringExclusions);
+  $$ListEventsTableTableManager get listEvents =>
+      $$ListEventsTableTableManager(_db, _db.listEvents);
 }

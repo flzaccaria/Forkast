@@ -20,6 +20,7 @@ import 'tables/list_override.dart';
 import 'tables/list_manual_item.dart';
 import 'tables/list_check.dart';
 import 'tables/list_recurring_exclusion.dart';
+import 'tables/list_event.dart';
 
 part 'database.g.dart';
 
@@ -40,6 +41,7 @@ part 'database.g.dart';
   ListManualItems,
   ListChecks,
   ListRecurringExclusions,
+  ListEvents,
 ])
 class AppDatabase extends _$AppDatabase {
   /// drift operates on top of the database managed by PowerSync: same SQLite

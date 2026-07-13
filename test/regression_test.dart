@@ -74,6 +74,10 @@ Future<void> _createSchema(AppDatabase db) async {
   await exec('''CREATE TABLE list_check (
     id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
     manual_item_id TEXT, household_id TEXT, checked INTEGER, updated_at TEXT)''');
+  await exec('''CREATE TABLE list_event (
+    id TEXT PRIMARY KEY, shopping_list_id TEXT, household_id TEXT,
+    action TEXT, ingredient_id TEXT, name TEXT, qty REAL, unit TEXT,
+    device TEXT, created_at TEXT)''');
 }
 
 const _hh = 'hh-1';

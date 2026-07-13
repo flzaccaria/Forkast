@@ -110,6 +110,12 @@
   "listQtyLabel": "Quantity (optional)",
   "listUnitLabel": "Unit (opt.)",
   "listManualAdd": "Add",
+  "listShowChecked": "Show checked",
+  "listHideChecked": "Hide checked",
+  "listHistoryTitle": "List history",
+  "listHistoryEmpty": "No changes to the list yet.",
+  "listHistoryAdded": "Added",
+  "listHistoryRemoved": "Removed",
 
   "tagsTitle": "Course vocabulary",
   "tagsCourses": "Courses",
