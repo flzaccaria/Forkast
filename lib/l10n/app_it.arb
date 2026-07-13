@@ -115,6 +115,12 @@
   "listQtyLabel": "Quantità (opzionale)",
   "listUnitLabel": "Unità (opz.)",
   "listManualAdd": "Aggiungi",
+  "listShowChecked": "Mostra spuntati",
+  "listHideChecked": "Nascondi spuntati",
+  "listHistoryTitle": "Storico lista",
+  "listHistoryEmpty": "Ancora nessuna modifica alla lista.",
+  "listHistoryAdded": "Aggiunto",
+  "listHistoryRemoved": "Rimosso",
 
   "tagsTitle": "Vocabolario portate",
   "tagsCourses": "Portate",

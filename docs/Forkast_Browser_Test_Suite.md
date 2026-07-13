@@ -292,6 +292,19 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-212 | 🟡 | Aggiungi a mano un ingrediente **q.b.** dal catalogo | Compare come q.b. senza quantità, nel reparto corretto; nessuna richiesta di quantità | FR-13: q.b. manuale |
 | BT-213 | 🟡 | Nel picker digita un nome nuovo → "Crea «xyz»" | Se esistono simili (fuzzy) chiede conferma, poi apre il mini-form nuovo ingrediente (reparto/unità/q.b.); il testo libero passa **solo** da qui | FR-13: creazione deliberata + anti-doppione |
 
+## Spuntati nascosti, imbuto e audit log (Addendum tab Lista, FR-32/33/34 v0.7.1)
+
+| ID | Pri | Passi | Atteso | Previene |
+| --- | --- | --- | --- | --- |
+| BT-220 | 🔴 | Con imbuto su "nascondi" (default), spunta una voce | La voce **sparisce** dalla vista e la lista si **accorcia**; `list_check` NON viene toccato (resta spuntata sotto) | FR-32: hide-checked è solo vista |
+| BT-221 | 🟡 | Spunta **tutte** le voci di un reparto (con nascondi attivo) | Sparisce anche l'**intestazione** di quel reparto | FR-33: header reparto vuoto nascosto |
+| BT-222 | 🔴 | Tap sull'**imbuto** → "mostra spuntati" | Gli spuntati riappaiono barrati e si possono **de-spuntare**; ritap → tornano nascosti | FR-33: toggle imbuto |
+| BT-223 | 🟡 | Imposta "mostra", chiudi e riapri l'app | La preferenza è **ricordata** (per-dispositivo, non sincronizzata: l'altro device può differire) | FR-33: pref `shared_preferences` |
+| BT-224 | 🔴 | Aggiungi a mano una voce, poi rimuovine un'altra → tap **occhio** | L'audit log mostra un evento `Aggiunto` e uno `Rimosso` con nome/quantità snapshot e ora locale, più recente in cima | FR-34: audit log append-only |
+| BT-225 | 🟡 | Su Device A aggiungi una voce → osserva l'**occhio** su Device B | L'evento appare anche su B (log condiviso household) | FR-34: sync del log |
+| BT-226 | 🟡 | Elimina l'ingrediente di una voce loggata → riapri l'audit log | L'evento resta **leggibile** grazie allo snapshot di nome/quantità | FR-34: snapshot durevole |
+| BT-227 | ⚪ | Cambia il piano (rigenerazione automatica) e spunta/de-spunta voci | **Nessun** evento generato dalla churn automatica né da check/uncheck | FR-34: ambito limitato alle azioni utente |
+
 ## Storico esecuzioni (compila a ogni giro)
 
 | Data | Build / Version ID | Smoke | Note / fail |

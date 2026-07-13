@@ -69,6 +69,10 @@ void main() {
     await exec('''CREATE TABLE list_recurring_exclusion (
       id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
       household_id TEXT, created_at TEXT)''');
+    await exec('''CREATE TABLE list_event (
+      id TEXT PRIMARY KEY, shopping_list_id TEXT, household_id TEXT,
+      action TEXT, ingredient_id TEXT, name TEXT, qty REAL, unit TEXT,
+      device TEXT, created_at TEXT)''');
 
     final now = DateTime.now().toUtc();
     await db.into(db.households).insert(HouseholdsCompanion.insert(
@@ -394,6 +398,99 @@ void main() {
     final items = await repo.watchGeneratedItems(id).first;
     expect(items.firstWhere((i) => i.ingredientId == 'carne').checked, false);
     expect(items.where((i) => i.ingredientId == 'olio').length, 1);
+  });
+
+  // --- Audit log (FR-34) ----------------------------------------------------
+
+  test('manual add/remove log added/removed events with snapshots', () async {
+    await repo.generate(asOf: asOf);
+    final id = await listId();
+
+    await repo.addManualItem(id, name: 'Tovaglioli', qty: 2, unit: 'pz');
+    var events = await repo.watchEvents(id).first;
+    expect(events.length, 1);
+    expect(events.single.action, 'added');
+    expect(events.single.name, 'Tovaglioli');
+    expect(events.single.qty, 2);
+
+    final manual = (await repo.watchManualItems(id).first).single;
+    await repo.removeManualItem(id, manual.id);
+    events = await repo.watchEvents(id).first; // newest first
+    expect(events.length, 2);
+    expect(events.first.action, 'removed');
+    expect(events.first.name, 'Tovaglioli');
+  });
+
+  test('removing a generated row logs a removed event; restore logs added',
+      () async {
+    await seedIngredient('carne', 'Carne');
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    final id = await repo.generate(asOf: asOf);
+
+    await repo.removeGeneratedRow(id, 'carne');
+    var events = await repo.watchEvents(id).first;
+    expect(events.single.action, 'removed');
+    expect(events.single.name, 'Carne');
+    expect(events.single.qty, 600);
+
+    await repo.restoreGeneratedRow(id, 'carne');
+    events = await repo.watchEvents(id).first;
+    expect(events.first.action, 'added');
+    expect(events.first.name, 'Carne');
+  });
+
+  test('editing quantity (not add/remove) does not log an event', () async {
+    await seedIngredient('carne', 'Carne');
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    final id = await repo.generate(asOf: asOf);
+
+    await repo.setOverrideQty(id, 'carne', 500);
+    expect(await repo.watchEvents(id).first, isEmpty);
+  });
+
+  test('automatic regeneration does not log events', () async {
+    await seedIngredient('carne', 'Carne');
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    final id = await repo.generate(asOf: asOf);
+    await repo.generate(asOf: asOf);
+    await repo.generate(asOf: asOf);
+    expect(await repo.watchEvents(id).first, isEmpty);
+  });
+
+  test('retention cap keeps only the most recent kListEventMaxCount events',
+      () async {
+    await repo.generate(asOf: asOf);
+    final id = await listId();
+
+    for (var i = 0; i < ListRepository.kListEventMaxCount + 15; i++) {
+      await repo.addManualItem(id, name: 'item-$i', qty: 1, unit: 'pz');
+    }
+    final events = await repo.watchEvents(id).first;
+    expect(events.length, ListRepository.kListEventMaxCount);
+    // Newest kept, oldest pruned.
+    expect(events.first.name, 'item-${ListRepository.kListEventMaxCount + 14}');
+    expect(events.any((e) => e.name == 'item-0'), false);
   });
 
   test('currentPlanHash diverges when the plan changes', () async {

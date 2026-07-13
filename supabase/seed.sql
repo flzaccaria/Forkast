@@ -77,6 +77,8 @@ AS $$
         WHEN 'shopping_list_b'  THEN '20000000-0000-0000-0000-000000000008'
         WHEN 'manual_item_a'    THEN '10000000-0000-0000-0000-000000000009'
         WHEN 'manual_item_b'    THEN '20000000-0000-0000-0000-000000000009'
+        WHEN 'list_event_a'     THEN '10000000-0000-0000-0000-00000000000c'
+        WHEN 'list_event_b'     THEN '20000000-0000-0000-0000-00000000000c'
         -- "Spare" tag/ingredient: exist but are deliberately NOT pre-linked
         -- to anything, so a probe INSERT into a relationship table
         -- (dish_tag, dish_ingredient, list_override, list_check,
@@ -177,7 +179,7 @@ AS $$
         'ingredient', 'tag', 'dish', 'dish_tag', 'dish_ingredient',
         'week_plan', 'plan_day', 'plan_day_dish', 'shopping_list',
         'list_generated_row', 'list_override', 'list_manual_item',
-        'list_check', 'list_recurring_exclusion'
+        'list_check', 'list_recurring_exclusion', 'list_event'
     ];
 $$;
 
@@ -197,9 +199,9 @@ LANGUAGE sql
 IMMUTABLE
 AS $$
     SELECT ARRAY[
-        'list_check', 'list_recurring_exclusion', 'list_override',
-        'list_generated_row', 'list_manual_item', 'shopping_list',
-        'plan_day_dish', 'plan_day', 'week_plan',
+        'list_event', 'list_check', 'list_recurring_exclusion',
+        'list_override', 'list_generated_row', 'list_manual_item',
+        'shopping_list', 'plan_day_dish', 'plan_day', 'week_plan',
         'dish_ingredient', 'dish_tag', 'dish', 'tag', 'ingredient'
     ];
 $$;
@@ -348,6 +350,11 @@ BEGIN
             -- UNIQUE(shopping_list_id, ingredient_id), already claimed.
             'INSERT INTO list_recurring_exclusion (id, shopping_list_id, ingredient_id, household_id) VALUES (gen_random_uuid(), %L, %L, %L)',
             tests.fixture('shopping_list_' || p_suffix), tests.fixture('ingredient_spare_' || p_suffix), v_household)
+        WHEN 'list_event' THEN format(
+            -- Append-only, no UNIQUE constraint: any valid ingredient is fine.
+            'INSERT INTO list_event (id, shopping_list_id, household_id, action, ingredient_id, name) VALUES (gen_random_uuid(), %L, %L, %L, %L, %L)',
+            tests.fixture('shopping_list_' || p_suffix), v_household, 'added',
+            tests.fixture('ingredient_' || p_suffix), 'probe event')
         ELSE
             -- Fail loudly instead of silently no-op'ing a table someone
             -- forgot to add a branch for.
@@ -441,6 +448,10 @@ BEGIN
 
     INSERT INTO list_recurring_exclusion (id, shopping_list_id, ingredient_id, household_id)
     VALUES (gen_random_uuid(), v_shop_list, v_ingredient, v_household);
+
+    INSERT INTO list_event (id, shopping_list_id, household_id, action, ingredient_id, name)
+    VALUES (tests.fixture('list_event_' || p_suffix), v_shop_list, v_household,
+            'added', v_ingredient, 'fixture event ' || p_suffix);
 END;
 $$;
 

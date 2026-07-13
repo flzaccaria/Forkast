@@ -341,6 +341,24 @@ class AppLocalizationsDa extends AppLocalizations {
   String get listManualAdd => 'Tilføj';
 
   @override
+  String get listShowChecked => 'Vis afkrydsede';
+
+  @override
+  String get listHideChecked => 'Skjul afkrydsede';
+
+  @override
+  String get listHistoryTitle => 'Listehistorik';
+
+  @override
+  String get listHistoryEmpty => 'Ingen ændringer til listen endnu.';
+
+  @override
+  String get listHistoryAdded => 'Tilføjet';
+
+  @override
+  String get listHistoryRemoved => 'Fjernet';
+
+  @override
   String get tagsTitle => 'Retterordforråd';
 
   @override

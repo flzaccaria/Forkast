@@ -71,6 +71,7 @@ const _tableOrder = [
   'list_override',
   'list_manual_item',
   'list_check',
+  'list_event',
 ];
 
 int _tableIndex(String table) {

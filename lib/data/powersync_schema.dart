@@ -172,4 +172,17 @@ const forkastSchema = Schema([
     Index('list_recurring_exclusion_list',
         [IndexedColumn('shopping_list_id')]),
   ]),
+  Table('list_event', [
+    Column.text('shopping_list_id'),
+    Column.text('household_id'),
+    Column.text('action'),
+    Column.text('ingredient_id'),
+    Column.text('name'),
+    Column.real('qty'),
+    Column.text('unit'),
+    Column.text('device'),
+    Column.text('created_at'),
+  ], indexes: [
+    Index('list_event_list', [IndexedColumn('shopping_list_id')]),
+  ]),
 ]);

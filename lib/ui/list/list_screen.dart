@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/diacritics.dart';
 import '../../core/display_name.dart';
+import '../../core/list_view.dart';
 import '../../core/qty_format.dart';
 import '../../core/seed_name_resolver.dart';
 import '../../data/database.dart';
@@ -15,6 +17,7 @@ import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
 import '../widgets/ingredient_picker.dart';
 import '../widgets/reparto_header.dart';
+import 'list_history_screen.dart';
 
 String _resolvedName(GeneratedItemView item, String locale) {
   return SeedNameResolver.instance.resolve(
@@ -113,12 +116,35 @@ class _ListContentState extends State<_ListContent> {
   Timer? _midnightTimer;
   late Stream<List<GeneratedItemView>> _generatedStream;
 
+  /// FR-32/33: view-only "hide checked" funnel. Default hidden; per-device
+  /// (shared_preferences), not synced. Does not touch `list_check`.
+  bool _showChecked = false;
+  SharedPreferences? _prefs;
+
   @override
   void initState() {
     super.initState();
     _generatedStream = widget.repo.watchGeneratedItems(widget.list.id);
     _subscribePlanHash();
     _scheduleMidnightCheck();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() {
+        _prefs = prefs;
+        _showChecked = prefs.getBool(kShowCheckedPrefKey) ?? false;
+      });
+    });
+  }
+
+  void _toggleShowChecked() {
+    setState(() => _showChecked = !_showChecked);
+    _prefs?.setBool(kShowCheckedPrefKey, _showChecked);
+  }
+
+  void _openHistory() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ListHistoryScreen(listId: widget.list.id),
+    ));
   }
 
   @override
@@ -298,22 +324,38 @@ class _ListContentState extends State<_ListContent> {
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert),
-                  onSelected: (v) {
-                    if (v == 'reset') _resetChecks();
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'reset',
-                      child: Text(l.listResetChecks),
-                    ),
-                  ],
-                ),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    icon: Icon(_showChecked
+                        ? Icons.filter_alt_off_outlined
+                        : Icons.filter_alt_outlined),
+                    tooltip: _showChecked
+                        ? l.listHideChecked
+                        : l.listShowChecked,
+                    onPressed: _toggleShowChecked,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.visibility_outlined),
+                    tooltip: l.listHistoryTitle,
+                    onPressed: _openHistory,
+                  ),
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: (v) {
+                      if (v == 'reset') _resetChecks();
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'reset',
+                        child: Text(l.listResetChecks),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
@@ -322,8 +364,13 @@ class _ListContentState extends State<_ListContent> {
             listId: widget.list.id,
             repo: widget.repo,
             onTapRow: _editGenerated,
+            showChecked: _showChecked,
           ),
-          _ManualSection(repo: widget.repo, listId: widget.list.id),
+          _ManualSection(
+            repo: widget.repo,
+            listId: widget.list.id,
+            showChecked: _showChecked,
+          ),
           const SliverToBoxAdapter(
               child: SizedBox(height: kListFabClearance)),
         ],
@@ -343,12 +390,14 @@ class _GeneratedSection extends StatelessWidget {
     required this.listId,
     required this.repo,
     required this.onTapRow,
+    required this.showChecked,
   });
 
   final Stream<List<GeneratedItemView>> stream;
   final String listId;
   final ListRepository repo;
   final ValueChanged<GeneratedItemView> onTapRow;
+  final bool showChecked;
 
   @override
   Widget build(BuildContext context) {
@@ -379,8 +428,16 @@ class _GeneratedSection extends StatelessWidget {
           );
         }
         final locale = Localizations.localeOf(context).toString();
+        // FR-32/33: hide checked rows so the list shortens as you shop;
+        // grouping runs on the filtered set, so fully-checked departments
+        // lose their header naturally.
+        final visible = applyCheckedFilter(
+          items,
+          showChecked: showChecked,
+          isChecked: (x) => x.checked,
+        );
         final entries = groupByReparto<GeneratedItemView>(
-          items: items,
+          items: visible,
           categoryOf: (x) => x.category,
           nameOf: (x) => normalizeForSearch(_resolvedName(x, locale)),
         );
@@ -518,10 +575,15 @@ class _QtyLabel extends StatelessWidget {
 }
 
 class _ManualSection extends StatelessWidget {
-  const _ManualSection({required this.repo, required this.listId});
+  const _ManualSection({
+    required this.repo,
+    required this.listId,
+    required this.showChecked,
+  });
 
   final ListRepository repo;
   final String listId;
+  final bool showChecked;
 
   @override
   Widget build(BuildContext context) {
@@ -534,7 +596,15 @@ class _ManualSection extends StatelessWidget {
         if (!snapshot.hasData || snapshot.data!.isEmpty) {
           return const SliverToBoxAdapter();
         }
-        final items = snapshot.data!;
+        // FR-32/33: hide checked manual items too.
+        final items = applyCheckedFilter(
+          snapshot.data!,
+          showChecked: showChecked,
+          isChecked: (x) => x.checked,
+        );
+        if (items.isEmpty) {
+          return const SliverToBoxAdapter();
+        }
         return SliverMainAxisGroup(
           slivers: [
             SliverToBoxAdapter(

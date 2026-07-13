@@ -74,6 +74,12 @@ class ListRepository {
 
   static const _uuid = Uuid();
 
+  /// Audit-log retention (FR-34): keep at most the last [kListEventRetentionDays]
+  /// days AND at most [kListEventMaxCount] events per list, whichever is
+  /// tighter — pruned on every new event so the synced bucket stays small.
+  static const kListEventRetentionDays = 30;
+  static const kListEventMaxCount = 200;
+
   /// The single global shopping list for the household, if it exists yet.
   /// Ordered by `created_at` + `id` and capped at one row so that, in the rare
   /// window where two unsynced devices each created a list, every device
@@ -500,16 +506,60 @@ class ListRepository {
           String listId, String ingredientId, double qty) =>
       _upsertOverride(listId, ingredientId, qtyOverride: qty, removed: false);
 
-  Future<void> removeGeneratedRow(String listId, String ingredientId) =>
-      _upsertOverride(listId, ingredientId, qtyOverride: null, removed: true);
+  Future<void> removeGeneratedRow(String listId, String ingredientId) async {
+    final snap = await _generatedSnapshot(listId, ingredientId);
+    await _upsertOverride(listId, ingredientId,
+        qtyOverride: null, removed: true);
+    await _logEvent(listId,
+        action: 'removed',
+        ingredientId: ingredientId,
+        name: snap.name,
+        qty: snap.qty,
+        unit: snap.unit);
+  }
 
   /// Restores a generated row to its computed value, deleting the override.
-  Future<void> restoreGeneratedRow(String listId, String ingredientId) {
-    return (_db.delete(_db.listOverrides)
+  /// When the override was a *removal*, restoring re-adds the row to the list,
+  /// so it is logged as an `added` event (FR-34 — an undo is a new event).
+  Future<void> restoreGeneratedRow(String listId, String ingredientId) async {
+    final existing = await (_db.select(_db.listOverrides)
+          ..where((o) =>
+              o.shoppingListId.equals(listId) &
+              o.ingredientId.equals(ingredientId)))
+        .getSingleOrNull();
+    await (_db.delete(_db.listOverrides)
           ..where((o) =>
               o.shoppingListId.equals(listId) &
               o.ingredientId.equals(ingredientId)))
         .go();
+    if (existing?.removed == true) {
+      final snap = await _generatedSnapshot(listId, ingredientId);
+      await _logEvent(listId,
+          action: 'added',
+          ingredientId: ingredientId,
+          name: snap.name,
+          qty: snap.qty,
+          unit: snap.unit);
+    }
+  }
+
+  /// Snapshot (name/qty/unit) of a generated row + its ingredient, for the
+  /// audit log. Prefers the override qty when present, else the generated qty.
+  Future<({String name, double? qty, String? unit})> _generatedSnapshot(
+      String listId, String ingredientId) async {
+    final ingredient = await (_db.select(_db.ingredients)
+          ..where((i) => i.id.equals(ingredientId)))
+        .getSingleOrNull();
+    final gen = await (_db.select(_db.listGeneratedRows)
+          ..where((g) =>
+              g.shoppingListId.equals(listId) &
+              g.ingredientId.equals(ingredientId)))
+        .getSingleOrNull();
+    return (
+      name: ingredient?.name ?? ingredientId,
+      qty: gen?.qty,
+      unit: ingredient?.unit ?? gen?.unit,
+    );
   }
 
   // --- Manual items (FR-13) -------------------------------------------------
@@ -525,9 +575,9 @@ class ListRepository {
     double? qty,
     String? unit,
     String? ingredientId,
-  }) {
+  }) async {
     final now = DateTime.now().toUtc();
-    return _db.into(_db.listManualItems).insert(
+    await _db.into(_db.listManualItems).insert(
           ListManualItemsCompanion.insert(
             id: _uuid.v4(),
             shoppingListId: listId,
@@ -540,9 +590,18 @@ class ListRepository {
             updatedAt: now,
           ),
         );
+    await _logEvent(listId,
+        action: 'added',
+        ingredientId: ingredientId,
+        name: name,
+        qty: qty,
+        unit: unit);
   }
 
   Future<void> removeManualItem(String listId, String manualItemId) async {
+    final item = await (_db.select(_db.listManualItems)
+          ..where((m) => m.id.equals(manualItemId)))
+        .getSingleOrNull();
     await _db.transaction(() async {
       await (_db.delete(_db.listChecks)
             ..where((c) =>
@@ -553,6 +612,14 @@ class ListRepository {
             ..where((m) => m.id.equals(manualItemId)))
           .go();
     });
+    if (item != null) {
+      await _logEvent(listId,
+          action: 'removed',
+          ingredientId: item.ingredientId,
+          name: item.name,
+          qty: item.qty,
+          unit: item.unit);
+    }
   }
 
   // --- Purchase checks, idempotent and persistent (FR-21) -------------------
@@ -654,5 +721,75 @@ class ListRepository {
               e.shoppingListId.equals(listId) &
               e.ingredientId.equals(ingredientId)))
         .go();
+  }
+
+  // --- Audit log (FR-34 v0.7.1) ---------------------------------------------
+
+  /// Household-synced, append-only history of user add/remove actions on the
+  /// list, most recent first. Snapshots keep it readable after ingredient
+  /// deletion. Only user actions are logged (see [_logEvent]); automatic
+  /// regeneration churn and check/uncheck are not.
+  Stream<List<ListEvent>> watchEvents(String listId) {
+    return (_db.select(_db.listEvents)
+          ..where((e) => e.shoppingListId.equals(listId))
+          ..orderBy([
+            (e) => OrderingTerm.desc(e.createdAt),
+            (e) => OrderingTerm.desc(e.id),
+          ]))
+        .watch();
+  }
+
+  /// Appends an audit event and prunes to the retention cap. Called only from
+  /// user-initiated add/remove paths — never from [generate] (regeneration is
+  /// silent churn, FR-21) and never from check/uncheck.
+  Future<void> _logEvent(
+    String listId, {
+    required String action,
+    String? ingredientId,
+    required String name,
+    double? qty,
+    String? unit,
+  }) async {
+    await _db.into(_db.listEvents).insert(
+          ListEventsCompanion.insert(
+            id: _uuid.v4(),
+            shoppingListId: listId,
+            householdId: _householdId,
+            action: action,
+            ingredientId: Value(ingredientId),
+            name: name,
+            qty: Value(qty),
+            unit: Value(unit),
+            createdAt: DateTime.now().toUtc(),
+          ),
+        );
+    await _pruneEvents(listId);
+  }
+
+  /// Enforces the retention cap: drop events older than the retention window,
+  /// then, if still over the count cap, drop the oldest beyond it.
+  Future<void> _pruneEvents(String listId) async {
+    final cutoff = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(days: kListEventRetentionDays));
+    await (_db.delete(_db.listEvents)
+          ..where((e) =>
+              e.shoppingListId.equals(listId) &
+              e.createdAt.isSmallerThanValue(cutoff)))
+        .go();
+
+    final remaining = await (_db.select(_db.listEvents)
+          ..where((e) => e.shoppingListId.equals(listId))
+          ..orderBy([
+            (e) => OrderingTerm.desc(e.createdAt),
+            (e) => OrderingTerm.desc(e.id),
+          ]))
+        .get();
+    if (remaining.length > kListEventMaxCount) {
+      final overflowIds =
+          remaining.skip(kListEventMaxCount).map((e) => e.id).toList();
+      await (_db.delete(_db.listEvents)..where((e) => e.id.isIn(overflowIds)))
+          .go();
+    }
   }
 }

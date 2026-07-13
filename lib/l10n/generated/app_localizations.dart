@@ -694,6 +694,42 @@ abstract class AppLocalizations {
   /// **'Aggiungi'**
   String get listManualAdd;
 
+  /// No description provided for @listShowChecked.
+  ///
+  /// In it, this message translates to:
+  /// **'Mostra spuntati'**
+  String get listShowChecked;
+
+  /// No description provided for @listHideChecked.
+  ///
+  /// In it, this message translates to:
+  /// **'Nascondi spuntati'**
+  String get listHideChecked;
+
+  /// No description provided for @listHistoryTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Storico lista'**
+  String get listHistoryTitle;
+
+  /// No description provided for @listHistoryEmpty.
+  ///
+  /// In it, this message translates to:
+  /// **'Ancora nessuna modifica alla lista.'**
+  String get listHistoryEmpty;
+
+  /// No description provided for @listHistoryAdded.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiunto'**
+  String get listHistoryAdded;
+
+  /// No description provided for @listHistoryRemoved.
+  ///
+  /// In it, this message translates to:
+  /// **'Rimosso'**
+  String get listHistoryRemoved;
+
   /// No description provided for @tagsTitle.
   ///
   /// In it, this message translates to:

@@ -110,6 +110,12 @@
   "listQtyLabel": "Mængde (valgfrit)",
   "listUnitLabel": "Enhed (valgf.)",
   "listManualAdd": "Tilføj",
+  "listShowChecked": "Vis afkrydsede",
+  "listHideChecked": "Skjul afkrydsede",
+  "listHistoryTitle": "Listehistorik",
+  "listHistoryEmpty": "Ingen ændringer til listen endnu.",
+  "listHistoryAdded": "Tilføjet",
+  "listHistoryRemoved": "Fjernet",
 
   "tagsTitle": "Retterordforråd",
   "tagsCourses": "Retter",
