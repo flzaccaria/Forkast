@@ -20,6 +20,7 @@ SELECT throws_ok(
               VALUES (gen_random_uuid(), %L, %L, 'member', now(), now()) $sql$,
         tests.household_a(), tests.device_b()),
     '42501',
+    NULL,
     'device_b cannot self-join household A by INSERTing a membership row (P0.2)'
 );
 

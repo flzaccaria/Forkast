@@ -45,6 +45,7 @@ SELECT ok(
 SELECT throws_ok(
     tests.sample_insert_sql(t, 'a'),
     '42501',
+    NULL,
     'insert isolation (device_b cannot claim household_id=A): ' || t
 ) FROM unnest(tests.household_tables()) AS t;
 
@@ -57,6 +58,7 @@ SELECT throws_ok(
     format('UPDATE %I SET household_id = %L WHERE household_id = %L',
            t, tests.household_a(), tests.household_b()),
     '42501',
+    NULL,
     'update with-check isolation (own row cannot move into household A): ' || t
 ) FROM unnest(tests.household_tables()) AS t;
 
