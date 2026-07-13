@@ -58,7 +58,7 @@ Future<void> _createSchema(AppDatabase db) async {
     household_id TEXT, sort_order INTEGER, auto_assigned INTEGER DEFAULT 0,
     created_at TEXT)''');
   await exec('''CREATE TABLE shopping_list (
-    id TEXT PRIMARY KEY, household_id TEXT, week_plan_id TEXT,
+    id TEXT PRIMARY KEY, household_id TEXT,
     generated_at TEXT, plan_hash TEXT, created_at TEXT, updated_at TEXT)''');
   await exec('''CREATE TABLE list_generated_row (
     id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
@@ -69,7 +69,8 @@ Future<void> _createSchema(AppDatabase db) async {
     created_at TEXT, updated_at TEXT)''');
   await exec('''CREATE TABLE list_manual_item (
     id TEXT PRIMARY KEY, shopping_list_id TEXT, household_id TEXT,
-    name TEXT, qty REAL, unit TEXT, created_at TEXT, updated_at TEXT)''');
+    ingredient_id TEXT, name TEXT, qty REAL, unit TEXT,
+    created_at TEXT, updated_at TEXT)''');
   await exec('''CREATE TABLE list_check (
     id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
     manual_item_id TEXT, household_id TEXT, checked INTEGER, updated_at TEXT)''');
@@ -88,11 +89,13 @@ Future<void> _seedHousehold(AppDatabase db) async {
         createdAt: now,
         updatedAt: now,
       ));
+  // Far-future week so every seeded dinner stays inside the shopping horizon
+  // (date ≥ today, FR-10 v0.7.1) regardless of when the test runs.
   await db.into(db.weekPlans).insert(WeekPlansCompanion.insert(
         id: _wp,
         householdId: _hh,
-        year: 2026,
-        week: 26,
+        year: 2099,
+        week: 1,
         createdAt: now,
         updatedAt: now,
       ));
@@ -157,7 +160,7 @@ void main() {
             dayOfWeek: 1, guests: 4, createdAt: now, updatedAt: now));
 
       final hashes = <String>[];
-      final sub = listRepo.watchPlanHash(_wp).listen(hashes.add);
+      final sub = listRepo.watchPlanHash().listen(hashes.add);
       await pumpEventQueue();
 
       expect(hashes, hasLength(1), reason: 'initial hash (empty plan)');
@@ -194,7 +197,7 @@ void main() {
             id: 'pdd1', planDayId: 'pd1', dishId: 'd1', householdId: _hh,
             sortOrder: const Value(0), createdAt: now));
 
-      final listId = await listRepo.generate(_wp);
+      final listId = await listRepo.generate();
 
       final emissions = <List<GeneratedItemView>>[];
       final sub = listRepo.watchGeneratedItems(listId).listen(emissions.add);
@@ -234,7 +237,7 @@ void main() {
             id: 'pdd1', planDayId: 'pd1', dishId: 'd1', householdId: _hh,
             sortOrder: const Value(0), createdAt: now));
 
-      final listId = await listRepo.generate(_wp);
+      final listId = await listRepo.generate();
 
       final emissions = <List<GeneratedItemView>>[];
       final sub = listRepo.watchGeneratedItems(listId).listen(emissions.add);
@@ -272,7 +275,7 @@ void main() {
             id: 'pdd1', planDayId: 'pd1', dishId: 'd1', householdId: _hh,
             sortOrder: const Value(0), createdAt: now));
 
-      final listId = await listRepo.generate(_wp);
+      final listId = await listRepo.generate();
 
       final emissions = <List<ManualItemView>>[];
       final sub = listRepo.watchManualItems(listId).listen(emissions.add);
@@ -312,13 +315,13 @@ void main() {
             sortOrder: const Value(0), createdAt: now));
 
       final emissions = <ShoppingList?>[];
-      final sub = listRepo.watchList(_wp).listen(emissions.add);
+      final sub = listRepo.watchList().listen(emissions.add);
       await pumpEventQueue();
 
       expect(emissions, hasLength(1));
       expect(emissions.last, isNull, reason: 'no list yet');
 
-      await listRepo.generate(_wp);
+      await listRepo.generate();
       await pumpEventQueue();
 
       expect(emissions, hasLength(2),
@@ -338,11 +341,11 @@ void main() {
             dayOfWeek: 1, guests: 4, createdAt: now, updatedAt: now));
 
       // Generate on an empty plan — no dishes yet.
-      final listId = await listRepo.generate(_wp);
+      final listId = await listRepo.generate();
       final emptyItems = await listRepo.watchGeneratedItems(listId).first;
       expect(emptyItems, isEmpty, reason: 'no dishes → no items');
       final emptyHash =
-          (await listRepo.watchList(_wp).first)!.planHash;
+          (await listRepo.watchList().first)!.planHash;
 
       // Now add a dish with an ingredient.
       await db.into(db.ingredients).insert(IngredientsCompanion.insert(
@@ -360,12 +363,12 @@ void main() {
             sortOrder: const Value(0), createdAt: now));
 
       // Hash must have diverged.
-      final newHash = await listRepo.currentPlanHash(_wp);
+      final newHash = await listRepo.currentPlanHash();
       expect(newHash, isNot(emptyHash),
           reason: 'plan hash must change after adding a dish');
 
       // Regenerate.
-      await listRepo.generate(_wp);
+      await listRepo.generate();
 
       final items = await listRepo.watchGeneratedItems(listId).first;
       expect(items, hasLength(1));
@@ -498,7 +501,7 @@ void main() {
             sortOrder: const Value(0), createdAt: now));
 
       final listRepo = ListRepository(db, _hh);
-      final listId = await listRepo.generate(_wp);
+      final listId = await listRepo.generate();
 
       final items = await listRepo.watchGeneratedItems(listId).first;
       expect(items, hasLength(1));

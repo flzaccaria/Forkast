@@ -1,17 +1,22 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forkast/core/week.dart';
 import 'package:forkast/data/database.dart';
 import 'package:forkast/data/repositories/list_repository.dart';
 
-/// Two-layer list flow (FR-10/11/12/13/21) on a "PowerSync-style" schema
-/// (tables without DEFAULT), which also catches the unapplied drift defaults
-/// (is_qb, removed, checked).
+/// Global two-layer list flow (FR-10/11/12/13/21 v0.7.1) on a "PowerSync-style"
+/// schema (tables without DEFAULT), which also catches the unapplied drift
+/// defaults (is_qb, removed, checked).
 void main() {
   late AppDatabase db;
   late ListRepository repo;
   const householdId = 'hh-1';
-  const weekPlanId = 'wp-1';
+
+  // Deterministic "today": Wednesday 15 July 2026 (ISO week 29).
+  final asOf = DateTime(2026, 7, 15);
+  final curYear = isoWeekYear(asOf);
+  final curWeek = isoWeekNumber(asOf);
 
   Future<void> exec(String sql) => db.customStatement(sql);
 
@@ -45,7 +50,7 @@ void main() {
       id TEXT PRIMARY KEY, plan_day_id TEXT, dish_id TEXT, household_id TEXT,
       sort_order INTEGER, auto_assigned INTEGER DEFAULT 0, created_at TEXT)''');
     await exec('''CREATE TABLE shopping_list (
-      id TEXT PRIMARY KEY, household_id TEXT, week_plan_id TEXT,
+      id TEXT PRIMARY KEY, household_id TEXT,
       generated_at TEXT, plan_hash TEXT, created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE list_generated_row (
       id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
@@ -55,7 +60,8 @@ void main() {
       household_id TEXT, qty_override REAL, removed INTEGER,
       created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE list_manual_item (
-      id TEXT PRIMARY KEY, shopping_list_id TEXT, household_id TEXT, name TEXT,
+      id TEXT PRIMARY KEY, shopping_list_id TEXT, household_id TEXT,
+      ingredient_id TEXT, name TEXT,
       qty REAL, unit TEXT, created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE list_check (
       id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
@@ -69,15 +75,6 @@ void main() {
           id: householdId,
           defaultGuests: const Value(4),
           weekStartDay: const Value(1),
-
-          createdAt: now,
-          updatedAt: now,
-        ));
-    await db.into(db.weekPlans).insert(WeekPlansCompanion.insert(
-          id: weekPlanId,
-          householdId: householdId,
-          year: 2026,
-          week: 25,
           createdAt: now,
           updatedAt: now,
         ));
@@ -87,7 +84,11 @@ void main() {
   tearDown(() async => db.close());
 
   Future<void> seedIngredient(String id, String name,
-      {String unit = 'g', bool isQb = false, String roundingKind = 'weight'}) async {
+      {String unit = 'g',
+      bool isQb = false,
+      String roundingKind = 'weight',
+      bool alwaysInList = false,
+      double? defaultQty}) async {
     final now = DateTime.now().toUtc();
     await db.into(db.ingredients).insert(IngredientsCompanion.insert(
           id: id,
@@ -96,6 +97,8 @@ void main() {
           unit: unit,
           isQb: Value(isQb),
           roundingKind: Value(roundingKind),
+          alwaysInList: Value(alwaysInList),
+          defaultQty: Value(defaultQty),
           createdAt: now,
           updatedAt: now,
         ));
@@ -115,129 +118,302 @@ void main() {
         ));
   }
 
-  /// Creates an evening with a dish and its ingredients.
+  Future<String> ensureWeekPlan(int year, int week) async {
+    final id = 'wp-$year-$week';
+    final existing =
+        await (db.select(db.weekPlans)..where((w) => w.id.equals(id)))
+            .getSingleOrNull();
+    if (existing != null) return id;
+    final now = DateTime.now().toUtc();
+    await db.into(db.weekPlans).insert(WeekPlansCompanion.insert(
+          id: id,
+          householdId: householdId,
+          year: year,
+          week: week,
+          createdAt: now,
+          updatedAt: now,
+        ));
+    return id;
+  }
+
+  /// Creates an evening (in ISO year/week/dayOfWeek) with a dish and one
+  /// ingredient row.
   Future<void> seedDinner({
+    required int year,
+    required int week,
     required int dayOfWeek,
     required int guests,
     required String dishId,
+    required String ingredientId,
+    required double? qtyBase4,
   }) async {
     final now = DateTime.now().toUtc();
-    final planDayId = 'pd-$dayOfWeek';
-    await db.into(db.dishes).insert(DishesCompanion.insert(
-          id: dishId,
-          householdId: householdId,
-          name: dishId,
-          createdAt: now,
-          updatedAt: now,
-        ));
-    await db.into(db.planDays).insert(PlanDaysCompanion.insert(
-          id: planDayId,
-          weekPlanId: weekPlanId,
-          householdId: householdId,
-          dayOfWeek: dayOfWeek,
-          guests: guests,
-          createdAt: now,
-          updatedAt: now,
-        ));
-    await db.into(db.planDayDishes).insert(PlanDayDishesCompanion.insert(
-          id: 'pdd-$dayOfWeek-$dishId',
-          planDayId: planDayId,
-          dishId: dishId,
-          householdId: householdId,
-          sortOrder: const Value(0),
-          createdAt: now,
-        ));
+    final weekPlanId = await ensureWeekPlan(year, week);
+    final planDayId = 'pd-$year-$week-$dayOfWeek';
+    final existingDish =
+        await (db.select(db.dishes)..where((d) => d.id.equals(dishId)))
+            .getSingleOrNull();
+    if (existingDish == null) {
+      await db.into(db.dishes).insert(DishesCompanion.insert(
+            id: dishId,
+            householdId: householdId,
+            name: dishId,
+            createdAt: now,
+            updatedAt: now,
+          ));
+    }
+    final existingDay =
+        await (db.select(db.planDays)..where((d) => d.id.equals(planDayId)))
+            .getSingleOrNull();
+    if (existingDay == null) {
+      await db.into(db.planDays).insert(PlanDaysCompanion.insert(
+            id: planDayId,
+            weekPlanId: weekPlanId,
+            householdId: householdId,
+            dayOfWeek: dayOfWeek,
+            guests: guests,
+            createdAt: now,
+            updatedAt: now,
+          ));
+      await db.into(db.planDayDishes).insert(PlanDayDishesCompanion.insert(
+            id: 'pdd-$planDayId-$dishId',
+            planDayId: planDayId,
+            dishId: dishId,
+            householdId: householdId,
+            sortOrder: const Value(0),
+            createdAt: now,
+          ));
+    }
+    await seedDishIngredient(dishId, ingredientId, qtyBase4);
   }
 
-  test('generate rescales and aggregates, saves snapshot and hash', () async {
+  Future<String> listId() async => (await repo.watchList().first)!.id;
+
+  test('generate rescales and aggregates all future dinners into one list',
+      () async {
     await seedIngredient('carne', 'Carne');
     await seedIngredient('sale', 'Sale', isQb: true);
-    await seedDinner(dayOfWeek: 1, guests: 6, dishId: 'd1'); // x1.5
-    await seedDishIngredient('d1', 'carne', 600); // -> 900
-    await seedDishIngredient('d1', 'sale', null);
+    // Two dinners in different future weeks → a single aggregated list.
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: DateTime.sunday, // later this week
+        guests: 6, // x1.5
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600); // -> 900
+    final next = asOf.add(const Duration(days: 7));
+    await seedDinner(
+        year: isoWeekYear(next),
+        week: isoWeekNumber(next),
+        dayOfWeek: DateTime.monday,
+        guests: 4,
+        dishId: 'd2',
+        ingredientId: 'carne',
+        qtyBase4: 200); // -> 200, sums to 1100
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: DateTime.sunday,
+        guests: 6,
+        dishId: 'd1',
+        ingredientId: 'sale',
+        qtyBase4: null);
 
-    final listId = await repo.generate(weekPlanId);
-
-    final list = await repo.watchList(weekPlanId).first;
+    final id = await repo.generate(asOf: asOf);
+    final list = await repo.watchList().first;
     expect(list, isNotNull);
-    expect(list!.id, listId);
-    expect(list.planHash, isNotEmpty);
+    expect(list!.id, id);
 
-    final items = await repo.watchGeneratedItems(listId).first;
+    final items = await repo.watchGeneratedItems(id).first;
     final carne = items.firstWhere((i) => i.ingredientId == 'carne');
     final sale = items.firstWhere((i) => i.ingredientId == 'sale');
-    expect(carne.displayQty, 900);
+    expect(carne.displayQty, 1100);
     expect(sale.isQb, true);
     expect(sale.displayQty, isNull);
   });
 
+  test('past dinners are excluded; a day passing drops its ingredients',
+      () async {
+    await seedIngredient('carne', 'Carne');
+    // A dinner exactly today.
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+
+    final id = await repo.generate(asOf: asOf);
+    expect((await repo.watchGeneratedItems(id).first).length, 1);
+
+    // The next day the dinner is in the past → regeneration empties the list.
+    await repo.generate(asOf: asOf.add(const Duration(days: 1)));
+    expect((await repo.watchGeneratedItems(id).first), isEmpty);
+  });
+
   test('override: modification, removal and restore', () async {
     await seedIngredient('carne', 'Carne');
-    await seedDinner(dayOfWeek: 1, guests: 4, dishId: 'd1');
-    await seedDishIngredient('d1', 'carne', 600);
-    final listId = await repo.generate(weekPlanId);
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    final id = await repo.generate(asOf: asOf);
 
-    await repo.setOverrideQty(listId, 'carne', 500);
-    var item = (await repo.watchGeneratedItems(listId).first).single;
+    await repo.setOverrideQty(id, 'carne', 500);
+    var item = (await repo.watchGeneratedItems(id).first).single;
     expect(item.hasOverride, true);
     expect(item.displayQty, 500);
 
-    await repo.removeGeneratedRow(listId, 'carne');
-    item = (await repo.watchGeneratedItems(listId).first).single;
+    await repo.removeGeneratedRow(id, 'carne');
+    item = (await repo.watchGeneratedItems(id).first).single;
     expect(item.removed, true);
 
-    await repo.restoreGeneratedRow(listId, 'carne');
-    item = (await repo.watchGeneratedItems(listId).first).single;
+    await repo.restoreGeneratedRow(id, 'carne');
+    item = (await repo.watchGeneratedItems(id).first).single;
     expect(item.hasOverride, false);
     expect(item.removed, false);
     expect(item.displayQty, 600);
   });
 
-  test('manual items: addition and removal', () async {
-    await seedIngredient('carne', 'Carne');
-    await seedDinner(dayOfWeek: 1, guests: 4, dishId: 'd1');
-    await seedDishIngredient('d1', 'carne', 600);
-    final listId = await repo.generate(weekPlanId);
+  test('free-text manual items: addition and removal', () async {
+    await repo.generate(asOf: asOf);
+    final id = await listId();
 
-    await repo.addManualItem(listId, name: 'Tovaglioli', qty: 2, unit: 'pz');
-    var manual = await repo.watchManualItems(listId).first;
+    await repo.addManualItem(id, name: 'Tovaglioli', qty: 2, unit: 'pz');
+    var manual = await repo.watchManualItems(id).first;
     expect(manual.single.name, 'Tovaglioli');
 
-    await repo.removeManualItem(listId, manual.single.id);
-    manual = await repo.watchManualItems(listId).first;
+    await repo.removeManualItem(id, manual.single.id);
+    manual = await repo.watchManualItems(id).first;
     expect(manual, isEmpty);
+  });
+
+  test('catalog manual item aggregates into the generated row (FR-13)',
+      () async {
+    await seedIngredient('pasta', 'Pasta');
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'pasta',
+        qtyBase4: 400);
+    final id = await repo.generate(asOf: asOf);
+
+    // Add 100 g of pasta from the catalog → sums, no duplicate row.
+    await repo.addManualItem(id,
+        name: 'Pasta', qty: 100, unit: 'g', ingredientId: 'pasta');
+    await repo.generate(asOf: asOf);
+
+    final generated = await repo.watchGeneratedItems(id).first;
+    final pasta = generated.singleWhere((i) => i.ingredientId == 'pasta');
+    expect(pasta.displayQty, 500);
+    // A catalog-referenced item does not show in the free-text manual section.
+    expect(await repo.watchManualItems(id).first, isEmpty);
+  });
+
+  test('catalog manual item appears even when not in the plan', () async {
+    await seedIngredient('pane', 'Pane', unit: 'pz', roundingKind: 'whole');
+    await repo.generate(asOf: asOf);
+    final id = await listId();
+
+    await repo.addManualItem(id,
+        name: 'Pane', qty: 2, unit: 'pz', ingredientId: 'pane');
+    await repo.generate(asOf: asOf);
+
+    final generated = await repo.watchGeneratedItems(id).first;
+    final pane = generated.singleWhere((i) => i.ingredientId == 'pane');
+    expect(pane.displayQty, 2);
   });
 
   test('checks persist across regeneration (FR-21)', () async {
     await seedIngredient('carne', 'Carne');
-    await seedDinner(dayOfWeek: 1, guests: 4, dishId: 'd1');
-    await seedDishIngredient('d1', 'carne', 600);
-    final listId = await repo.generate(weekPlanId);
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    final id = await repo.generate(asOf: asOf);
 
-    await repo.setIngredientChecked(listId, 'carne', true);
-    expect((await repo.watchGeneratedItems(listId).first).single.checked, true);
+    await repo.setIngredientChecked(id, 'carne', true);
+    expect((await repo.watchGeneratedItems(id).first).single.checked, true);
 
-    // Regenerate: the snapshot is recreated, the check remains.
-    await repo.generate(weekPlanId);
-    expect((await repo.watchGeneratedItems(listId).first).single.checked, true);
+    await repo.generate(asOf: asOf);
+    expect((await repo.watchGeneratedItems(id).first).single.checked, true);
 
-    await repo.setIngredientChecked(listId, 'carne', false);
+    await repo.setIngredientChecked(id, 'carne', false);
+    expect((await repo.watchGeneratedItems(id).first).single.checked, false);
+  });
+
+  test('reset clears checks and re-activates excluded recurring (FR-29/31)',
+      () async {
+    await seedIngredient('olio', 'Olio',
+        alwaysInList: true, defaultQty: 1, unit: 'l', roundingKind: 'volume');
+    await seedIngredient('carne', 'Carne');
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    final id = await repo.generate(asOf: asOf);
+
+    // Recurring olio is present.
     expect(
-        (await repo.watchGeneratedItems(listId).first).single.checked, false);
+        (await repo.watchGeneratedItems(id).first)
+            .where((i) => i.ingredientId == 'olio')
+            .length,
+        1);
+
+    // Exclude it and regenerate → gone; persists across regenerations.
+    await repo.excludeRecurring(id, 'olio');
+    await repo.generate(asOf: asOf);
+    expect(
+        (await repo.watchGeneratedItems(id).first)
+            .where((i) => i.ingredientId == 'olio'),
+        isEmpty);
+
+    // Check carne, then reset: check cleared AND exclusion cleared.
+    await repo.setIngredientChecked(id, 'carne', true);
+    await repo.resetChecks(id);
+    await repo.generate(asOf: asOf);
+
+    final items = await repo.watchGeneratedItems(id).first;
+    expect(items.firstWhere((i) => i.ingredientId == 'carne').checked, false);
+    expect(items.where((i) => i.ingredientId == 'olio').length, 1);
   });
 
   test('currentPlanHash diverges when the plan changes', () async {
     await seedIngredient('carne', 'Carne');
-    await seedDinner(dayOfWeek: 1, guests: 4, dishId: 'd1');
-    await seedDishIngredient('d1', 'carne', 600);
-    await repo.generate(weekPlanId);
-    final list = await repo.watchList(weekPlanId).first;
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    await repo.generate(asOf: asOf);
+    final list = await repo.watchList().first;
 
-    // Change the guests of the evening.
-    await (db.update(db.planDays)..where((d) => d.id.equals('pd-1')))
+    await (db.update(db.planDays)
+          ..where((d) => d.id.equals('pd-$curYear-$curWeek-${asOf.weekday}')))
         .write(const PlanDaysCompanion(guests: Value(8)));
 
-    final current = await repo.currentPlanHash(weekPlanId);
-    expect(current, isNot(list!.planHash));
+    final current = await repo.currentPlanHash(asOf: asOf, listId: list!.id);
+    expect(current, isNot(list.planHash));
   });
 }

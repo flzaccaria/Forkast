@@ -52,6 +52,41 @@ void main() {
     });
   });
 
+  group('isPlanDayInHorizon (FR-10 v0.7.1)', () {
+    // Reference "today": Wednesday, 15 July 2026 (ISO week 29).
+    final today = DateTime(2026, 7, 15, 10, 30); // time part must be ignored
+    final y = isoWeekYear(today);
+    final w = isoWeekNumber(today);
+
+    test('today itself is in the horizon', () {
+      expect(isPlanDayInHorizon(y, w, DateTime.wednesday, today), isTrue);
+    });
+
+    test('a later day of the current week is in the horizon', () {
+      expect(isPlanDayInHorizon(y, w, DateTime.sunday, today), isTrue);
+    });
+
+    test('an earlier day of the current week is excluded', () {
+      expect(isPlanDayInHorizon(y, w, DateTime.monday, today), isFalse);
+    });
+
+    test('next week (any day) is in the horizon', () {
+      final next = today.add(const Duration(days: 7));
+      expect(
+          isPlanDayInHorizon(
+              isoWeekYear(next), isoWeekNumber(next), DateTime.monday, today),
+          isTrue);
+    });
+
+    test('a fully past week is excluded', () {
+      final prev = today.subtract(const Duration(days: 7));
+      expect(
+          isPlanDayInHorizon(
+              isoWeekYear(prev), isoWeekNumber(prev), DateTime.sunday, today),
+          isFalse);
+    });
+  });
+
   group('orderedWeekdays', () {
     test('start Monday', () {
       expect(orderedWeekdays(DateTime.monday), [1, 2, 3, 4, 5, 6, 7]);

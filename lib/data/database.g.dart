@@ -4220,12 +4220,6 @@ class $ShoppingListsTable extends ShoppingLists
   late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
       'household_id', aliasedName, false,
       type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _weekPlanIdMeta =
-      const VerificationMeta('weekPlanId');
-  @override
-  late final GeneratedColumn<String> weekPlanId = GeneratedColumn<String>(
-      'week_plan_id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
   static const VerificationMeta _generatedAtMeta =
       const VerificationMeta('generatedAt');
   @override
@@ -4251,15 +4245,8 @@ class $ShoppingListsTable extends ShoppingLists
       'updated_at', aliasedName, false,
       type: DriftSqlType.dateTime, requiredDuringInsert: true);
   @override
-  List<GeneratedColumn> get $columns => [
-        id,
-        householdId,
-        weekPlanId,
-        generatedAt,
-        planHash,
-        createdAt,
-        updatedAt
-      ];
+  List<GeneratedColumn> get $columns =>
+      [id, householdId, generatedAt, planHash, createdAt, updatedAt];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -4282,14 +4269,6 @@ class $ShoppingListsTable extends ShoppingLists
               data['household_id']!, _householdIdMeta));
     } else if (isInserting) {
       context.missing(_householdIdMeta);
-    }
-    if (data.containsKey('week_plan_id')) {
-      context.handle(
-          _weekPlanIdMeta,
-          weekPlanId.isAcceptableOrUnknown(
-              data['week_plan_id']!, _weekPlanIdMeta));
-    } else if (isInserting) {
-      context.missing(_weekPlanIdMeta);
     }
     if (data.containsKey('generated_at')) {
       context.handle(
@@ -4330,8 +4309,6 @@ class $ShoppingListsTable extends ShoppingLists
           .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
       householdId: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}household_id'])!,
-      weekPlanId: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}week_plan_id'])!,
       generatedAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}generated_at'])!,
       planHash: attachedDatabase.typeMapping
@@ -4352,7 +4329,6 @@ class $ShoppingListsTable extends ShoppingLists
 class ShoppingList extends DataClass implements Insertable<ShoppingList> {
   final String id;
   final String householdId;
-  final String weekPlanId;
   final DateTime generatedAt;
   final String planHash;
   final DateTime createdAt;
@@ -4360,7 +4336,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
   const ShoppingList(
       {required this.id,
       required this.householdId,
-      required this.weekPlanId,
       required this.generatedAt,
       required this.planHash,
       required this.createdAt,
@@ -4370,7 +4345,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['household_id'] = Variable<String>(householdId);
-    map['week_plan_id'] = Variable<String>(weekPlanId);
     map['generated_at'] = Variable<DateTime>(generatedAt);
     map['plan_hash'] = Variable<String>(planHash);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -4382,7 +4356,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
     return ShoppingListsCompanion(
       id: Value(id),
       householdId: Value(householdId),
-      weekPlanId: Value(weekPlanId),
       generatedAt: Value(generatedAt),
       planHash: Value(planHash),
       createdAt: Value(createdAt),
@@ -4396,7 +4369,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
     return ShoppingList(
       id: serializer.fromJson<String>(json['id']),
       householdId: serializer.fromJson<String>(json['householdId']),
-      weekPlanId: serializer.fromJson<String>(json['weekPlanId']),
       generatedAt: serializer.fromJson<DateTime>(json['generatedAt']),
       planHash: serializer.fromJson<String>(json['planHash']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -4409,7 +4381,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'householdId': serializer.toJson<String>(householdId),
-      'weekPlanId': serializer.toJson<String>(weekPlanId),
       'generatedAt': serializer.toJson<DateTime>(generatedAt),
       'planHash': serializer.toJson<String>(planHash),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -4420,7 +4391,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
   ShoppingList copyWith(
           {String? id,
           String? householdId,
-          String? weekPlanId,
           DateTime? generatedAt,
           String? planHash,
           DateTime? createdAt,
@@ -4428,7 +4398,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
       ShoppingList(
         id: id ?? this.id,
         householdId: householdId ?? this.householdId,
-        weekPlanId: weekPlanId ?? this.weekPlanId,
         generatedAt: generatedAt ?? this.generatedAt,
         planHash: planHash ?? this.planHash,
         createdAt: createdAt ?? this.createdAt,
@@ -4439,8 +4408,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
       id: data.id.present ? data.id.value : this.id,
       householdId:
           data.householdId.present ? data.householdId.value : this.householdId,
-      weekPlanId:
-          data.weekPlanId.present ? data.weekPlanId.value : this.weekPlanId,
       generatedAt:
           data.generatedAt.present ? data.generatedAt.value : this.generatedAt,
       planHash: data.planHash.present ? data.planHash.value : this.planHash,
@@ -4454,7 +4421,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
     return (StringBuffer('ShoppingList(')
           ..write('id: $id, ')
           ..write('householdId: $householdId, ')
-          ..write('weekPlanId: $weekPlanId, ')
           ..write('generatedAt: $generatedAt, ')
           ..write('planHash: $planHash, ')
           ..write('createdAt: $createdAt, ')
@@ -4464,15 +4430,14 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
   }
 
   @override
-  int get hashCode => Object.hash(
-      id, householdId, weekPlanId, generatedAt, planHash, createdAt, updatedAt);
+  int get hashCode =>
+      Object.hash(id, householdId, generatedAt, planHash, createdAt, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is ShoppingList &&
           other.id == this.id &&
           other.householdId == this.householdId &&
-          other.weekPlanId == this.weekPlanId &&
           other.generatedAt == this.generatedAt &&
           other.planHash == this.planHash &&
           other.createdAt == this.createdAt &&
@@ -4482,7 +4447,6 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
 class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
   final Value<String> id;
   final Value<String> householdId;
-  final Value<String> weekPlanId;
   final Value<DateTime> generatedAt;
   final Value<String> planHash;
   final Value<DateTime> createdAt;
@@ -4491,7 +4455,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
   const ShoppingListsCompanion({
     this.id = const Value.absent(),
     this.householdId = const Value.absent(),
-    this.weekPlanId = const Value.absent(),
     this.generatedAt = const Value.absent(),
     this.planHash = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -4501,7 +4464,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
   ShoppingListsCompanion.insert({
     required String id,
     required String householdId,
-    required String weekPlanId,
     required DateTime generatedAt,
     required String planHash,
     required DateTime createdAt,
@@ -4509,7 +4471,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     this.rowid = const Value.absent(),
   })  : id = Value(id),
         householdId = Value(householdId),
-        weekPlanId = Value(weekPlanId),
         generatedAt = Value(generatedAt),
         planHash = Value(planHash),
         createdAt = Value(createdAt),
@@ -4517,7 +4478,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
   static Insertable<ShoppingList> custom({
     Expression<String>? id,
     Expression<String>? householdId,
-    Expression<String>? weekPlanId,
     Expression<DateTime>? generatedAt,
     Expression<String>? planHash,
     Expression<DateTime>? createdAt,
@@ -4527,7 +4487,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (householdId != null) 'household_id': householdId,
-      if (weekPlanId != null) 'week_plan_id': weekPlanId,
       if (generatedAt != null) 'generated_at': generatedAt,
       if (planHash != null) 'plan_hash': planHash,
       if (createdAt != null) 'created_at': createdAt,
@@ -4539,7 +4498,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
   ShoppingListsCompanion copyWith(
       {Value<String>? id,
       Value<String>? householdId,
-      Value<String>? weekPlanId,
       Value<DateTime>? generatedAt,
       Value<String>? planHash,
       Value<DateTime>? createdAt,
@@ -4548,7 +4506,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     return ShoppingListsCompanion(
       id: id ?? this.id,
       householdId: householdId ?? this.householdId,
-      weekPlanId: weekPlanId ?? this.weekPlanId,
       generatedAt: generatedAt ?? this.generatedAt,
       planHash: planHash ?? this.planHash,
       createdAt: createdAt ?? this.createdAt,
@@ -4565,9 +4522,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     }
     if (householdId.present) {
       map['household_id'] = Variable<String>(householdId.value);
-    }
-    if (weekPlanId.present) {
-      map['week_plan_id'] = Variable<String>(weekPlanId.value);
     }
     if (generatedAt.present) {
       map['generated_at'] = Variable<DateTime>(generatedAt.value);
@@ -4592,7 +4546,6 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     return (StringBuffer('ShoppingListsCompanion(')
           ..write('id: $id, ')
           ..write('householdId: $householdId, ')
-          ..write('weekPlanId: $weekPlanId, ')
           ..write('generatedAt: $generatedAt, ')
           ..write('planHash: $planHash, ')
           ..write('createdAt: $createdAt, ')
@@ -5513,6 +5466,12 @@ class $ListManualItemsTable extends ListManualItems
   late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
       'household_id', aliasedName, false,
       type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _ingredientIdMeta =
+      const VerificationMeta('ingredientId');
+  @override
+  late final GeneratedColumn<String> ingredientId = GeneratedColumn<String>(
+      'ingredient_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _nameMeta = const VerificationMeta('name');
   @override
   late final GeneratedColumn<String> name = GeneratedColumn<String>(
@@ -5541,8 +5500,17 @@ class $ListManualItemsTable extends ListManualItems
       'updated_at', aliasedName, false,
       type: DriftSqlType.dateTime, requiredDuringInsert: true);
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, shoppingListId, householdId, name, qty, unit, createdAt, updatedAt];
+  List<GeneratedColumn> get $columns => [
+        id,
+        shoppingListId,
+        householdId,
+        ingredientId,
+        name,
+        qty,
+        unit,
+        createdAt,
+        updatedAt
+      ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -5573,6 +5541,12 @@ class $ListManualItemsTable extends ListManualItems
               data['household_id']!, _householdIdMeta));
     } else if (isInserting) {
       context.missing(_householdIdMeta);
+    }
+    if (data.containsKey('ingredient_id')) {
+      context.handle(
+          _ingredientIdMeta,
+          ingredientId.isAcceptableOrUnknown(
+              data['ingredient_id']!, _ingredientIdMeta));
     }
     if (data.containsKey('name')) {
       context.handle(
@@ -5615,6 +5589,8 @@ class $ListManualItemsTable extends ListManualItems
           DriftSqlType.string, data['${effectivePrefix}shopping_list_id'])!,
       householdId: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}household_id'])!,
+      ingredientId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}ingredient_id']),
       name: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}name'])!,
       qty: attachedDatabase.typeMapping
@@ -5638,6 +5614,12 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
   final String id;
   final String shoppingListId;
   final String householdId;
+
+  /// Catalog reference (FR-13 v0.7.1). When set, the item inherits the
+  /// ingredient's reparto/unit and its quantity is aggregated with any
+  /// generated/recurring row for the same ingredient. Null only for legacy
+  /// free-text items created before the catalog-lookup flow.
+  final String? ingredientId;
   final String name;
   final double? qty;
   final String? unit;
@@ -5647,6 +5629,7 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
       {required this.id,
       required this.shoppingListId,
       required this.householdId,
+      this.ingredientId,
       required this.name,
       this.qty,
       this.unit,
@@ -5658,6 +5641,9 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
     map['id'] = Variable<String>(id);
     map['shopping_list_id'] = Variable<String>(shoppingListId);
     map['household_id'] = Variable<String>(householdId);
+    if (!nullToAbsent || ingredientId != null) {
+      map['ingredient_id'] = Variable<String>(ingredientId);
+    }
     map['name'] = Variable<String>(name);
     if (!nullToAbsent || qty != null) {
       map['qty'] = Variable<double>(qty);
@@ -5675,6 +5661,9 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
       id: Value(id),
       shoppingListId: Value(shoppingListId),
       householdId: Value(householdId),
+      ingredientId: ingredientId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ingredientId),
       name: Value(name),
       qty: qty == null && nullToAbsent ? const Value.absent() : Value(qty),
       unit: unit == null && nullToAbsent ? const Value.absent() : Value(unit),
@@ -5690,6 +5679,7 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
       id: serializer.fromJson<String>(json['id']),
       shoppingListId: serializer.fromJson<String>(json['shoppingListId']),
       householdId: serializer.fromJson<String>(json['householdId']),
+      ingredientId: serializer.fromJson<String?>(json['ingredientId']),
       name: serializer.fromJson<String>(json['name']),
       qty: serializer.fromJson<double?>(json['qty']),
       unit: serializer.fromJson<String?>(json['unit']),
@@ -5704,6 +5694,7 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
       'id': serializer.toJson<String>(id),
       'shoppingListId': serializer.toJson<String>(shoppingListId),
       'householdId': serializer.toJson<String>(householdId),
+      'ingredientId': serializer.toJson<String?>(ingredientId),
       'name': serializer.toJson<String>(name),
       'qty': serializer.toJson<double?>(qty),
       'unit': serializer.toJson<String?>(unit),
@@ -5716,6 +5707,7 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
           {String? id,
           String? shoppingListId,
           String? householdId,
+          Value<String?> ingredientId = const Value.absent(),
           String? name,
           Value<double?> qty = const Value.absent(),
           Value<String?> unit = const Value.absent(),
@@ -5725,6 +5717,8 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
         id: id ?? this.id,
         shoppingListId: shoppingListId ?? this.shoppingListId,
         householdId: householdId ?? this.householdId,
+        ingredientId:
+            ingredientId.present ? ingredientId.value : this.ingredientId,
         name: name ?? this.name,
         qty: qty.present ? qty.value : this.qty,
         unit: unit.present ? unit.value : this.unit,
@@ -5739,6 +5733,9 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
           : this.shoppingListId,
       householdId:
           data.householdId.present ? data.householdId.value : this.householdId,
+      ingredientId: data.ingredientId.present
+          ? data.ingredientId.value
+          : this.ingredientId,
       name: data.name.present ? data.name.value : this.name,
       qty: data.qty.present ? data.qty.value : this.qty,
       unit: data.unit.present ? data.unit.value : this.unit,
@@ -5753,6 +5750,7 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
           ..write('id: $id, ')
           ..write('shoppingListId: $shoppingListId, ')
           ..write('householdId: $householdId, ')
+          ..write('ingredientId: $ingredientId, ')
           ..write('name: $name, ')
           ..write('qty: $qty, ')
           ..write('unit: $unit, ')
@@ -5763,8 +5761,8 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
   }
 
   @override
-  int get hashCode => Object.hash(
-      id, shoppingListId, householdId, name, qty, unit, createdAt, updatedAt);
+  int get hashCode => Object.hash(id, shoppingListId, householdId, ingredientId,
+      name, qty, unit, createdAt, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5772,6 +5770,7 @@ class ListManualItem extends DataClass implements Insertable<ListManualItem> {
           other.id == this.id &&
           other.shoppingListId == this.shoppingListId &&
           other.householdId == this.householdId &&
+          other.ingredientId == this.ingredientId &&
           other.name == this.name &&
           other.qty == this.qty &&
           other.unit == this.unit &&
@@ -5783,6 +5782,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
   final Value<String> id;
   final Value<String> shoppingListId;
   final Value<String> householdId;
+  final Value<String?> ingredientId;
   final Value<String> name;
   final Value<double?> qty;
   final Value<String?> unit;
@@ -5793,6 +5793,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
     this.id = const Value.absent(),
     this.shoppingListId = const Value.absent(),
     this.householdId = const Value.absent(),
+    this.ingredientId = const Value.absent(),
     this.name = const Value.absent(),
     this.qty = const Value.absent(),
     this.unit = const Value.absent(),
@@ -5804,6 +5805,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
     required String id,
     required String shoppingListId,
     required String householdId,
+    this.ingredientId = const Value.absent(),
     required String name,
     this.qty = const Value.absent(),
     this.unit = const Value.absent(),
@@ -5820,6 +5822,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
     Expression<String>? id,
     Expression<String>? shoppingListId,
     Expression<String>? householdId,
+    Expression<String>? ingredientId,
     Expression<String>? name,
     Expression<double>? qty,
     Expression<String>? unit,
@@ -5831,6 +5834,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
       if (id != null) 'id': id,
       if (shoppingListId != null) 'shopping_list_id': shoppingListId,
       if (householdId != null) 'household_id': householdId,
+      if (ingredientId != null) 'ingredient_id': ingredientId,
       if (name != null) 'name': name,
       if (qty != null) 'qty': qty,
       if (unit != null) 'unit': unit,
@@ -5844,6 +5848,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
       {Value<String>? id,
       Value<String>? shoppingListId,
       Value<String>? householdId,
+      Value<String?>? ingredientId,
       Value<String>? name,
       Value<double?>? qty,
       Value<String?>? unit,
@@ -5854,6 +5859,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
       id: id ?? this.id,
       shoppingListId: shoppingListId ?? this.shoppingListId,
       householdId: householdId ?? this.householdId,
+      ingredientId: ingredientId ?? this.ingredientId,
       name: name ?? this.name,
       qty: qty ?? this.qty,
       unit: unit ?? this.unit,
@@ -5874,6 +5880,9 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
     }
     if (householdId.present) {
       map['household_id'] = Variable<String>(householdId.value);
+    }
+    if (ingredientId.present) {
+      map['ingredient_id'] = Variable<String>(ingredientId.value);
     }
     if (name.present) {
       map['name'] = Variable<String>(name.value);
@@ -5902,6 +5911,7 @@ class ListManualItemsCompanion extends UpdateCompanion<ListManualItem> {
           ..write('id: $id, ')
           ..write('shoppingListId: $shoppingListId, ')
           ..write('householdId: $householdId, ')
+          ..write('ingredientId: $ingredientId, ')
           ..write('name: $name, ')
           ..write('qty: $qty, ')
           ..write('unit: $unit, ')
@@ -8775,7 +8785,6 @@ typedef $$ShoppingListsTableCreateCompanionBuilder = ShoppingListsCompanion
     Function({
   required String id,
   required String householdId,
-  required String weekPlanId,
   required DateTime generatedAt,
   required String planHash,
   required DateTime createdAt,
@@ -8786,7 +8795,6 @@ typedef $$ShoppingListsTableUpdateCompanionBuilder = ShoppingListsCompanion
     Function({
   Value<String> id,
   Value<String> householdId,
-  Value<String> weekPlanId,
   Value<DateTime> generatedAt,
   Value<String> planHash,
   Value<DateTime> createdAt,
@@ -8808,9 +8816,6 @@ class $$ShoppingListsTableFilterComposer
 
   ColumnFilters<String> get householdId => $composableBuilder(
       column: $table.householdId, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get weekPlanId => $composableBuilder(
-      column: $table.weekPlanId, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get generatedAt => $composableBuilder(
       column: $table.generatedAt, builder: (column) => ColumnFilters(column));
@@ -8840,9 +8845,6 @@ class $$ShoppingListsTableOrderingComposer
   ColumnOrderings<String> get householdId => $composableBuilder(
       column: $table.householdId, builder: (column) => ColumnOrderings(column));
 
-  ColumnOrderings<String> get weekPlanId => $composableBuilder(
-      column: $table.weekPlanId, builder: (column) => ColumnOrderings(column));
-
   ColumnOrderings<DateTime> get generatedAt => $composableBuilder(
       column: $table.generatedAt, builder: (column) => ColumnOrderings(column));
 
@@ -8870,9 +8872,6 @@ class $$ShoppingListsTableAnnotationComposer
 
   GeneratedColumn<String> get householdId => $composableBuilder(
       column: $table.householdId, builder: (column) => column);
-
-  GeneratedColumn<String> get weekPlanId => $composableBuilder(
-      column: $table.weekPlanId, builder: (column) => column);
 
   GeneratedColumn<DateTime> get generatedAt => $composableBuilder(
       column: $table.generatedAt, builder: (column) => column);
@@ -8915,7 +8914,6 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
           updateCompanionCallback: ({
             Value<String> id = const Value.absent(),
             Value<String> householdId = const Value.absent(),
-            Value<String> weekPlanId = const Value.absent(),
             Value<DateTime> generatedAt = const Value.absent(),
             Value<String> planHash = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
@@ -8925,7 +8923,6 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
               ShoppingListsCompanion(
             id: id,
             householdId: householdId,
-            weekPlanId: weekPlanId,
             generatedAt: generatedAt,
             planHash: planHash,
             createdAt: createdAt,
@@ -8935,7 +8932,6 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
           createCompanionCallback: ({
             required String id,
             required String householdId,
-            required String weekPlanId,
             required DateTime generatedAt,
             required String planHash,
             required DateTime createdAt,
@@ -8945,7 +8941,6 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
               ShoppingListsCompanion.insert(
             id: id,
             householdId: householdId,
-            weekPlanId: weekPlanId,
             generatedAt: generatedAt,
             planHash: planHash,
             createdAt: createdAt,
@@ -9423,6 +9418,7 @@ typedef $$ListManualItemsTableCreateCompanionBuilder = ListManualItemsCompanion
   required String id,
   required String shoppingListId,
   required String householdId,
+  Value<String?> ingredientId,
   required String name,
   Value<double?> qty,
   Value<String?> unit,
@@ -9435,6 +9431,7 @@ typedef $$ListManualItemsTableUpdateCompanionBuilder = ListManualItemsCompanion
   Value<String> id,
   Value<String> shoppingListId,
   Value<String> householdId,
+  Value<String?> ingredientId,
   Value<String> name,
   Value<double?> qty,
   Value<String?> unit,
@@ -9461,6 +9458,9 @@ class $$ListManualItemsTableFilterComposer
 
   ColumnFilters<String> get householdId => $composableBuilder(
       column: $table.householdId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get ingredientId => $composableBuilder(
+      column: $table.ingredientId, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get name => $composableBuilder(
       column: $table.name, builder: (column) => ColumnFilters(column));
@@ -9497,6 +9497,10 @@ class $$ListManualItemsTableOrderingComposer
   ColumnOrderings<String> get householdId => $composableBuilder(
       column: $table.householdId, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get ingredientId => $composableBuilder(
+      column: $table.ingredientId,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get name => $composableBuilder(
       column: $table.name, builder: (column) => ColumnOrderings(column));
 
@@ -9530,6 +9534,9 @@ class $$ListManualItemsTableAnnotationComposer
 
   GeneratedColumn<String> get householdId => $composableBuilder(
       column: $table.householdId, builder: (column) => column);
+
+  GeneratedColumn<String> get ingredientId => $composableBuilder(
+      column: $table.ingredientId, builder: (column) => column);
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
@@ -9577,6 +9584,7 @@ class $$ListManualItemsTableTableManager extends RootTableManager<
             Value<String> id = const Value.absent(),
             Value<String> shoppingListId = const Value.absent(),
             Value<String> householdId = const Value.absent(),
+            Value<String?> ingredientId = const Value.absent(),
             Value<String> name = const Value.absent(),
             Value<double?> qty = const Value.absent(),
             Value<String?> unit = const Value.absent(),
@@ -9588,6 +9596,7 @@ class $$ListManualItemsTableTableManager extends RootTableManager<
             id: id,
             shoppingListId: shoppingListId,
             householdId: householdId,
+            ingredientId: ingredientId,
             name: name,
             qty: qty,
             unit: unit,
@@ -9599,6 +9608,7 @@ class $$ListManualItemsTableTableManager extends RootTableManager<
             required String id,
             required String shoppingListId,
             required String householdId,
+            Value<String?> ingredientId = const Value.absent(),
             required String name,
             Value<double?> qty = const Value.absent(),
             Value<String?> unit = const Value.absent(),
@@ -9610,6 +9620,7 @@ class $$ListManualItemsTableTableManager extends RootTableManager<
             id: id,
             shoppingListId: shoppingListId,
             householdId: householdId,
+            ingredientId: ingredientId,
             name: name,
             qty: qty,
             unit: unit,

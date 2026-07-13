@@ -326,3 +326,43 @@ CREATE POLICY list_manual_item_access ON list_manual_item
 
 CREATE POLICY list_check_access ON list_check
     FOR ALL USING (household_id IN (SELECT household_id FROM membership WHERE device_id = auth.uid()));
+
+-- ============================================================
+-- powersync publication (bootstrap for a from-scratch database)
+-- ============================================================
+-- Bootstraps the `powersync` publication for a from-scratch database
+-- (local dev / CI via the Supabase CLI). This is NOT a schema change and has
+-- no effect on the hosted project: there, the publication already exists,
+-- created once out-of-band when Postgres was first connected to PowerSync
+-- (per PowerSync's setup docs — it was never tracked as a migration).
+-- `00014_surprise_me_and_recurring.sql` later does
+-- `ALTER PUBLICATION powersync ADD TABLE list_recurring_exclusion`, which
+-- assumes the publication exists; on a brand-new database it doesn't, so
+-- `supabase db reset` would fail at 00014 without this.
+--
+-- Lives here (end of 00001_initial_schema) rather than in its own file so it
+-- does not collide on migration version: the CLI derives a migration's version
+-- from the leading digits before the first `_`, and a separate
+-- `00001_powersync_publication.sql` shared version `00001` with this file —
+-- which `supabase db reset` (schema_migrations PK) and `db push` both reject.
+--
+-- Table list: every household_id table that exists at this point (everything
+-- above, excluding pairing_code — deliberately never synced, see 00015).
+-- list_recurring_exclusion (00014) and pairing_attempt (00017, never synced)
+-- are intentionally NOT listed: the former is added by 00014's own ALTER
+-- PUBLICATION, and neither table exists yet here.
+--
+-- CREATE PUBLICATION has no IF NOT EXISTS, so idempotency — needed for repeated
+-- `supabase db reset` runs and for the harmless case of this ever being applied
+-- against the hosted project — is done via exception handling.
+DO $$
+BEGIN
+    CREATE PUBLICATION powersync FOR TABLE
+        household, membership, ingredient, tag, dish, dish_tag,
+        dish_ingredient, week_plan, plan_day, plan_day_dish,
+        shopping_list, list_generated_row, list_override,
+        list_manual_item, list_check;
+EXCEPTION WHEN duplicate_object THEN
+    -- Already exists (hosted project, or a repeated local reset) — no-op.
+    NULL;
+END $$;

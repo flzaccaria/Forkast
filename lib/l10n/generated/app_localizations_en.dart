@@ -715,17 +715,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ingredientsFilterNonRecurring => 'Non-recurring';
 
   @override
-  String get listResetChecks => 'Reset checks';
+  String get listResetChecks => 'Reset shopping';
 
   @override
   String get listResetConfirm =>
-      'Clear all check marks? Plan, rows, overrides and manual items stay untouched.';
+      'Start a new shopping run? Check marks are cleared and excluded recurring items come back. Plan, generated rows, overrides and manual items stay untouched.';
 
   @override
-  String get listResetDone => 'Checks reset.';
+  String get listResetDone => 'Shopping reset.';
 
   @override
   String get listExcludeThisWeek => 'Exclude this week';
+
+  @override
+  String get listExcludeFromList => 'Exclude from list';
 
   @override
   String get listIncludeAgain => 'Include again';

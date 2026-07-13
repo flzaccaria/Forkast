@@ -6,6 +6,12 @@
 >
 > **Nota v0.7.** Questa versione riporta nel corpo del documento un insieme di funzionalità (FR-24…FR-31) già progettate e implementate nel repo ma finora mai consolidate in una revisione delle specifiche — non esisteva un documento "Addendum v0.7" separato: il codice e `CLAUDE.md` erano l'unica fonte. I numeri FR-24…FR-31 erano già riservati (il documento passava da FR-23 a FR-32) e vengono ora riempiti senza rinumerare nulla. Vedi il changelog in fondo al documento per il dettaglio.
 
+## Novità in v0.7.1
+
+- **Lista della spesa globale** (FR-10/12/21): un'unica lista per household che aggrega **tutte le cene future** (data ≥ oggi); le cene passate escono da sole al passare dei giorni. Niente più navigazione per settimana nella Lista (**FR-32 superata**).
+- **Aggiunte manuali dal catalogo** (FR-13): le voci a mano si scelgono dal catalogo con lookup/anti-doppione, ereditano reparto e unità e si **aggregano** con le righe esistenti; il testo libero passa solo dalla creazione esplicita di un ingrediente.
+- **Esclusione ricorrenti e Reset spesa** (FR-29/31): l'esclusione di un ricorrente **persiste** sulla lista globale fino al "Reset spesa", che azzera le spunte **e** riattiva i ricorrenti esclusi per iniziare un nuovo ciclo di spesa.
+
 ## Novità in questa versione (v0.7)
 
 - **"Da quanto tempo" sul catalogo piatti** (FR-24/25): ogni piatto mostra da quante settimane non è stato pianificato; il catalogo si può ordinare per "meno recenti" e filtrare per soglia di settimane.
@@ -112,14 +118,14 @@ Il sistema ruota attorno a cinque concetti collegati:
 
 | ID | Requisito |
 | --- | --- |
-| **FR-10** | La lista della spesa è generata automaticamente a partire dal piano settimanale. |
+| **FR-10** *(rev. v0.7.1)* | La lista della spesa è **un'unica lista globale per household** (non più per settimana). È generata automaticamente aggregando gli ingredienti di **tutte le cene pianificate da oggi in avanti** (giorni di piano con **data ≥ oggi**). Le cene già passate sono **escluse**: man mano che i giorni passano, i loro ingredienti escono dalla lista da soli. |
 | **FR-11** | Le quantità sono riscalate dalla base 4 al numero di commensali effettivo di ogni cena (es. 6 commensali → × 1,5), esclusi gli ingredienti "quanto basta". |
-| **FR-12** | Gli ingredienti identici provenienti da piatti diversi sono aggregati sommando le quantità in un'unica riga. La somma è sempre coerente perché una stessa voce di catalogo ha un'unica unità. |
-| **FR-13** | L'utente può effettuare un override manuale della lista: aggiungere, modificare o rimuovere righe a mano. |
-| **FR-21** | La lista è organizzata su **due strati**. Le righe generate dal piano si **rigenerano automaticamente** quando il piano cambia, **senza intervento né avviso** all'utente. Le aggiunte manuali, le spunte di acquisto e gli override a righe generate **persistono** alla rigenerazione. Un override resta **reversibile**: un comando "ripristina" riporta la riga al valore calcolato. *(Rispetto alla v0.5 cadono l'avviso di aggiornamento e l'opzione di rigenerazione manuale.)* |
-| **FR-29** | L'utente può **escludere un ingrediente ricorrente** (FR-28) dalla lista della settimana corrente ("Escludi questa settimana"), senza disattivare la marcatura "sempre in lista" per le settimane successive. L'esclusione è legata alla lista di quella specifica settimana: alla settimana seguente (nuova lista) l'ingrediente ricorrente torna a comparire, a meno di una nuova esclusione. |
-| **FR-31** | L'utente può **azzerare le spunte** di acquisto già segnate su una lista della spesa, in un'unica azione ("Reset spesa"), senza alterare le righe generate, gli override manuali e le voci aggiunte a mano. |
-| **FR-32** | La schermata Lista permette di consultare, oltre alla lista della settimana corrente, anche quella della **settimana immediatamente successiva** (per fare la spesa nel weekend in vista della settimana ventura). La navigazione è limitata a **una sola settimana nel futuro**: non è possibile spingersi oltre, perché una pianificazione più anticipata esporrebbe la lista a ingredienti deperibili (verdure, carni, latticini) acquistati troppo presto. Ogni settimana ha la propria lista generata (FR-10/FR-21), indipendente; passare da una all'altra non modifica né rigenera quella dell'altra settimana. |
+| **FR-12** *(rev. v0.7.1)* | Gli ingredienti identici provenienti da piatti diversi sono aggregati sommando le quantità in un'unica riga. L'aggregazione opera su **tutte le cene future**, non su una singola settimana. La somma è sempre coerente perché una stessa voce di catalogo ha un'unica unità. |
+| **FR-13** *(rev. v0.7.1)* | Le aggiunte manuali alla lista si scelgono dal **catalogo ingredienti** tramite **suggerimenti/lookup** mentre si digita (non testo libero di default, riusa la primitiva di autocomplete dell'editor piatto). Una voce aggiunta a mano **referenzia una voce di catalogo**: eredita reparto (quindi si raggruppa correttamente, FR-22) e unità, e **si aggrega** (FR-12) con eventuali righe generate o ricorrenti dello stesso ingrediente. Creare un ingrediente **nuovo** è un'azione **deliberata** con guardia anti-doppione; il testo libero resta possibile **solo** tramite questo percorso esplicito. L'utente può inoltre modificare o rimuovere righe generate tramite override (FR-21). |
+| **FR-21** *(rev. v0.7.1)* | La lista è organizzata su **due strati** e vale per l'**unica lista globale**. Le righe generate dal piano si **rigenerano automaticamente** quando il piano cambia **e quando avanza la data** (un giorno che passa esce dalla lista), **senza intervento né avviso**. Lo strato manuale (aggiunte manuali, spunte di acquisto e override) è **globale** e **persiste** alla rigenerazione e all'avanzare dell'orizzonte. Un override resta **reversibile**: un comando "ripristina" riporta la riga al valore calcolato. *(Rispetto alla v0.5 cadono l'avviso di aggiornamento e l'opzione di rigenerazione manuale.)* |
+| **FR-29** *(rev. v0.7.1)* | L'utente può **escludere un ingrediente ricorrente** (FR-28) dalla **lista globale** ("Escludi dalla lista"), senza disattivare la marcatura "sempre in lista". L'esclusione **persiste** attraverso le rigenerazioni e **si azzera con il "Reset spesa"** (FR-31), dopodiché l'ingrediente torna a comparire. *(Sostituisce l'esclusione per-settimana della v0.7, che non ha più senso su una lista globale.)* |
+| **FR-31** *(rev. v0.7.1)* | L'utente può iniziare un nuovo ciclo di spesa con **"Reset spesa"**, in un'unica azione: azzera le **spunte** di acquisto della lista globale **e riattiva i ricorrenti esclusi** (FR-29), senza alterare piano, righe generate, override e voci aggiunte a mano. |
+| **FR-32** *(superata in v0.7.1)* | ~~La schermata Lista permette di consultare la settimana corrente e quella successiva.~~ **Superata**: con la lista globale (FR-10 rev.) non esiste più navigazione per settimana — la lista guarda in avanti a tutte le cene future (data ≥ oggi) in un'unica vista. Lo storico dei piani passati resta consultabile a parte (FR-30). |
 
 ## 5. Impostazioni
 
@@ -136,9 +142,11 @@ L'app espone alcune impostazioni globali:
 
 ## 6. Regole di calcolo
 
+- **Orizzonte della lista** (FR-10, v0.7.1): l'aggregazione considera **tutte le cene con data ≥ oggi** (giorni di piano futuri, in qualunque settimana), non una singola settimana. La data di una cena si ricava dalla settimana ISO del piano + giorno della settimana. La lista si rigenera anche al **cambio di data** (un giorno che scivola nel passato esce dalla lista): controllo del fingerprint all'apertura e alla mezzanotte locale.
 - **Riscalo**: quantità finale = quantità base 4 × (commensali ÷ 4). Si applica a tutti gli ingredienti tranne quelli "quanto basta".
 - **Aggregazione**: gli ingredienti vengono raggruppati per voce di catalogo; le quantità riscalate vengono sommate. L'unità da enum (FR-5) garantisce che voci "uguali" coincidano davvero.
 - **Ingredienti ricorrenti** (FR-28): partecipano all'aggregazione come una riga aggiuntiva a 4 commensali (riscalo a fattore 1, quindi la quantità predefinita compare invariata); se lo stesso ingrediente proviene anche dal piano, le due quantità si sommano nella stessa riga, secondo la regola di aggregazione generale.
+- **Voci manuali dal catalogo** (FR-13, v0.7.1): una voce aggiunta a mano che referenzia il catalogo partecipa all'aggregazione come riga aggiuntiva a 4 commensali (riscalo a fattore 1); si somma quindi con eventuali righe generate o ricorrenti dello stesso ingrediente ed eredita reparto/unità. Le voci a testo libero (senza riferimento al catalogo) restano additive e separate.
 - **Quanto basta**: l'ingrediente compare nella lista una sola volta, senza quantità, indipendentemente dal numero di piatti o commensali.
 - **Ordinamento per reparto**: le voci della lista sono raggruppate per reparto del supermercato nell'ordine del percorso in negozio. Gli ingredienti senza reparto assegnato (`category = null`) compaiono in coda, dopo tutti i reparti e dopo "Altro". All'interno di ogni gruppo l'ordinamento è alfabetico per nome.
 - **Arrotondamento**: regola unica, deterministica, isolata in un modulo testato. È **interno e invisibile**: l'utente non vede né configura arrotondamenti, e i risultati sono sempre "da supermercato" (interi sui pezzi, tagli sensati sui pesi). Essendo deterministico, un ricalcolo su dispositivi diversi converge allo stesso risultato (presupposto della rigenerazione automatica, FR-21).
@@ -165,7 +173,8 @@ Lista risultante per i pomodori freschi: 6 (da hamburger) + 1 (da insalata) = 7 
 *Risolti in v0.7, in fase di implementazione (non erano ancora scritti come decisioni in un documento di specifica):*
 - **"Da quanto non lo facciamo" e date future** (FR-24): solo le pianificazioni passate o della settimana corrente producono un "N settimane fa"; un piatto pianificato solo in una settimana futura risulta "mai" finché quella settimana non diventa corrente.
 - **"Sorprendimi": riempi-vuoti, non rigenera** (FR-26): l'azione riempie esclusivamente i giorni senza alcuna cena pianificata e non tocca né sovrascrive i giorni già assegnati (manualmente o da un'esecuzione precedente).
-- **Esclusione ricorrenti** (FR-29): l'esclusione è per-settimana (legata alla singola `shopping_list`), non una disattivazione permanente della marcatura "sempre in lista" sull'ingrediente.
+- **Esclusione ricorrenti** (FR-29, aggiornato v0.7.1): l'esclusione è sulla **lista globale** e **persiste** attraverso le rigenerazioni; si azzera solo con "Reset spesa" (FR-31). Non è una disattivazione permanente della marcatura "sempre in lista" sull'ingrediente. *(In v0.7 era per-settimana; con la lista globale — v0.7.1 — non ha più senso.)*
+- **Lista globale e orizzonte data ≥ oggi** (FR-10, v0.7.1): confermato `data ≥ oggi` come confine (una cena esce dalla lista il giorno dopo averla cucinata), in luogo dell'alternativa "escludi solo le settimane intere passate". La rigenerazione al cambio giorno avviene all'apertura e a un timer di mezzanotte locale.
 
 ## 9. Fuori ambito (per ora)
 
@@ -181,10 +190,11 @@ Lista risultante per i pomodori freschi: 6 (da hamburger) + 1 (da insalata) = 7 
 | Versione | Data | Modifiche |
 | --- | --- | --- |
 | **v0.6** | 23 giugno 2026 | Unità di misura come enum (FR-5); gestione ingredienti promossa a tab (FR-23); difficoltà/tempo strutturati al posto degli attributi liberi (FR-14); rigenerazione della lista automatica e invisibile (FR-21); piano settimanale con nomi dei piatti (FR-7). |
+| **v0.7.1** | 12 luglio 2026 | **Lista della spesa globale** e **aggiunte manuali dal catalogo**. Emenda FR-10 (lista unica per household che aggrega tutte le cene future, data ≥ oggi; le cene passate escono da sole), FR-12 (aggregazione su tutte le cene future), FR-13 (aggiunte manuali dal catalogo con lookup/anti-doppione, ereditano reparto/unità e si aggregano; testo libero solo via creazione esplicita), FR-21 (due strati + rigenerazione sull'unica lista globale, anche al cambio di data; strato manuale globale), FR-29 (esclusione ricorrenti sulla lista globale, persiste fino al reset) e FR-31 ("Reset spesa" = azzera spunte + riattiva ricorrenti esclusi). **FR-32 superata** (niente più navigazione per settimana nella Lista). §6 aggiornato (orizzonte data ≥ oggi, voci manuali dal catalogo). Migrazione `00021` (lista globale singleton, `list_manual_item.ingredient_id`). |
 | **v0.7** | 4 luglio 2026 | Fold nel corpo del documento delle funzionalità FR-24…FR-31, già implementate nel repo ma finora documentate solo in `CLAUDE.md` (nessun "Addendum v0.7" separato è mai esistito come file): "da quanto non lo facciamo" e ordinamento/filtro per recency del catalogo piatti (FR-24, FR-25, §4.1); "Sorprendimi" con riempimento dei soli giorni vuoti e annullamento (FR-26, FR-27, §4.3); ingredienti ricorrenti "sempre in lista" con quantità predefinita ed esclusione per-settimana (FR-28 in §4.2, FR-29 in §4.4); storico piani a tempo indefinito (FR-30, §4.3) e reset delle spunte della lista (FR-31, §4.4). Nessuna rinumerazione: gli ID FR-24…FR-31 erano già riservati nel documento v0.6 (si passava da FR-23 a FR-32). Chiarita esplicitamente in §2 la distribuzione come PWA installabile, senza store. Aggiornati §6 (aggregazione ricorrenti), §8 (punti aperti/risolti) e §3 (concetti). Nessuna modifica di terminologia: il modello tag (portata singola facoltativa + difficoltà + tempo) era già allineato al codice dalla v0.6. |
 
 *Mappa nomenclatura → nessuna rinumerazione necessaria: FR-24…FR-31 erano ID già riservati e inutilizzati in v0.6, ora assegnati alle funzionalità sopra descritte.*
 
 ---
 
-*Requisiti Funzionali v0.7*
+*Requisiti Funzionali v0.7.1*

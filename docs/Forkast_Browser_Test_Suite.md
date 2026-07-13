@@ -87,7 +87,7 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 
 | ID | Pri | Passi | Atteso | Previene |
 | --- | --- | --- | --- | --- |
-| BT-30 | 🟡 | Aggiungi una voce manuale | Persiste come riga additiva separata | strato manuale |
+| BT-30 | 🟡 | Aggiungi una voce dal catalogo (FAB "Voce manuale") | Se non è nel piano appare come riga aggiuntiva nel reparto giusto; se è già in lista si somma (vedi BT-210/211) | strato manuale / FR-13 v0.7.1 |
 | BT-31 | 🟡 | Override quantità di una riga generata, poi "ripristina" | Override persiste; ripristino torna al calcolo | reversibilità override |
 | BT-32 | 🟡 | Spunta voci, poi cambia il piano | Lista si rigenera; spunte e voci manuali sopravvivono | rigenerazione invisibile |
 
@@ -241,7 +241,7 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-150 | 🟡 | Pianifica piatti in settimana 25, avanza a settimana 26, torna a 25 via freccia sinistra | I piatti della settimana 25 sono ancora visibili | FR-30: ritenzione storico |
 | BT-151 | 🟡 | Piano → icona storico (orologio) | Si apre la vista storico con le settimane passate in ordine decrescente | FR-30: navigazione storico |
 | BT-152 | 🟡 | Storico: tocca una settimana passata | Si espande mostrando piatti e commensali per giorno (sola lettura) | FR-30: dettaglio storico |
-| BT-153 | 🟡 | Lista → menu ⋮ → "Azzera spunte", conferma | Tutte le spunte spariscono; righe generate, override e voci manuali restano | FR-31: reset spunte |
+| BT-153 | 🟡 | Lista → menu ⋮ → "Reset spesa", conferma | Tutte le spunte spariscono **e** i ricorrenti esclusi tornano in lista; righe generate, override e voci manuali restano | FR-31 v0.7.1: reset spesa (spunte + riattiva ricorrenti) |
 
 ## Da quanto non lo facciamo (P13, FR-24/25)
 
@@ -268,19 +268,29 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-180 | 🔴 | Ingredienti → modifica → attiva "Sempre in lista" con qty 500g, genera lista | L'ingrediente appare nella lista con almeno 500g (sommato se anche in un piatto) | FR-28: ricorrente in lista |
 | BT-181 | 🟡 | Ingrediente ricorrente q.b., genera lista | Appare come promemoria senza quantità | FR-28: ricorrente q.b. |
 | BT-182 | 🟡 | Stesso ingrediente ricorrente (200g) + in un piatto (300g per 4, 4 commensali) → genera | Una sola riga con 500g | FR-28: aggregazione |
-| BT-183 | 🟡 | Lista → tocca riga ricorrente → "Escludi questa settimana" | L'ingrediente scompare dalla lista corrente | FR-29: esclusione |
-| BT-184 | 🟡 | Dopo esclusione, avanza alla settimana dopo, genera lista | L'ingrediente ricorrente riappare (esclusione non persiste) | FR-29: esclusione non persiste |
+| BT-183 | 🟡 | Lista → tocca riga ricorrente → "Escludi dalla lista" | L'ingrediente scompare dalla lista globale | FR-29 v0.7.1: esclusione |
+| BT-184 | 🟡 | Dopo l'esclusione, cambia il piano / rigenera più volte | L'ingrediente resta escluso (l'esclusione **persiste** tra le rigenerazioni); torna solo dopo "Reset spesa" | FR-29 v0.7.1: esclusione persiste fino al reset |
 | BT-185 | 🟡 | Ingredienti → filtro "Ricorrenti" | Mostra solo gli ingredienti con "Sempre in lista" attivo | FR-28: filtro ricorrenti |
 
-## Vista Lista: settimana corrente/prossima (FR-32)
+## Lista globale (FR-10/12/21 v0.7.1)
+
+> La Lista non naviga più per settimana (la vecchia FR-32 è superata): è **una sola lista globale** che aggrega tutte le cene future (data ≥ oggi). I casi BT-200…204 sulla navigazione per settimana sono stati rimossi con la revisione v0.7.1.
 
 | ID | Pri | Passi | Atteso | Previene |
 | --- | --- | --- | --- | --- |
-| BT-200 | 🟡 | Apri la tab Lista | Intestazione mostra "Questa settimana" + intervallo date corretto; freccia sinistra **disabilitata** | stato iniziale / regressione cap indietro |
-| BT-201 | 🔴 | Piano → freccia destra (settimana prossima) → aggiungi un piatto a un giorno vuoto → vai su Lista → tocca la freccia destra dell'intestazione | Intestazione passa a "Settimana prossima"; la lista mostrata è quella generata per quel piano e include gli ingredienti del piatto appena aggiunto | bug segnalato: "aggiungo un piatto alla settimana prossima e la lista non si aggiorna" — la Lista non aveva alcun modo di mostrare una settimana diversa da quella ISO corrente |
-| BT-202 | 🟡 | Su "Settimana prossima", tocca di nuovo la freccia destra | Il pulsante è disabilitato: non si naviga oltre una settimana nel futuro (deperibili) | cap a +1 settimana violato |
-| BT-203 | 🟡 | Da "Settimana prossima", tocca la freccia sinistra | Torna a "Questa settimana" con i dati corretti (nessun dato della settimana prossima residuo) | navigazione bidirezionale / stream non ripulito |
-| BT-204 | 🟡 | Vai su "Settimana prossima" quando quel piano è ancora vuoto (nessun piatto pianificato) | Stato vuoto standard ("Ancora niente in lista..."), **nessuna** `shopping_list`/`week_plan` creata solo navigando | creazione spuria di riga solo per aver "guardato" la settimana |
+| BT-200 | 🔴 | Pianifica cene in **due settimane diverse** (questa e la prossima) → apri Lista | Una **sola** lista mostra gli ingredienti aggregati di **tutte** le cene future; nessuna intestazione/freccia di navigazione per settimana | FR-10: lista globale |
+| BT-201 | 🔴 | Aggiungi un piatto a una cena futura (qualsiasi settimana) → Lista | La lista si aggiorna da sola includendo i nuovi ingredienti, senza refresh | FR-10/21: rigenerazione globale |
+| BT-202 | 🟡 | Pianifica una cena **per oggi**, poi lascia l'app aperta oltre la mezzanotte (o riaprila il giorno dopo) | Gli ingredienti di quella cena **escono** da soli dalla lista; spunte/override/voci manuali restano | FR-10: orizzonte data≥oggi + rigenerazione al cambio giorno |
+| BT-203 | 🟡 | Una cena **di ieri** con un ingrediente non presente in nessuna cena futura | Quell'ingrediente **non** compare nella lista | FR-10: cene passate escluse |
+
+## Aggiunte manuali dal catalogo (FR-13 v0.7.1)
+
+| ID | Pri | Passi | Atteso | Previene |
+| --- | --- | --- | --- | --- |
+| BT-210 | 🔴 | Lista → FAB "Voce manuale" → digita parte di un nome | Compaiono suggerimenti dal catalogo (sottostringa, accent-insensitive); selezionando una voce si eredita reparto e unità | FR-13: lookup catalogo (niente testo libero di default) |
+| BT-211 | 🔴 | Aggiungi a mano un ingrediente **già presente** in lista (dal piano) con una quantità | **Una sola** riga, quantità **sommata** (nessun doppione), raggruppata nel reparto corretto | FR-12/13: aggregazione voce manuale |
+| BT-212 | 🟡 | Aggiungi a mano un ingrediente **q.b.** dal catalogo | Compare come q.b. senza quantità, nel reparto corretto; nessuna richiesta di quantità | FR-13: q.b. manuale |
+| BT-213 | 🟡 | Nel picker digita un nome nuovo → "Crea «xyz»" | Se esistono simili (fuzzy) chiede conferma, poi apre il mini-form nuovo ingrediente (reparto/unità/q.b.); il testo libero passa **solo** da qui | FR-13: creazione deliberata + anti-doppione |
 
 ## Storico esecuzioni (compila a ogni giro)
 
