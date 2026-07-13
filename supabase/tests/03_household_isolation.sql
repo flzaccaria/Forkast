@@ -13,7 +13,7 @@
 -- rightful owner" -- Part B is what makes Part A meaningful.
 
 BEGIN;
-SELECT plan(126);  -- (5 checks x 14 tables) Part A + (4 checks x 14 tables) Part B
+SELECT plan(135);  -- (5 checks x 15 tables) Part A + (4 checks x 15 tables) Part B
 
 -- ============================================================
 -- Part A: device_b is isolated from household A.
