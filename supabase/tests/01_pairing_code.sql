@@ -37,6 +37,7 @@ SELECT tests.login_as(tests.device_b());
 SELECT throws_ok(
     $$ SELECT * FROM pairing_code $$,
     '42501',
+    NULL,
     'authenticated device_b cannot SELECT pairing_code directly'
 );
 
@@ -46,18 +47,21 @@ SELECT throws_ok(
               VALUES (gen_random_uuid(), %L, '999999', now() + interval '10 minutes', false, now()) $sql$,
         tests.household_b()),
     '42501',
+    NULL,
     'authenticated device_b cannot INSERT into pairing_code directly'
 );
 
 SELECT throws_ok(
     $$ UPDATE pairing_code SET consumed = true $$,
     '42501',
+    NULL,
     'authenticated device_b cannot UPDATE pairing_code directly'
 );
 
 SELECT throws_ok(
     $$ DELETE FROM pairing_code $$,
     '42501',
+    NULL,
     'authenticated device_b cannot DELETE from pairing_code directly'
 );
 
@@ -70,6 +74,7 @@ SELECT tests.login_as_anon();
 SELECT throws_ok(
     $$ SELECT * FROM pairing_code $$,
     '42501',
+    NULL,
     'anon cannot SELECT pairing_code directly'
 );
 
@@ -79,18 +84,21 @@ SELECT throws_ok(
               VALUES (gen_random_uuid(), %L, '888888', now() + interval '10 minutes', false, now()) $sql$,
         tests.household_b()),
     '42501',
+    NULL,
     'anon cannot INSERT into pairing_code directly'
 );
 
 SELECT throws_ok(
     $$ UPDATE pairing_code SET consumed = true $$,
     '42501',
+    NULL,
     'anon cannot UPDATE pairing_code directly'
 );
 
 SELECT throws_ok(
     $$ DELETE FROM pairing_code $$,
     '42501',
+    NULL,
     'anon cannot DELETE from pairing_code directly'
 );
 

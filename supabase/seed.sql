@@ -28,6 +28,23 @@ CREATE SCHEMA IF NOT EXISTS tests;
 GRANT USAGE ON SCHEMA tests TO authenticated, anon;
 
 -- ============================================================
+-- Client-role table privileges (reproduces the hosted project's grant state).
+--
+-- On the hosted Supabase project `anon` and `authenticated` hold DML on every
+-- table in `public` via Supabase's default privileges (configured out-of-band
+-- when the project is created); migrations 00015/00017 then REVOKE those
+-- grants back off pairing_code/pairing_attempt to make them deny-all. A
+-- from-scratch `supabase db reset` runs the migrations but NOT the
+-- default-privilege grants, so without this every RLS probe fails with
+-- "permission denied for table ..." at the privilege-check stage -- before any
+-- policy is consulted -- which masks what the suite actually exercises (RLS).
+-- Reproduce the hosted grant state (grant all, then re-revoke the two deny-all
+-- tables) so RLS is the real boundary under test. Runs after all migrations.
+-- ============================================================
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+REVOKE ALL ON TABLE pairing_code, pairing_attempt FROM anon, authenticated;
+
+-- ============================================================
 -- Fixture identity constants.
 --
 -- Fixed, readable UUIDs (not gen_random_uuid()) so every test file can
@@ -211,6 +228,17 @@ BEGIN
         INTO v_count USING p_household;
     RETURN v_count;
 END;
+$$;
+
+-- Declarative shim for the Group 0 sanity check: true when the currently
+-- logged-in role sees NONE of household A's rows in p_table (i.e. RLS is
+-- isolating it). Thin wrapper over count_visible so 00_sanity.sql reads
+-- cleanly.
+CREATE OR REPLACE FUNCTION tests.assert_select_isolated(p_table text)
+RETURNS boolean
+LANGUAGE sql
+AS $$
+    SELECT tests.count_visible(p_table, tests.household_a()) = 0;
 $$;
 
 CREATE OR REPLACE FUNCTION tests.update_targeting_rowcount(p_table text, p_household uuid)
