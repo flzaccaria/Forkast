@@ -31,7 +31,7 @@ The authoritative record of design decisions, invariants and implementation note
 
 ## Key features
 
-- Dish catalog with course + attribute tags and filtering
+- Dish catalog with course, difficulty and time, plus filtering
 - Weekly dinner planner with a per-evening guest-count override
 - Two-layer shopping list: an auto-generated layer (rescaled, aggregated, grouped by store aisle) plus a persistent manual layer (additions, reversible overrides, purchase checks)
 - Ingredient catalog with a locked unit per item and protected deletion, so list aggregation stays coherent
@@ -48,7 +48,7 @@ The authoritative record of design decisions, invariants and implementation note
 
 ### Configure
 
-The app is compiled with its backend endpoints as **build-time** defines (Supabase URL + anon key, PowerSync URL, and the app URL used in QR pairing links). These are baked in at compile time — hosting-level environment variables have no effect. See [`docs/setup.md`](docs/setup.md) for the exact variables and how they're passed (`--dart-define` / `--dart-define-from-file`).
+The app is compiled with its backend endpoints as **build-time** defines (Supabase URL + anon key, PowerSync URL, and the app URL used in QR pairing links). These are baked in at compile time — hosting-level environment variables have no effect. See [`docs/setup.md`](docs/setup.md) for the exact variables and how they're passed (`--dart-define`).
 
 ### Run
 
