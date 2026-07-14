@@ -1,18 +1,18 @@
 # Architecture Decision Record (ADR) — App Menu Settimanale & Lista della Spesa
 
-*v1.1 • 20 giugno 2026 • Architettura della fase*
+*v1.2 • 14 luglio 2026 • Architettura della fase*
 
 | | |
 | --- | --- |
 | **Documento** | Architecture Decision Record — architettura della fase iniziale |
 | **Stato** | Decisioni accettate (validate con il committente) |
 | **Autore** | Software & Data Architect |
-| **Documenti correlati** | Requisiti Funzionali v0.5 • Mappa dei flussi e delle schermate v1.1 |
+| **Documenti correlati** | Requisiti Funzionali v0.8 • Mappa dei flussi e delle schermate v1.2 |
 | **Ambito** | Prima versione a uso privato e familiare — solo cene, due dispositivi + web |
 
 ## 1. Scopo e contesto
 
-Questo documento registra le decisioni architetturali della prima fase dell'app. Accompagna i Requisiti Funzionali v0.5 (cosa l'app deve fare) e la Mappa dei flussi v1.1 (dove e come ci si muove): qui si stabilisce su quali fondamenta tecniche poggia tutto il resto.
+Questo documento registra le decisioni architetturali della prima fase dell'app. Accompagna i Requisiti Funzionali v0.8 (cosa l'app deve fare) e la Mappa dei flussi v1.2 (dove e come ci si muove): qui si stabilisce su quali fondamenta tecniche poggia tutto il resto.
 
 La decisione madre è dove vivono i dati e come si sincronizzano tra i telefoni: tutte le altre scelte discendono da lì. Il vincolo guida è l'uso reale dell'app: la lista della spesa si consulta e si modifica al supermercato, dove la connessione è inaffidabile. L'app deve quindi funzionare offline e risincronizzare in seguito.
 
@@ -32,6 +32,10 @@ Tre obiettivi di lungo periodo orientano le scelte pur senza essere implementati
 | **ADR-006** | Identità e pairing | Accesso anonimo per device + codice/QR di abbinamento | §2 requisiti |
 | **ADR-007** | Stack client | Cross-platform (iOS, Android, Web): Flutter + drift (SQLite), deploy web su Cloudflare Workers | — |
 | **ADR-008** | Privacy e residenza | Data minimization + dati in region EU dal giorno zero | §2 requisiti |
+| **ADR-009** | Bootstrap & pairing | Scritture cross-household solo via RPC `SECURITY DEFINER`; il client non inserisce mai `membership` in locale | ADR-006, §2 requisiti |
+| **ADR-010** | Autorizzazione (RLS) | RLS come unico confine reale; `auth_household_ids()` (`SECURITY DEFINER`) per evitare la ricorsione `42P17` | ADR-005, ADR-006 |
+| **ADR-011** | Isolamento cross-origin (web) | COOP `same-origin` + COEP `credentialless` iniettati dal Cloudflare Worker (`run_worker_first`): requisito di deploy per la WASM di PowerSync | ADR-002, ADR-007 |
+| **ADR-012** | Localizzazione | UI i18n (it/en/da) + contenuti seed traducibili via `seed_key`/`name_modified`, risolti a display-time | FR-5, §10 requisiti |
 
 ## 3. Decisioni architetturali
 
@@ -199,6 +203,73 @@ Tre obiettivi di lungo periodo orientano le scelte pur senza essere implementati
 - *Vantaggio:* la residenza dei dati è una scelta di configurazione fatta ora; spostarla dopo sarebbe un cantiere. Il GDPR futuro parte già in regola.
 - *Nota:* la firma dei JWT passa da shared secret simmetrico (HS256, legacy) a chiavi asimmetriche (ES256/JWKS). È una migrazione di sola configurazione dashboard (Supabase + PowerSync), senza modifiche al codice. Guida completa in [`docs/auth_jwt_migration.md`](auth_jwt_migration.md).
 
+### ADR-009 — Bootstrap dell'household e abbinamento: scritture privilegiate via RPC
+
+**Stato:** Accettata (v1.2) • **Requisiti correlati:** ADR-006, §2 requisiti
+
+**Contesto.** RLS (ADR-010) filtra ogni scrittura per l'household del chiamante. Ma al primo avvio un dispositivo non è ancora membro di alcun household: non può inserire né `household` né `membership` — è il problema dell'uovo e della gallina. Lo stesso vale per l'abbinamento, dove il secondo dispositivo deve entrare in un household di cui non fa ancora parte.
+
+**Decisione.** Le uniche scritture cross-household passano da funzioni Postgres `SECURITY DEFINER` (girano come owner, bypassano RLS): `bootstrap_household()`, `create_pairing_code()`, `redeem_pairing_code()`. Il client **non inserisce mai `membership` in locale**: le righe arrivano sul dispositivo via sync-down (lettura, non scrittura). `ensureHousehold()` controlla prima il DB locale (fast-path offline) e chiama l'RPC solo se non trova una membership.
+
+**Conseguenze.**
+
+- *Vantaggio:* nessuna policy di scrittura permissiva su `membership`/`household`; la superficie privilegiata è confinata in poche RPC verificabili.
+- *Costo:* il primo avvio richiede rete (accesso anonimo + bootstrap non sono offline). Senza rete l'app mostra un errore e riprova al riavvio.
+- *Invariante:* mai reintrodurre un percorso di scrittura `device_id = auth.uid()` su `membership` (era il buco chiuso dalle migration `00016`/`00018`). Razionale completo in [`docs/bootstrap_household.md`](bootstrap_household.md).
+
+### ADR-010 — Autorizzazione: RLS come confine reale, `auth_household_ids()`
+
+**Stato:** Accettata (v1.2) • **Requisiti correlati:** ADR-005, ADR-006
+
+**Contesto.** La anon key di Supabase è pubblica (spedita nel bundle) e l'identità è un utente anonimo: chiunque può ottenere un JWT `authenticated`. Quindi `authenticated ≈ tutta Internet`. RLS più le RPC `SECURITY DEFINER` sono l'**unico** vero controllo d'accesso.
+
+Le policy iniziali (`00001`) usavano sub-select inline su `membership` (`household_id IN (SELECT … FROM membership WHERE device_id = auth.uid())`). Sulla tabella `membership` stessa questo causava **ricorsione infinita** (`42P17`), che rompeva silenziosamente il sync cross-device — non aveva mai funzionato prima del fix.
+
+**Decisione.** La migration `00006` introduce `auth_household_ids()`, funzione `SECURITY DEFINER` `STABLE` che legge `membership` bypassando RLS, concessa solo a `authenticated`; ogni policy di ogni tabella la richiama. Ogni tabella con `household_id` ha RLS + policy con `WITH CHECK` esplicito su ogni scrittura. Le tabelle server-only (`pairing_code`, `pairing_attempt`) sono deny-all (RLS senza policy + `REVOKE`) ed escluse dal sync.
+
+**Conseguenze.**
+
+- *Vantaggio:* un solo punto per la logica di appartenenza; nessuna ricorsione.
+- *Verifica:* RLS ha una suite pgTAP dedicata (`supabase/tests/`), perché i test Dart girano su SQLite in-memory che non ha motore RLS. Dettaglio in `CLAUDE.md` ("Test RLS (pgTAP)").
+- *Aperto:* la migrazione JWT HS256→ES256/JWKS (P1.2) e l'anti-abuso sull'accesso anonimo (P1.3) restano da applicare (config dashboard).
+
+### ADR-011 — Isolamento cross-origin come requisito di deploy web
+
+**Stato:** Accettata (v1.2) • **Requisiti correlati:** ADR-002, ADR-007
+
+**Contesto.** La WASM di SQLite usata da PowerSync sul web richiede `SharedArrayBuffer`, disponibile solo se la pagina è *cross-origin isolated*. Servono gli header COOP/COEP su ogni risposta del documento; non è ottenibile con un semplice hosting statico.
+
+**Decisione.** Un Cloudflare **Worker** (`worker/index.js`) inietta `Cross-Origin-Opener-Policy: same-origin` e `Cross-Origin-Embedder-Policy: credentialless` (più CORP) su ogni risposta. Si usa `credentialless` e **non** `require-corp`, così le risorse cross-origin (CanvasKit da gstatic) continuano a caricare senza header CORP propri. Il Worker gira **prima** del servizio statico grazie a `run_worker_first = true` in `wrangler.toml`.
+
+**Note non ovvie (costate caro).**
+
+- `run_worker_first = true` è la chiave corretta con Wrangler 4.x per far girare il Worker prima degli asset. La vecchia `serve_directly` è **ignorata** da Wrangler 4.x — non fidarsene.
+- Gli header **non** vanno in un file `_headers` statico: serve il Worker (Cloudflare **Workers**, non Pages).
+- `dart run powersync:setup_web` va eseguito **prima di ogni** `flutter build web` (scarica i worker JS + la WASM di PowerSync in `web/`); saltarlo produce un fallimento a **runtime**, non a build-time. È in `deploy.yml` e nel README, ma è facile dimenticarlo in locale.
+- Freshness gate: in console `crossOriginIsolated` deve essere `true` e gli header di risposta devono mostrare COOP/COEP (vedi [`docs/Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md)).
+
+**Conseguenze.**
+
+- *Vantaggio:* isolamento e header di sicurezza (CSP report-only, HSTS, ecc., P2.2) centralizzati in un solo punto, deploy-agnostici.
+- *Costo:* il web richiede un Worker, non un hosting statico; il passo `setup_web` è un prerequisito facile da dimenticare.
+
+### ADR-012 — Localizzazione: UI (L1) e contenuti seed (L2)
+
+**Stato:** Accettata (v1.2) • **Requisiti correlati:** FR-5, §10 requisiti
+
+**Contesto.** L'app è tri-lingua (it/en/da). Due esigenze diverse: le stringhe dell'interfaccia e i nomi dei contenuti pre-caricati (ingredienti/piatti seed), che devono tradursi senza rompere l'aggregazione della lista.
+
+**Decisione.**
+
+- **L1 (UI):** stringhe esternalizzate con `flutter_localizations` + `intl` + `gen-l10n` (ARB in `lib/l10n/`). Locale **per-dispositivo** (non sincronizzata): due telefoni dello stesso household possono usare lingue diverse. Numeri, giorni e mesi locale-aware.
+- **L2 (contenuti seed):** `seed_key` (slug stabile) + `name_modified` su `ingredient`/`dish`; le traduzioni stanno in `assets/seed_translations.json`. Il nome si risolve **a display-time** (`SeedNameResolver`): per un item seed non modificato si mostra la traduzione della locale corrente, per un item creato/rinominato dall'utente il nome memorizzato ("edit disconnette" → `name_modified = true`).
+- **Identità di aggregazione:** l'aggregazione della lista e i riferimenti piatto→ingrediente usano l'`id` (UUID), **mai** la stringa del nome.
+
+**Conseguenze.**
+
+- *Vantaggio:* i nomi si ri-risolvono in modo **reattivo** al cambio lingua (le schermate leggono la locale dal `context` e si ricostruiscono via il notifier), senza toccare i dati; cambiare lingua non può fondere né dividere righe della lista.
+- *Costo:* il bundle di traduzioni è un dato da mantenere a parte; en/da sono ancora incompleti (il meccanismo però è pronto).
+
 ## 4. Modello dati — la spina dorsale
 
 Le entità portanti (non ogni colonna; il dettaglio spetta al disegno con Business Analyst e UX). Ogni entità porta un `household_id` (ADR-005).
@@ -219,6 +290,8 @@ Le entità portanti (non ogni colonna; il dettaglio spetta al disegno con Busine
 | `list_check` | Spunta di acquisto idempotente per (lista, ingrediente); persiste tra rigenerazioni. | FR-21 |
 
 **Nota sull'unità bloccata e l'eliminazione protetta (FR-16, 17, 18):** sono invarianti applicate nell'interfaccia del client (l'utente non vede nemmeno l'azione vietata) e riconciliate in sincronizzazione. In un mondo offline-first non si può garantire al 100% un'invariante al momento della scrittura su dispositivi diversi: è il limite accettato del §6.
+
+> **Il modello qui è point-in-time (le entità portanti, non lo schema corrente).** Da allora è evoluto: `shopping_list` è **unica e globale** per household (non più per-settimana; v0.7.1, migration `00021`), `list_manual_item` referenzia un `ingredient_id` del catalogo (FR-13), i tag `attributo` sono archiviati, e si sono aggiunte `list_recurring_exclusion` (FR-29) e `list_event` (audit log FR-34, migration `00022`). La **fonte di verità corrente** dello schema è `CLAUDE.md` ("Data model") + `supabase/migrations/**`.
 
 ## 5. Regola di calcolo deterministica
 
@@ -256,3 +329,4 @@ Va definita una sola regola di arrotondamento, in codice condiviso e testato. Es
 | --- | --- | --- |
 | **v1.0** | 17 giugno 2026 | Versione iniziale. |
 | **v1.1** | 20 giugno 2026 | **ADR-007 aggiornata:** il web è ora il terzo target di deploy (era esplicitamente escluso). Registrata la strategia dei conditional import (`dart.library.io` / `dart.library.js_interop`) per evitare `dart:ffi` sul web, e il deploy su Cloudflare Workers. Aggiornati §1 (scopo), §2 (tabella di sintesi) e §8 (prossimi passi) di conseguenza. |
+| **v1.2** | 14 luglio 2026 | **Aggiunte ADR-009…012**, che formalizzano decisioni già implementate in prod: bootstrap/pairing via RPC `SECURITY DEFINER` con il client che non scrive mai `membership` in locale (ADR-009); autorizzazione RLS come confine reale, con `auth_household_ids()` e il fix della ricorsione `42P17` (ADR-010); isolamento cross-origin COOP/COEP iniettato dal Cloudflare Worker (`run_worker_first`, non `serve_directly`) come requisito di deploy, con il prerequisito `dart run powersync:setup_web` (ADR-011); strategia di localizzazione L1/L2 con risoluzione dei nomi seed a display-time (ADR-012). Aggiornata la tabella di sintesi §2; aggiunta a §4 una nota sull'evoluzione del modello dati (lista globale, `list_event`, ecc.). File rinominato `v1.1 → v1.2`. **Riferimenti incrociati aggiornati:** «Documenti correlati» e §1 ora citano Requisiti Funzionali **v0.8** (era v0.5) e Mappa dei flussi **v1.2** (era v1.1); intestazione allineata a v1.2. |

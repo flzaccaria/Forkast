@@ -76,16 +76,43 @@ class AppDatabase extends _$AppDatabase {
   StreamSubscription<void> _listenPowerSyncUpdates(PowerSyncDatabase db) {
     final knownTables = allTables.map((t) => t.actualTableName).toSet();
     return db.updates.listen((event) {
-      final updates = <TableUpdate>{};
-      for (final table in event.tables) {
-        if (knownTables.contains(table)) {
-          updates.add(TableUpdate(table));
-        }
-      }
+      final updates = mapPowerSyncTables(event.tables, knownTables);
       if (updates.isNotEmpty) {
         notifyUpdates(updates);
       }
     });
+  }
+
+  /// Prefix PowerSync uses for its internal data tables (`ps_data__ingredient`).
+  static const powerSyncTablePrefix = 'ps_data__';
+
+  /// Translates the raw table names in a PowerSync `updates` event into the
+  /// drift [TableUpdate]s whose `.watch()` streams must be invalidated.
+  ///
+  /// PowerSync stores rows in internal tables prefixed [powerSyncTablePrefix]
+  /// (e.g. `ps_data__ingredient`). The SDK normally strips this prefix before
+  /// emitting (the `D2` helper in `web/powersync_db.worker.js`), so the names
+  /// arriving here are already logical — but we strip defensively so the bridge
+  /// keeps working whether it receives the physical (`ps_data__ingredient`) or
+  /// logical (`ingredient`) name. Names with no drift counterpart in
+  /// [knownTables] (other PowerSync-internal tables) are dropped.
+  ///
+  /// Extracted as a pure function so the physical→logical mapping is unit
+  /// tested — see `test/data/powersync_table_mapping_test.dart`.
+  static Set<TableUpdate> mapPowerSyncTables(
+    Iterable<String> rawTables,
+    Set<String> knownTables,
+  ) {
+    final updates = <TableUpdate>{};
+    for (final raw in rawTables) {
+      final logical = raw.startsWith(powerSyncTablePrefix)
+          ? raw.substring(powerSyncTablePrefix.length)
+          : raw;
+      if (knownTables.contains(logical)) {
+        updates.add(TableUpdate(logical));
+      }
+    }
+    return updates;
   }
 
   /// Fallback for [_listenPowerSyncUpdates]: the per-table bridge above can

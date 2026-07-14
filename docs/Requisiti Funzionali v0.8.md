@@ -4,7 +4,7 @@
 
 > **Cos'è.** Consolida e sostituisce Requisiti v0.6, Addendum v0.7 (FR-24…FR-31), Revisione v0.7.1 (lista globale + aggiunte dal catalogo) e Addendum tab Lista (FR-32…FR-34), foldando anche decisioni prima sparse (campo Ricetta URL, ordine dei tab, rimozione dell'opzione di rigenerazione). Non introduce requisiti nuovi.
 >
-> **Puntatore.** Il repo (`CLAUDE.md`) oggi punta a `docs/Requisiti Funzionali v0.7.md`: al commit di questa versione, aggiornare il riferimento a **v0.8** e archiviare i documenti precedenti.
+> **Puntatore.** ✅ Fatto: `CLAUDE.md` punta a `docs/Requisiti Funzionali v0.8.md` (aggiornato dal riferimento precedente a v0.7). I documenti precedenti sono superati da questa versione consolidata.
 >
 > **Stato (verifica su codice/migrazioni fino a `00022`).** Tutti i FR risultano **implementati in prod**. Restano da confermare puntualmente solo l'**ordine dei tab** (FR-23) e la completezza dei **contenuti di traduzione en/da** (il meccanismo c'è).
 

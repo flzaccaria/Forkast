@@ -15,23 +15,22 @@ How to go from zero to running the app on your phone.
 1. Create a new project at [supabase.com](https://supabase.com).
    **Choose the EU region** (required by ADR-008).
 
-2. **Run the migrations** in order. Go to **SQL Editor** and paste each file:
-
-   ```
-   supabase/migrations/00001_initial_schema.sql
-   supabase/migrations/00002_pairing.sql
-   supabase/migrations/00003_ingredient_category.sql
-   supabase/migrations/00004_ingredient_rounding_kind.sql
-   supabase/migrations/00005_pairing_returns_expiry.sql
-   supabase/migrations/00006_fix_infinite_recursion.sql
-   supabase/migrations/00007_bootstrap_household_membership.sql
-   supabase/migrations/00008_plan_day_dish_cascade.sql
-   ```
+2. **Run the migrations** in order. Go to **SQL Editor** and paste each file in
+   `supabase/migrations/` in numeric order — currently **`00001` through `00022`**
+   (`00001_initial_schema.sql` … `00022_list_event.sql`). New migrations are added
+   over time, so always apply the full range present in the repo, not a fixed list.
 
    Alternatively, if you have the Supabase CLI linked to the project:
    ```bash
    supabase db push
    ```
+
+   > Migration-ordering gotchas (duplicate version numbers, the `powersync`
+   > publication bootstrap) are documented in
+   > [`docs/db_migrations_ci.md`](db_migrations_ci.md). The RLS pattern the
+   > migrations establish — `auth_household_ids()`, the `42P17` recursion fix,
+   > `SECURITY DEFINER` bootstrap/pairing RPCs — is ADR-010/ADR-009 in
+   > [`docs/ADR_Architettura_v1.2.md`](ADR_Architettura_v1.2.md).
 
 3. **Enable anonymous sign-in**:
    Dashboard → Authentication → Providers → Anonymous Sign-Ins → **Enable**.
@@ -96,6 +95,16 @@ flutter run \
 
 ### Web build (Cloudflare Workers)
 
+**Prerequisite — run this before *every* `flutter build web`:**
+
+```bash
+dart run powersync:setup_web
+```
+
+It downloads PowerSync's SQLite WASM + web-worker JS into `web/`. Skipping it
+**fails at runtime** (the app loads, then DB/sync init crashes), not at build
+time — so it's easy to miss locally. CI runs it in `deploy.yml`.
+
 For the web target, add `APP_URL` so that QR codes encode the full PWA link
 (`https://your-app.workers.dev?code=123456`) instead of the raw 6-digit code:
 
@@ -108,6 +117,31 @@ flutter build web \
 ```
 
 `APP_URL` is optional for mobile builds (QR codes fall back to raw digits).
+
+### Deploy to Cloudflare (Workers, not Pages)
+
+The web build is served by a **Cloudflare Worker** (`worker/index.js`,
+`wrangler.toml`) at a `*.workers.dev` URL (current: `https://forkast.your-subdomain.workers.dev`)
+— **not** Cloudflare Pages / plain static hosting. The Worker is load-bearing: it
+injects the **cross-origin isolation** headers `Cross-Origin-Opener-Policy: same-origin`
+and `Cross-Origin-Embedder-Policy: credentialless` (plus CORP and the P2.2 security
+headers) on every response. PowerSync's WASM needs `SharedArrayBuffer`, which only
+works on a cross-origin-isolated page — so these headers cannot live in a static
+`_headers` file. `credentialless` (not `require-corp`) keeps gstatic/CanvasKit loading.
+
+```bash
+npx wrangler@4 deploy      # serves ./build/web via the Worker
+```
+
+Key `wrangler.toml` detail: `run_worker_first = true` under `[assets]` makes the
+Worker run before the static asset server (Wrangler 4.x). The older `serve_directly`
+key is **silently ignored** by Wrangler 4.x — don't rely on it. Pushing to `main`
+also deploys automatically via `.github/workflows/deploy.yml`.
+
+**Verify a deploy** (freshness gate): in the browser console `crossOriginIsolated`
+must be `true`, and the server response must carry the COOP/COEP headers — see the
+protocol in [`docs/Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md).
+This is formalized as ADR-011 in [`docs/ADR_Architettura_v1.2.md`](ADR_Architettura_v1.2.md).
 
 ### Tip: use a launch configuration
 
@@ -183,7 +217,7 @@ Requires an Apple Developer account and provisioning profile.
 ## Checklist
 
 - [ ] Supabase project created (EU region)
-- [ ] All migrations applied (00001 through 00008)
+- [ ] All migrations applied (full `00001` … `00022` range in `supabase/migrations/`)
 - [ ] Anonymous sign-in enabled
 - [ ] PowerSync instance created and connected to Supabase
 - [ ] Sync rules deployed
@@ -191,3 +225,5 @@ Requires an Apple Developer account and provisioning profile.
 - [ ] App runs on first device
 - [ ] Second device paired successfully
 - [ ] Sync working (changes on one device appear on the other)
+- [ ] (Web) `dart run powersync:setup_web` run before the web build
+- [ ] (Web) deployed via Cloudflare Worker; `crossOriginIsolated === true` in the browser

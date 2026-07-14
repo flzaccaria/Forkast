@@ -1,7 +1,7 @@
 # CLAUDE.md — Weekly Menu & Shopping List App
 
 > Context file for Claude Code. Read at every session. Keep it concise and up to date.
-> Complete sources of truth: `docs/Requisiti Funzionali v0.7.md`, `docs/Mappa_Flussi_e_Schermate_v1.1.md`, `docs/ADR_Architettura_v1.1.md`.
+> Complete sources of truth: `docs/Requisiti Funzionali v0.8.md`, `docs/Mappa_Flussi_e_Schermate_v1.2.md`, `docs/ADR_Architettura_v1.2.md`.
 > If a request contradicts this file or an ADR, **stop and flag it** instead of deciding on your own.
 
 ---
@@ -168,6 +168,20 @@ If this subscription is removed or broken, the UI will appear to sync (data arri
 - **Transient**: any other `PostgrestException` rethrows immediately; PowerSync will retry the batch.
 
 This per-op approach is critical: without it, a single RLS-rejected stale write (e.g. a household row the device no longer owns) would jam the queue and block all subsequent operations.
+
+---
+
+## Web deploy — Cloudflare Worker & cross-origin isolation (fragile, non-obvious)
+
+The web build is served by a **Cloudflare Worker** (`worker/index.js` + `wrangler.toml`), **not** Cloudflare Pages / plain static hosting. This is load-bearing: PowerSync's SQLite runs as WASM in the browser and needs `SharedArrayBuffer`, which requires the page to be **cross-origin isolated**. These points each cost real debugging time — do not "simplify" them away:
+
+- **COOP/COEP are injected by the Worker on every response** — `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: credentialless` (+ `Cross-Origin-Resource-Policy: same-origin`). They cannot live in a static `_headers` file; the Worker is the mechanism. `credentialless` (not `require-corp`) is deliberate: it keeps cross-origin resources like CanvasKit (gstatic) loading without their own CORP header. See the P2.2 CSP/security-headers bullet under "Security hardening" for the rest of the document-only headers set here.
+- **`run_worker_first = true` (wrangler.toml), NOT `serve_directly`.** With Wrangler 4.x, `run_worker_first = true` under `[assets]` is what makes the Worker run *before* the static asset server, so it can attach headers to every asset response. The older `serve_directly` key is **silently ignored by Wrangler 4.x** — if you see it anywhere, it does nothing; don't rely on it.
+- **`dart run powersync:setup_web` must run before EVERY `flutter build web`.** It downloads PowerSync's SQLite WASM + web-worker JS into `web/`. Skipping it fails **at runtime** (the app loads, then sync/DB init blows up), not at build time, so it's easy to miss locally. It's wired into `.github/workflows/deploy.yml` and the README, but a local `flutter build web` won't remind you.
+- **`APP_URL` dart-define** is what makes QR pairing payloads encode the full PWA link (`https://<APP_URL>?code=123456`) instead of the raw 6 digits (`lib/config.dart`). Point it at the `*.workers.dev` deployment (current: `https://forkast.your-subdomain.workers.dev`).
+- **Freshness gate when debugging a deploy:** in the browser console `crossOriginIsolated` must be `true`, and the server response must carry the COOP/COEP headers — a stale service worker / IndexedDB masks this. See `docs/Forkast_Browser_Test_Suite.md`.
+
+Formalized as **ADR-011** in `docs/ADR_Architettura_v1.2.md`.
 
 ---
 
@@ -354,6 +368,7 @@ The catalog autocomplete primitive lives in `lib/ui/widgets/ingredient_picker.da
 - **seed_key**: stable kebab-case slug assigned to each seeded entry. User-created entries have `seed_key = null`. Syncs across devices.
 - **Translation bundle**: `assets/seed_translations.json` — `{ "seed-key": { "it": "Nome", "en": "Name", "da": "Navn" } }`. Currently contains only Italian names; en/da translations are a data task to be completed separately.
 - **Display-time resolution** (`lib/core/seed_name_resolver.dart`): `SeedNameResolver.instance.resolve(storedName, seedKey, nameModified, locale)` — returns translated name for seeded items, stored name for user-created/modified items. Loaded at bootstrap.
+- **Reactive on locale change**: seeded names are resolved at *display* time (not stored per-language), and every render site passes the current locale from `context` (`ingredientDisplayName`/`dishDisplayName` in `lib/core/display_name.dart`, wired through all screens). Because the language picker hot-swaps via `ListenableBuilder` on `LocaleNotifier`, switching language re-runs `resolve()` and the ingredient/dish names re-translate live — no restart, no data write. The aggregation identity is the UUID (below), so this can never merge or split list rows.
 - **"Edit disconnects" rule**: when the user renames a seeded ingredient, `name_modified` is set to `true` in `IngredientRepository.update()`. The item stops auto-translating. Editing category/unit/qb does NOT disconnect.
 - **Aggregation identity**: shopping list aggregation and dish→ingredient references use `id` (UUID), never the display name string. Language changes cannot break or merge list rows.
 - **Seed CSV**: `assets/seed_ingredienti.csv` now has a `seed_key` column. `seed_catalog.dart` writes it on insert.
