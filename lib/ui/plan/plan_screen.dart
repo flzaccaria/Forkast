@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -38,6 +40,7 @@ class _PlanScreenState extends State<PlanScreen> {
     final scope = AppScope.of(context);
     _repo = PlanRepository(scope.database, scope.householdId);
     _weekPlanStream = _repo.watchWeekPlan(_year, _week);
+    _convergeCurrentWeek();
     _overviewStream = null;
     _overviewWeekPlanId = null;
     _repo.weekStartDay().then((v) {
@@ -55,6 +58,15 @@ class _PlanScreenState extends State<PlanScreen> {
 
   void _refreshWeekStream() {
     _weekPlanStream = _repo.watchWeekPlan(_year, _week);
+    _convergeCurrentWeek();
+  }
+
+  /// Best-effort cleanup of duplicate week plans created by a cross-device race
+  /// (see [PlanRepository.watchWeekPlan]); a no-op when there is nothing to
+  /// merge. Fire-and-forget: the streams already read the canonical row, so a
+  /// failure here just leaves the physical cleanup for the next open/edit.
+  void _convergeCurrentWeek() {
+    unawaited(_repo.convergeWeek(_year, _week).catchError((_) {}));
   }
 
   void _shiftWeek(int deltaWeeks) {

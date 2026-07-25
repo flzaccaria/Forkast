@@ -92,12 +92,28 @@ class PlanRepository {
         .watch();
   }
 
+  /// The week plan for (household, year, week), or null.
+  ///
+  /// Two devices can each lazily create a `week_plan` for the same period
+  /// before syncing (client UUIDs, ADR-003). The server's
+  /// `UNIQUE(household_id, year, week)` rejects the loser's upload, but during
+  /// the sync window both rows exist locally. We pick the **oldest**
+  /// deterministically (`created_at`, then `id`) so both devices converge on
+  /// the same canonical row — mirroring the global shopping-list singleton
+  /// guard — instead of throwing on `watchSingleOrNull` and rendering the week
+  /// as empty. Physical cleanup of the losers happens in [convergeWeek] /
+  /// [_ensureWeekPlan].
   Stream<WeekPlan?> watchWeekPlan(int year, int week) {
     return (_db.select(_db.weekPlans)
           ..where((w) =>
               w.householdId.equals(_householdId) &
               w.year.equals(year) &
-              w.week.equals(week)))
+              w.week.equals(week))
+          ..orderBy([
+            (w) => OrderingTerm.asc(w.createdAt),
+            (w) => OrderingTerm.asc(w.id),
+          ])
+          ..limit(1))
         .watchSingleOrNull();
   }
 
@@ -176,14 +192,104 @@ class PlanRepository {
     });
   }
 
-  Future<String> _ensureWeekPlan(int year, int week) async {
-    final existing = await (_db.select(_db.weekPlans)
+  /// All `week_plan` rows for (household, year, week), oldest first. Normally
+  /// one; two only transiently when devices race to create it (see
+  /// [watchWeekPlan]).
+  Future<List<WeekPlan>> _weekPlanRows(int year, int week) {
+    return (_db.select(_db.weekPlans)
           ..where((w) =>
               w.householdId.equals(_householdId) &
               w.year.equals(year) &
-              w.week.equals(week)))
-        .getSingleOrNull();
-    if (existing != null) return existing.id;
+              w.week.equals(week))
+          ..orderBy([
+            (w) => OrderingTerm.asc(w.createdAt),
+            (w) => OrderingTerm.asc(w.id),
+          ]))
+        .get();
+  }
+
+  /// Folds duplicate ("loser") week plans into [canonicalId]: re-homes their
+  /// `plan_day` rows (merging same-weekday evenings, dropping duplicate dish
+  /// rows) and deletes the losers. Convergent because every device picks the
+  /// same oldest canonical row, so this can run concurrently on both without
+  /// diverging. Best-effort cross-device cleanup (ADR §6): the loser's upload
+  /// was rejected server-side by `UNIQUE(household_id, year, week)`, so the
+  /// re-homed rows land under the canonical plan (which does exist) rather than
+  /// being reverted along with the loser.
+  Future<void> _mergeWeekPlans(String canonicalId, List<String> loserIds) async {
+    if (loserIds.isEmpty) return;
+    await _db.transaction(() async {
+      final now = DateTime.now().toUtc();
+      for (final loserId in loserIds) {
+        final loserDays = await (_db.select(_db.planDays)
+              ..where((d) => d.weekPlanId.equals(loserId)))
+            .get();
+        for (final day in loserDays) {
+          final canonDay = await (_db.select(_db.planDays)
+                ..where((d) =>
+                    d.weekPlanId.equals(canonicalId) &
+                    d.dayOfWeek.equals(day.dayOfWeek)))
+              .getSingleOrNull();
+          if (canonDay == null) {
+            // No canonical evening for this weekday: re-home the row wholesale.
+            await (_db.update(_db.planDays)..where((d) => d.id.equals(day.id)))
+                .write(PlanDaysCompanion(
+              weekPlanId: Value(canonicalId),
+              updatedAt: Value(now),
+            ));
+          } else {
+            // Merge this evening's dishes into the canonical one, then drop it.
+            final canonDishIds = (await (_db.select(_db.planDayDishes)
+                      ..where((p) => p.planDayId.equals(canonDay.id)))
+                    .get())
+                .map((p) => p.dishId)
+                .toSet();
+            final loserDishes = await (_db.select(_db.planDayDishes)
+                  ..where((p) => p.planDayId.equals(day.id)))
+                .get();
+            for (final pdd in loserDishes) {
+              if (canonDishIds.contains(pdd.dishId)) {
+                await (_db.delete(_db.planDayDishes)
+                      ..where((p) => p.id.equals(pdd.id)))
+                    .go();
+              } else {
+                await (_db.update(_db.planDayDishes)
+                      ..where((p) => p.id.equals(pdd.id)))
+                    .write(PlanDayDishesCompanion(
+                        planDayId: Value(canonDay.id)));
+                canonDishIds.add(pdd.dishId);
+              }
+            }
+            await (_db.delete(_db.planDays)..where((d) => d.id.equals(day.id)))
+                .go();
+          }
+        }
+        await (_db.delete(_db.weekPlans)..where((w) => w.id.equals(loserId)))
+            .go();
+      }
+    });
+  }
+
+  /// Proactively converges duplicate week plans for a period (see
+  /// [watchWeekPlan]) without waiting for a write. No-op when there is ≤1 row.
+  /// Called from the plan screen so merely viewing a week heals a cross-device
+  /// race, not only editing it.
+  Future<void> convergeWeek(int year, int week) async {
+    final rows = await _weekPlanRows(year, week);
+    if (rows.length <= 1) return;
+    await _mergeWeekPlans(rows.first.id, rows.skip(1).map((w) => w.id).toList());
+  }
+
+  Future<String> _ensureWeekPlan(int year, int week) async {
+    final existing = await _weekPlanRows(year, week);
+    if (existing.isNotEmpty) {
+      final canonical = existing.first.id;
+      if (existing.length > 1) {
+        await _mergeWeekPlans(
+            canonical, existing.skip(1).map((w) => w.id).toList());
+      }
+      return canonical;
+    }
 
     final now = DateTime.now().toUtc();
     final id = _uuid.v4();
@@ -284,20 +390,18 @@ class PlanRepository {
 
   /// True if the week has at least one planned evening (with dishes).
   Future<bool> hasPlannedDishes(int year, int week) async {
-    final plan = await (_db.select(_db.weekPlans)
-          ..where((w) =>
-              w.householdId.equals(_householdId) &
-              w.year.equals(year) &
-              w.week.equals(week)))
-        .getSingleOrNull();
-    if (plan == null) return false;
+    // Count across every week_plan row for the period: a transient cross-device
+    // duplicate (see [watchWeekPlan]) must not hide planned dishes, and reading
+    // all rows also avoids getSingleOrNull throwing on a duplicate.
+    final plans = await _weekPlanRows(year, week);
+    if (plans.isEmpty) return false;
     final count = _db.planDayDishes.id.count();
     final query = _db.selectOnly(_db.planDays).join([
       innerJoin(_db.planDayDishes,
           _db.planDayDishes.planDayId.equalsExp(_db.planDays.id)),
     ])
       ..addColumns([count])
-      ..where(_db.planDays.weekPlanId.equals(plan.id));
+      ..where(_db.planDays.weekPlanId.isIn(plans.map((p) => p.id).toList()));
     final row = await query.getSingle();
     return (row.read(count) ?? 0) > 0;
   }
@@ -316,13 +420,13 @@ class PlanRepository {
     required int toWeek,
     required bool replace,
   }) async {
-    final sourcePlan = await (_db.select(_db.weekPlans)
-          ..where((w) =>
-              w.householdId.equals(_householdId) &
-              w.year.equals(fromYear) &
-              w.week.equals(fromWeek)))
-        .getSingleOrNull();
-    if (sourcePlan == null) return;
+    // Heal any cross-device duplicate week plans (see [watchWeekPlan]) on both
+    // ends first, so the copy reads/writes a single canonical plan per period.
+    await convergeWeek(fromYear, fromWeek);
+    await convergeWeek(toYear, toWeek);
+    final sourcePlans = await _weekPlanRows(fromYear, fromWeek);
+    if (sourcePlans.isEmpty) return;
+    final sourcePlan = sourcePlans.first;
     final sourceDays = await (_db.select(_db.planDays)
           ..where((d) => d.weekPlanId.equals(sourcePlan.id)))
         .get();
@@ -443,15 +547,11 @@ class PlanRepository {
 
   /// Removes all auto-assigned dishes from the week (FR-27 "Annulla").
   Future<void> undoSurpriseMe(int year, int week) async {
-    final plan = await (_db.select(_db.weekPlans)
-          ..where((w) =>
-              w.householdId.equals(_householdId) &
-              w.year.equals(year) &
-              w.week.equals(week)))
-        .getSingleOrNull();
-    if (plan == null) return;
+    final plans = await _weekPlanRows(year, week);
+    if (plans.isEmpty) return;
     final days = await (_db.select(_db.planDays)
-          ..where((d) => d.weekPlanId.equals(plan.id)))
+          ..where(
+              (d) => d.weekPlanId.isIn(plans.map((p) => p.id).toList())))
         .get();
     if (days.isEmpty) return;
     await (_db.delete(_db.planDayDishes)

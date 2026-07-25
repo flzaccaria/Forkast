@@ -16,8 +16,8 @@ How to go from zero to running the app on your phone.
    **Choose the EU region** (required by ADR-008).
 
 2. **Run the migrations** in order. Go to **SQL Editor** and paste each file in
-   `supabase/migrations/` in numeric order — currently **`00001` through `00022`**
-   (`00001_initial_schema.sql` … `00022_list_event.sql`). New migrations are added
+   `supabase/migrations/` in numeric order — currently **`00001` through `00023`**
+   (`00001_initial_schema.sql` … `00023_dish_seed_key_unique.sql`). New migrations are added
    over time, so always apply the full range present in the repo, not a fixed list.
 
    Alternatively, if you have the Supabase CLI linked to the project:
@@ -217,7 +217,7 @@ Requires an Apple Developer account and provisioning profile.
 ## Checklist
 
 - [ ] Supabase project created (EU region)
-- [ ] All migrations applied (full `00001` … `00022` range in `supabase/migrations/`)
+- [ ] All migrations applied (full `00001` … `00023` range in `supabase/migrations/`)
 - [ ] Anonymous sign-in enabled
 - [ ] PowerSync instance created and connected to Supabase
 - [ ] Sync rules deployed

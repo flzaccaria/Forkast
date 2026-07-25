@@ -135,6 +135,99 @@ void main() {
     expect(await repo.watchDayDishes(tue.id).first, hasLength(1));
   });
 
+  group('cross-device duplicate week_plan convergence', () {
+    // Simulates two paired devices each lazily creating a week_plan for the
+    // same (household, year, week) before syncing: the server's
+    // UNIQUE(household_id, year, week) rejects the loser, but locally both rows
+    // coexist during the sync window. The repo must converge on the oldest and
+    // not throw / lose dishes. Regression for the "dishes disappear / can't add
+    // / list doesn't update" report on a two-device setup.
+    Future<void> insertWeekPlan(String id, DateTime createdAt) async {
+      await db.into(db.weekPlans).insert(WeekPlansCompanion.insert(
+            id: id,
+            householdId: householdId,
+            year: 2026,
+            week: 25,
+            createdAt: createdAt,
+            updatedAt: createdAt,
+          ));
+    }
+
+    Future<void> insertPlanDay(
+        String id, String weekPlanId, int dow, DateTime createdAt) async {
+      await db.into(db.planDays).insert(PlanDaysCompanion.insert(
+            id: id,
+            weekPlanId: weekPlanId,
+            householdId: householdId,
+            dayOfWeek: dow,
+            guests: 4,
+            createdAt: createdAt,
+            updatedAt: createdAt,
+          ));
+    }
+
+    test('watchWeekPlan returns the oldest row instead of throwing', () async {
+      final repo = PlanRepository(db, householdId);
+      final t0 = DateTime.utc(2026, 1, 1);
+      await insertWeekPlan('wp-old', t0);
+      await insertWeekPlan('wp-new', t0.add(const Duration(minutes: 1)));
+
+      final wp = await repo.watchWeekPlan(2026, 25).first;
+      expect(wp!.id, 'wp-old');
+    });
+
+    test('ensurePlanDay merges duplicates: dishes from both survive', () async {
+      final repo = PlanRepository(db, householdId);
+      final t0 = DateTime.utc(2026, 1, 1);
+      await insertWeekPlan('wp-old', t0);
+      await insertWeekPlan('wp-new', t0.add(const Duration(minutes: 1)));
+
+      final pasta = await seedDish('Pasta');
+      final riso = await seedDish('Riso');
+      // Device A put Pasta on Monday under the canonical (older) plan…
+      await insertPlanDay('pd-a-mon', 'wp-old', DateTime.monday, t0);
+      await repo.addDishes('pd-a-mon', [pasta]);
+      // …Device B put Riso on the same Monday under its own (loser) plan.
+      await insertPlanDay('pd-b-mon', 'wp-new', DateTime.monday, t0);
+      await repo.addDishes('pd-b-mon', [riso]);
+
+      // Opening any evening triggers convergence.
+      final day = await repo.ensurePlanDay(2026, 25, DateTime.monday);
+      expect(day.id, 'pd-a-mon'); // canonical evening kept
+
+      // One week_plan, one Monday evening, both dishes present.
+      final plans = await db
+          .customSelect('SELECT COUNT(*) AS c FROM week_plan')
+          .getSingle();
+      expect(plans.read<int>('c'), 1);
+      final entries = await repo.watchDayDishes('pd-a-mon').first;
+      expect(entries.map((e) => e.dishName).toSet(), {'Pasta', 'Riso'});
+    });
+
+    test('convergeWeek re-homes an evening the canonical plan lacks', () async {
+      final repo = PlanRepository(db, householdId);
+      final t0 = DateTime.utc(2026, 1, 1);
+      await insertWeekPlan('wp-old', t0);
+      await insertWeekPlan('wp-new', t0.add(const Duration(minutes: 1)));
+
+      final pasta = await seedDish('Pasta');
+      // Only the loser plan has a Tuesday evening.
+      await insertPlanDay('pd-b-tue', 'wp-new', DateTime.tuesday, t0);
+      await repo.addDishes('pd-b-tue', [pasta]);
+
+      await repo.convergeWeek(2026, 25);
+
+      final wp = (await repo.watchWeekPlan(2026, 25).first)!;
+      expect(wp.id, 'wp-old');
+      final overview = await repo.watchWeekOverview(wp.id).first;
+      expect(overview[DateTime.tuesday]!.dishes.map((d) => d.name), ['Pasta']);
+      final plans = await db
+          .customSelect('SELECT COUNT(*) AS c FROM week_plan')
+          .getSingle();
+      expect(plans.read<int>('c'), 1);
+    });
+  });
+
   group('FR-19 copy previous week', () {
     test('hasPlannedDishes reflects the planned dishes', () async {
       final repo = PlanRepository(db, householdId);
