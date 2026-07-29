@@ -25,9 +25,9 @@ on:
   #   `getByRole` che falliscono → quando il run è verde, decommenta il blocco
   #   `workflow_run` qui sotto E le due righe FORKAST_BUILD marcate più giù.
   #
-  # workflow_run:
-  #   workflows: ["Deploy web to Cloudflare Workers"]
-  #   types: [completed]
+  workflow_run:
+    workflows: ["Deploy web to Cloudflare Workers"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       url:
@@ -39,7 +39,7 @@ jobs:
   smoke:
     # Con workflow_run attivo, riattiva anche questo gate perché il run parta
     # solo sui deploy riusciti:
-    #   if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,7 +54,7 @@ jobs:
       FORKAST_URL: ${{ inputs.url || 'https://forkast.your-subdomain.workers.dev/' }}
       # Con workflow_run attivo diventa:
       #   ${{ github.event.workflow_run.head_sha || github.sha }}
-      FORKAST_BUILD: ${{ github.sha }}
+      FORKAST_BUILD: ${{ github.event.workflow_run.head_sha || github.sha }}
 
     steps:
       - uses: actions/checkout@v4
