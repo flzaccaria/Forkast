@@ -70,10 +70,11 @@ diventano assert sugli header e sugli status invece di letture a occhio della ta
 
 ⚠️ **Due cose da sapere prima di fidarsi del verde:**
 
-- **Calibrata sul deploy il 29/07/2026.** Tutti i casi interattivi (SM-5, SM-7…SM-11, SM-13) sono stati fatti
-  girare contro l'app live: 15/16 verdi, l'unico rosso è **SM-13**, che è un bug vero dell'app e resta rosso
-  finché la migration `00024` non è applicata all'istanza Supabase. Un FAIL degli altri casi ora è una
-  regressione, non rumore di taratura. Le convenzioni dell'albero semantico Flutter su cui poggiano i selettori
+- **Calibrata sul deploy il 29/07/2026: 16/16 verdi**, SM-13 incluso dopo l'applicazione della migration
+  `00024`. Un FAIL ora è una regressione, non rumore di taratura. ⚠️ I casi che scrivono in un campo puntato
+  **per posizione** hanno bisogno di un punto di sincronizzazione sulla superficie appena aperta: senza, in
+  locale passano e su un runner CI (più lento) scrivono nella schermata sottostante — è così che SM-7 si è
+  schiantato alla prima run su GitHub. Dettagli e regola in `test/browser/README.md`. Le convenzioni dell'albero semantico Flutter su cui poggiano i selettori
   (bottom nav = `tablist`/`tab`, FAB senza nome accessibile, campi di testo che vanno scritti con eventi
   tastiera veri e non con `fill`, righe del dish picker = `checkbox`, nomi esposti come `aria-label` e non come
   testo) sono documentate in testa a `test/browser/smoke.spec.ts`: è lì che si torna se una release di Flutter

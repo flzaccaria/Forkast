@@ -51,9 +51,8 @@ della run; trace, video e screenshot dei fail restano come artefatto per 14
 giorni.
 
 **Per ora gira solo su `workflow_dispatch`** (Actions → "Browser smoke set" →
-Run workflow). La calibrazione è chiusa, ma finché la migration `00024` non è
-applicata SM-13 resta rosso: agganciarlo ora vorrebbe dire un rosso fisso a ogni
-deploy. L'aggancio via `workflow_run` al workflow `Deploy web to Cloudflare
+Run workflow). Calibrazione chiusa e prima run in CI verde: l'aggancio automatico
+si può abilitare quando vuoi. L'aggancio via `workflow_run` al workflow `Deploy web to Cloudflare
 Workers` è già scritto e commentato nel file: quando un run manuale è verde,
 decommenta il blocco `workflow_run`, il gate `if:` sul job e la riga
 `FORKAST_BUILD` (sono tre punti, tutti marcati con un commento).
@@ -89,8 +88,8 @@ Il fallimento è esplicito e con un messaggio che lo dice, non un timeout muto.
 
 ## Calibrazione — fatta (29/07/2026)
 
-La suite è stata fatta girare contro il deploy: **15/16 verdi**. L'unico rosso è
-**SM-13**, ed è un bug vero dell'app (vedi sotto), non un selettore da ritoccare.
+La suite è stata fatta girare contro il deploy: **16/16 verdi** (SM-13 incluso,
+dopo l'applicazione della migration `00024`).
 
 Quello che la taratura ha insegnato sull'albero semantico di Flutter — è la
 mappa da rileggere se una release di Flutter cambia il markup e mezza suite
@@ -117,14 +116,33 @@ Per ispezionare l'albero a mano, con l'app ferma sulla schermata giusta:
   .map(e => `${e.getAttribute('role')} | ${e.getAttribute('aria-label')} | ${e.textContent?.slice(0,40)}`)
 ```
 
-### SM-13 è rosso di proposito
+### La lezione della prima run in CI
 
-`plan_day.day_of_week` nasceva con `CHECK (day_of_week BETWEEN 0 AND 6)` mentre
-il client usa `DateTime.weekday` (1 = lunedì … **7 = domenica**). La cena di
-domenica veniva rifiutata da Postgres, saltata come errore permanente dal
-connettore e revocata dal sync-down: spariva da sola dopo pochi secondi.
-Il fix è la migration `00024`; SM-13 torna verde quando è applicata all'istanza
-Supabase puntata dal build.
+I selettori posizionali (`textField(page, n)`, `locator('flt-semantics > input').last()`)
+agganciano un elemento che **esiste già**: Playwright non ha niente da aspettare
+e scrive nella schermata *sottostante* se il foglio non è ancora montato. In
+locale il foglio arriva prima del click e non si vede mai; sul runner GitHub —
+più lento, senza GPU — SM-7 è andato in timeout perché lo stamp era finito nel
+campo "URL ricetta" dell'editor invece che nella ricerca del picker.
+
+Regola, per ogni campo puntato per posizione: **prima un punto di
+sincronizzazione sulla superficie nuova**.
+
+- `attendiFoglio()` — aspetta che i `searchbox` siano **zero**. Quando un modal è
+  aperto Flutter rimuove dall'albero la schermata sotto, quindi "nessuna
+  ricerca" significa che il foglio senza SearchBar (form ingrediente, editor
+  piatto) è quello montato davvero.
+- Dove la superficie nuova *ha* una ricerca (il picker ingredienti), si punta per
+  ruolo — `getByRole('searchbox', { name: 'Cerca un ingrediente' })` — e la
+  corsa sparisce del tutto.
+- Il conteggio degli input è un ottimo oracolo: nell'editor piatto si passa da 2
+  campi a 3 quando la riga ingrediente è aggiunta (l'editor **non** espone il
+  nome dell'ingrediente nell'albero semantico, quindi cercarlo per nome non
+  funziona).
+- Gli helper "bottone senza nome" vanno **scoperti dentro il contenitore giusto**:
+  sulla schermata cena l'ultimo bottone anonimo è la ✕ che rimuove il piatto, non
+  il `+` dei commensali. Lo stepper si cerca dentro `role="alertdialog"`,
+  altrimenti su una macchina lenta il test cancella lo stato che sta verificando.
 
 ### BT-07 e gli errori di console
 

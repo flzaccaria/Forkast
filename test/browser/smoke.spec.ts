@@ -55,6 +55,29 @@ test.describe('SMOKE SET', () => {
     await typeInto(page.getByRole('searchbox').first(), q);
   };
 
+  /**
+   * Punto di sincronizzazione per i campi puntati **per posizione**.
+   *
+   * `textField(page, n)` e `locator('flt-semantics > input').last()` agganciano
+   * un elemento che **esiste già**: se il foglio/route non è ancora montato,
+   * Playwright non aspetta nulla e scrive nel campo della schermata sottostante
+   * (la ricerca del catalogo, o l'URL ricetta dell'editor). In locale il foglio
+   * arriva prima del click e non si vede; su un runner CI, più lento e senza
+   * GPU, è esattamente lì che SM-7 si è schiantato il 29/07/2026.
+   *
+   * L'invariante usata: le schermate con una SearchBar (i cataloghi, il picker)
+   * e quelle senza si alternano, e quando un modal è aperto Flutter **rimuove**
+   * dall'albero semantico la schermata sotto. Quindi "zero searchbox" significa
+   * che il foglio senza ricerca — form ingrediente, editor piatto — è quello
+   * effettivamente montato, e gli indici degli input sono i suoi.
+   */
+  const attendiFoglio = async (page: Page) => {
+    await expect(
+      page.getByRole('searchbox'),
+      'la schermata sotto è ancora montata: gli input per posizione punterebbero a lei',
+    ).toHaveCount(0, { timeout: 15_000 });
+  };
+
   /** Log del solo avvio: BT-07 giudica il caricamento, non tutta la sessione. */
   let logAvvio: string[] = [];
 
@@ -167,6 +190,7 @@ test.describe('SMOKE SET', () => {
     const primaDelle = s.responses.length;
 
     await fab(s.page).click();
+    await attendiFoglio(s.page);
     await typeInto(textField(s.page), ingrediente);
     await s.page.getByRole('button', { name: 'Salva' }).first().click();
 
@@ -203,15 +227,35 @@ test.describe('SMOKE SET', () => {
   test('SM-7 — un piatto creato compare nel catalogo senza refresh', async () => {
     await goToTab(s.page, 'Piatti');
     await fab(s.page).click();
+    await attendiFoglio(s.page);
 
     await typeInto(textField(s.page), piatto);
 
     // Aggancia l'ingrediente creato in SM-5: serve a SM-8, SM-9 e alla Lista.
     await s.page.getByRole('button', { name: 'Aggiungi' }).first().click();
-    await typeInto(s.page.locator('flt-semantics > input').last(), RUN_STAMP);
+    // Il picker ha una sua SearchBar: puntarla per ruolo invece che per
+    // posizione elimina la corsa (l'`input` in fondo all'editor esiste già:
+    // è il campo URL ricetta, e su una macchina lenta è lì che finiva il testo).
+    const ricerca = s.page.getByRole('searchbox', { name: 'Cerca un ingrediente' });
+    await expect(ricerca, 'il picker ingredienti non si è aperto').toBeVisible({
+      timeout: 15_000,
+    });
+    await typeInto(ricerca, RUN_STAMP);
     await s.page.getByRole('button', { name: reIngrediente }).first().click();
+
     // La riga ingrediente aggiunge un campo quantità in fondo: senza un valore
     // valido il salvataggio viene rifiutato (dishEditorInvalidQty).
+    //
+    // Il punto di sincronizzazione è il CONTEGGIO degli input, non il nome
+    // dell'ingrediente: l'editor non espone quel nome nell'albero semantico
+    // (verificato — la riga è un nodo senza label). Da 2 campi (nome piatto,
+    // URL ricetta) si passa a 3: aspettare il terzo prova che la riga è stata
+    // aggiunta davvero e garantisce che `last()` sia la quantità.
+    await attendiFoglio(s.page);
+    await expect(
+      s.page.locator('flt-semantics > input'),
+      'la riga ingrediente non è stata aggiunta al piatto',
+    ).toHaveCount(3, { timeout: 10_000 });
     await typeInto(s.page.locator('flt-semantics > input').last(), '100');
 
     await s.page.getByRole('button', { name: 'Salva' }).first().click();
@@ -305,10 +349,20 @@ test.describe('SMOKE SET', () => {
     await semAny(s.page, piatto).last().click();
 
     await s.page.getByRole('button', { name: /Commensali/ }).first().click();
-    // Il dialog ha due IconButton senza nome: [−, +].
-    const passi = s.page.locator('flt-semantics[role="button"]').filter({ hasNotText: /\S/ });
+    // Il dialog ha due IconButton senza nome: [−, +]. Lo stepper va cercato
+    // DENTRO il dialog: sulla schermata cena c'è un altro bottone senza nome —
+    // la ✕ che rimuove il piatto dalla cena — ed è l'ultimo del sottoalbero.
+    // Cercandolo a livello di pagina, se il dialog non fosse ancora montato i
+    // quattro click cancellerebbero il piatto invece di alzare i commensali:
+    // un test che distrugge lo stato che sta verificando.
+    const dialog = s.page.locator('flt-semantics[role="alertdialog"]');
+    await expect(dialog, 'il dialog commensali non si è aperto').toBeVisible({
+      timeout: 10_000,
+    });
+    const passi = dialog.locator('flt-semantics[role="button"]').filter({ hasNotText: /\S/ });
+    await expect(passi, 'lo stepper commensali non è più [−, +]').toHaveCount(2);
     for (let i = 0; i < 4; i++) await passi.last().click();
-    await s.page.getByRole('button', { name: 'Conferma' }).click();
+    await dialog.getByRole('button', { name: 'Conferma' }).click();
     await s.page.getByRole('button', { name: 'Indietro' }).first().click();
 
     await goToTab(s.page, 'Lista');
