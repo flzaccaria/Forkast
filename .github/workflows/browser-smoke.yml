@@ -1,0 +1,107 @@
+name: Browser smoke set (Playwright)
+
+# Automazione dei casi SM-1…SM-12 di docs/Forkast_Browser_Test_Suite.md.
+#
+# Pensato per girare DOPO ogni deploy riuscito del Worker — è esattamente la
+# regola della checklist manuale ("Esegui lo SMOKE SET dopo OGNI deploy").
+# Separato da deploy.yml perché testa l'ambiente deployato, non il codice
+# sorgente: se fallisce, il deploy è già andato — il segnale serve a dirti di
+# guardare, non a bloccare la pipeline.
+#
+# Nota importante: ogni run parte da un browser vergine e quindi crea un
+# household nuovo sul progetto Supabase puntato dal build. Vedi
+# test/browser/README.md, sezione "Dati creati dai test".
+
+on:
+  # ⚠️ AGGANCIO AUTOMATICO DISATTIVATO — da riabilitare dopo la calibrazione.
+  #
+  #   I selettori di SM-5/7/8/9/10/11 sono dedotti da lib/l10n/app_it.arb e
+  #   lib/ui/app_shell.dart, ma la suite non è mai stata eseguita contro l'app
+  #   live (vedi test/browser/README.md, "Calibrazione: da fare una volta").
+  #   Agganciata così com'è produrrebbe rosso a ogni deploy: rumore che si
+  #   impara a ignorare, cioè l'opposto del segnale che serve.
+  #
+  #   Procedura: Actions → questo workflow → "Run workflow" → sistema i
+  #   `getByRole` che falliscono → quando il run è verde, decommenta il blocco
+  #   `workflow_run` qui sotto E le due righe FORKAST_BUILD marcate più giù.
+  #
+  # workflow_run:
+  #   workflows: ["Deploy web to Cloudflare Workers"]
+  #   types: [completed]
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "URL da testare (default: produzione)"
+        required: false
+        default: "https://forkast.your-subdomain.workers.dev/"
+
+jobs:
+  smoke:
+    # Con workflow_run attivo, riattiva anche questo gate perché il run parta
+    # solo sui deploy riusciti:
+    #   if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: test/browser
+
+    # Definiti una volta a livello di job: erano duplicati su due step e
+    # divergere lì significa un report che dichiara un target diverso da quello
+    # davvero testato.
+    env:
+      FORKAST_URL: ${{ inputs.url || 'https://forkast.your-subdomain.workers.dev/' }}
+      # Con workflow_run attivo diventa:
+      #   ${{ github.event.workflow_run.head_sha || github.sha }}
+      FORKAST_BUILD: ${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: test/browser/package-lock.json
+
+      - name: Dipendenze
+        # `npm ci` secco, senza fallback su `npm install`: il lockfile è
+        # committato apposta. Un fallback silenzioso rimetterebbe in gioco una
+        # versione di @playwright/test diversa da quella per cui è tarato lo
+        # step successivo (`playwright install` scarica i browser di QUELLA
+        # versione) — e un mismatch lì si manifesta come test rossi, non come
+        # errore di installazione.
+        run: npm ci
+
+      - name: Installa Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Smoke set
+        id: run
+        continue-on-error: true
+        run: npm test
+
+      - name: Report in markdown
+        if: always()
+        # Senza --fail-on-error: report.mjs qui fa il reporter, non il gate.
+        # Il gate è lo step "Esito", così un fallimento produce UN solo step
+        # rosso invece di due (e il summary non viene marcato come errore).
+        run: node report.mjs results.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Artefatti (trace, video, screenshot dei fail)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            test/browser/playwright-report/
+            test/browser/results.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Esito
+        if: steps.run.outcome != 'success'
+        run: |
+          echo "::error::Lo smoke set ha rilevato dei fail. Vedi il summary e l'artefatto playwright-report."
+          exit 1

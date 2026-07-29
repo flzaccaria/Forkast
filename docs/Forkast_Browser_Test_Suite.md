@@ -46,8 +46,52 @@ Prima di dare colpa al codice, conferma che il browser serve la build nuova:
 | **SM-10** | Copia settimana precedente su vuota → Lista | Piatti copiati + Lista si rigenera | FR-19 copia settimana |
 | **SM-11** | Cambia ospiti 4→6 → Lista | Quantità riscalate senza refresh | ospiti → riscalo reattivo |
 | **SM-12** | Apri l'app → tab attivo | Il tab attivo è **Piano** (non Ingredienti) | default landing tab (v0.7) |
+| **SM-13** | Pianifica una cena di **domenica** → aspetta ~15s (un giro di sync) | Il piatto è ancora lì | `plan_day.day_of_week` con `CHECK 0..6` contro la convenzione client `DateTime.weekday` 1..7 → la domenica veniva rifiutata, saltata come errore fatale e revocata dal sync-down (fix: migration 00024) |
 
 Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima di testare le feature.
+
+### Versione automatizzata dello smoke set
+
+Lo SMOKE SET esiste anche come suite Playwright in **[`test/browser/`](../test/browser/)** — stessi 13 ID nei
+titoli dei test, più BT-06/07/08 e il freshness gate. Non sostituisce questa tabella: la esegue.
+
+```bash
+cd test/browser && npm ci && npx playwright install chromium
+npm test                                          # produzione
+FORKAST_URL=https://staging.example/ npm test     # altro target
+node report.mjs results.json > smoke.md           # markdown per "Storico esecuzioni"
+```
+
+Il vantaggio non è solo la velocità: il protocollo qui sopra impone "sempre una finestra incognito nuova" perché
+lo store OPFS di PowerSync si trascina stato tra i deploy, e quel requisito dipende dal ricordarsene. Con
+Playwright ogni `newContext()` è un profilo vergine **per costruzione**, quindi ogni run fa un bootstrap
+household vero — che è precisamente ciò che BT-01/SM-5/SM-6 vogliono osservare. In più SM-1, SM-2, SM-3 e SM-6
+diventano assert sugli header e sugli status invece di letture a occhio della tab Network.
+
+⚠️ **Due cose da sapere prima di fidarsi del verde:**
+
+- **Calibrata sul deploy il 29/07/2026.** Tutti i casi interattivi (SM-5, SM-7…SM-11, SM-13) sono stati fatti
+  girare contro l'app live: 15/16 verdi, l'unico rosso è **SM-13**, che è un bug vero dell'app e resta rosso
+  finché la migration `00024` non è applicata all'istanza Supabase. Un FAIL degli altri casi ora è una
+  regressione, non rumore di taratura. Le convenzioni dell'albero semantico Flutter su cui poggiano i selettori
+  (bottom nav = `tablist`/`tab`, FAB senza nome accessibile, campi di testo che vanno scritti con eventi
+  tastiera veri e non con `fill`, righe del dish picker = `checkbox`, nomi esposti come `aria-label` e non come
+  testo) sono documentate in testa a `test/browser/smoke.spec.ts`: è lì che si torna se una release di Flutter
+  cambia il markup.
+- **Osservazione aperta:** durante il flusso smoke (non al boot) l'app emette **1 eccezione Dart non catturata**
+  (`pageerror: Error`, frame `Object.d` / `r.gbt` in `main.dart.js` minificato). Non blocca nessun caso, non
+  compare al primo caricamento — quindi BT-07 giudica solo lo snapshot dei log di boot e stampa le altre come
+  nota. Da identificare con una build con source map.
+- **Ogni run crea un household nuovo** sul progetto Supabase puntato dal build, con ingrediente e piatto marcati
+  `[QA]`. Girarla contro produzione accumula household orfani.
+
+In CI: `.github/workflows/browser-smoke.yml`, per ora **solo `workflow_dispatch`** (Actions → Run workflow).
+L'aggancio automatico via `workflow_run` al deploy del Worker è già scritto e commentato nel file: si riabilita
+quando la calibrazione è chiusa. Non blocca il deploy — a quel punto è già avvenuto.
+
+Restano **manuali** e non automatizzati: il pairing multi-dispositivo (BT-50…54), BT-51 (QR col telefono),
+BT-72 ("Aggiungi a Home"), BT-202 (cambio giorno a mezzanotte, richiede di manipolare l'orologio) e lo strato
+HTTP di BT-55…60b (già coperti a livello Postgres da `supabase/tests/`).
 
 ---
 
@@ -176,6 +220,7 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-103 | 🟡 | Pianifica un piatto anche nella settimana di destinazione → "Copia settimana precedente" | Dialog chiede "Aggiungi" o "Sostituisci"; scegli Aggiungi → i piatti si sommano | FR-19 copia su non-vuoto |
 | BT-104 | 🔴 | Apri un giorno del piano → cambia ospiti da 4 a 6 → vai su Lista | Le quantità si riscalano (es. 600 g → 900 g per 6 ospiti) **senza refresh** | UI ospiti → riscalo reattivo |
 | BT-105 | 🟡 | Stesso di BT-104, poi rimetti ospiti a 4 | Le quantità tornano ai valori base | riscalo bidirezionale |
+| BT-228 | 🔴 | Pianifica un piatto sulla cena di **domenica** → resta sulla schermata ~15s (un giro di sync) → torna al Piano | Il piatto resta nella cena di domenica, come per gli altri sei giorni | **Bug 29/07/2026:** `plan_day.day_of_week` nasceva (00001) con `CHECK (day_of_week BETWEEN 0 AND 6)`, mentre il client usa la convenzione `DateTime.weekday` (1 = lunedì … 7 = domenica, vedi `lib/core/week.dart`). La riga di domenica violava il CHECK: errore di classe 23 → `isFatalUploadError` la classifica come permanente e la **salta** per non bloccare la coda → il server non la riceve mai e il sync-down successivo la revoca in locale. Effetto: la cena di domenica (piatti *e* commensali) spariva da sola dopo pochi secondi, senza errori a schermo; lunedì→sabato funzionavano. Fix: migration `00024`, regressione SQL in `supabase/tests/08_plan_day_dow.sql` |
 | BT-186 | 🔴 | Apri l'app in finestra incognito nuova (IndexedDB pulito), con piatti già pianificati sul backend per la settimana corrente e quella successiva → osserva il primo caricamento della vista Piano, poi naviga 27→28→29 con le frecce e torna con "Oggi" | Al cold start le card mostrano subito i piatti pianificati (nessuna card vuota residua); ad ogni cambio settimana le card riflettono esclusivamente la settimana selezionata, senza contenuto stantìo della settimana precedente | card Piano stantie su navigazione/cold start (stream giornaliero ricreato ad ogni rebuild invece di essere memoizzato per weekPlanId) |
 | BT-187 | 🔴 | Apri l'app in finestra incognito nuova con piatti già pianificati sul backend per la settimana corrente → **resta fermo sulla vista Piano senza toccare nulla** (niente frecce, niente "Oggi") → aspetta almeno 10-15s che il primo sync (`hasSynced`) completi | Le card si popolano da sole con i piatti pianificati non appena il primo sync termina, senza alcuna interazione di navigazione | idratazione al cold start: gli stream drift aperti prima del completamento del primo sync restavano bloccati sul primo risultato vuoto perché la notifica per-tabella del bridge PowerSync→drift può perdersi durante il burst iniziale (vedi `statusStream`/`hasSynced` fallback in `_listenPowerSyncStatus`) |
 
@@ -224,6 +269,13 @@ Questa suite è **viva**: ogni feature o fix che tocca un'area qui sotto deve ag
 - ID progressivo `BT-NN` nella sezione giusta.
 - Colonna **"Previene"**: il bug/feature che il caso protegge (così non viene cancellato per sbaglio e si capisce perché esiste).
 - Priorità: 🔴 = entra nello SMOKE SET (regressione critica, ogni deploy) · 🟡 = standard · ⚪ = opzionale.
+
+**Se il caso è nello SMOKE SET, tocca anche `test/browser/smoke.spec.ts`.** I due sono la stessa cosa scritta
+due volte: il test porta l'ID nel titolo (`SM-7 — …`) proprio perché il report generato si legga come la tabella
+qui sopra. Un caso 🔴 aggiunto qui e non lì è uno smoke set che mente sulla propria copertura; un test che
+cambia comportamento senza aggiornare la riga qui rende la checklist manuale inaffidabile. Se il caso non è
+automatizzabile in modo sensato (secondo device, orologio, fotocamera), dillo esplicitamente nell'elenco dei
+"restano manuali" in fondo alla sezione automatizzata dello smoke set, invece di lasciarlo scoperto in silenzio.
 
 **Da incollare nel `CLAUDE.md` del repo**, così l'agente la tiene aggiornata da solo:
 

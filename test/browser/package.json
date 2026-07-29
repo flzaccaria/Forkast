@@ -1,0 +1,20 @@
+{
+  "name": "forkast-browser-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Smoke set automatizzato della browser test suite di Forkast (docs/Forkast_Browser_Test_Suite.md)",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "list": "playwright test --list",
+    "typecheck": "tsc --noEmit",
+    "report": "playwright show-report playwright-report",
+    "summary": "node report.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "@types/node": "^22.20.1",
+    "typescript": "^5.9.3"
+  }
+}

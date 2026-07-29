@@ -1,0 +1,11 @@
+# Artefatti di Playwright e di npm.
+#
+# Questa cartella vive dentro `test/`, che è la test dir di Flutter: senza
+# questo file un `npm install` locale riversa migliaia di file untracked
+# nell'albero che `flutter test` e l'analyzer scandiscono.
+# `package-lock.json` NON è qui: va committato (build riproducibile in CI).
+node_modules/
+playwright-report/
+test-results/
+results.json
+smoke.md

@@ -1,0 +1,428 @@
+import { test, expect, Browser, Page } from '@playwright/test';
+import {
+  APP_URL,
+  RUN_STAMP,
+  Session,
+  openApp,
+  enableSemantics,
+  waitForFirstSync,
+  goToTab,
+  qaName,
+  reEscape,
+  restCalls,
+  sem,
+  semAny,
+  semText,
+  typeInto,
+  fab,
+  textField,
+} from './fixtures/forkast';
+
+/**
+ * SMOKE SET — docs/Forkast_Browser_Test_Suite.md
+ *
+ * Da rieseguire a OGNI deploy. I casi qui sotto sono gli stessi SM-1…SM-13
+ * della checklist manuale, con gli ID nei titoli dei test così che il report
+ * si legga come la tabella del documento.
+ *
+ * Modalità seriale su un unico context: la checklist manuale è una sessione
+ * sola in una finestra incognito, e i casi successivi dipendono dallo stato
+ * costruito dai precedenti (l'ingrediente creato in SM-5 è quello che SM-8/9
+ * verificano protetto). Un context per test rifarebbe il bootstrap + seed a
+ * ogni caso: lento e, soprattutto, lascerebbe 13 household orfani per run.
+ *
+ * Note di calibrazione sull'albero semantico Flutter (verificate sul deploy —
+ * se cambiano, i test falliscono con un messaggio, non in timeout muto):
+ *   · la bottom nav è `tablist`/`tab`, NON bottoni (vedi `goToTab`);
+ *   · i FAB non hanno tooltip → bottoni senza nome accessibile (vedi `fab`);
+ *   · i campi di testo non ereditano `labelText` come nome accessibile: si
+ *     puntano per posizione e si scrivono con `typeInto`, non con `fill`;
+ *   · le righe del dish picker sono `checkbox`, quelle dei cataloghi `button`;
+ *   · piatti in cena e righe della Lista espongono il nome come `aria-label`
+ *     e non come testo → si usa `semAny`, non `getByText`.
+ */
+test.describe.configure({ mode: 'serial' });
+
+test.describe('SMOKE SET', () => {
+  let s: Session;
+  const ingrediente = qaName('Farina');
+  const piatto = qaName('Piatto');
+  const reIngrediente = new RegExp(reEscape(ingrediente));
+  const rePiatto = new RegExp(reEscape(piatto));
+
+  /** Cerca nel catalogo attivo: la riga nuova altrimenti resta fuori finestra. */
+  const cerca = async (page: Page, q: string) => {
+    await typeInto(page.getByRole('searchbox').first(), q);
+  };
+
+  /** Log del solo avvio: BT-07 giudica il caricamento, non tutta la sessione. */
+  let logAvvio: string[] = [];
+
+  test.beforeAll(async ({ browser }: { browser: Browser }) => {
+    s = await openApp(browser);
+    await enableSemantics(s.page);
+    logAvvio = [...s.logs];
+  });
+
+  test.afterAll(async () => {
+    await s?.context.close();
+  });
+
+  // ───────────────────────────────────────────────────────────── infrastruttura
+
+  test('SM-1 — header COOP/COEP nella response del documento', async () => {
+    expect(s.doc, 'nessuna response per il documento HTML').toBeTruthy();
+    expect(s.doc!.status).toBe(200);
+    expect(s.doc!.headers['cross-origin-opener-policy']).toBe('same-origin');
+    expect(s.doc!.headers['cross-origin-embedder-policy']).toBe('credentialless');
+  });
+
+  test('SM-2 — crossOriginIsolated è true', async () => {
+    // Previene: service worker / build vecchio servito. In un context Playwright
+    // fresco non può esserci un SW stantio, quindi qui un false significa
+    // davvero header mancanti lato Worker, non cache locale.
+    await expect
+      .poll(() => s.page.evaluate(() => crossOriginIsolated), { timeout: 15_000 })
+      .toBe(true);
+  });
+
+  test('SM-3 — il worker PowerSync viene servito (200, non pending)', async () => {
+    await expect
+      .poll(
+        () =>
+          s.responses.filter((r) => /powersync.*worker.*\.js(\?|$)/i.test(r.url)),
+        {
+          message:
+            'nessuna richiesta al worker PowerSync: il DB non parte (vedi dart run powersync:setup_web nel build)',
+          timeout: 60_000,
+        },
+      )
+      .not.toHaveLength(0);
+
+    const workers = s.responses.filter((r) =>
+      /powersync.*worker.*\.js(\?|$)/i.test(r.url),
+    );
+    for (const w of workers) expect(w.status, w.url).toBe(200);
+  });
+
+  test('SM-12 — l\'app atterra sul tab Piano', async () => {
+    // Va verificato PRIMA di qualsiasi navigazione: dopo un click su un altro
+    // tab il segnale è perso.
+    await expect(s.page.getByRole('tab', { name: 'Piano', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+      { timeout: 60_000 },
+    );
+    await expect(sem(s.page, /^Settimana \d+ · \d{4}$/).first()).toBeVisible();
+  });
+
+  // ────────────────────────────────────────────────────────── primo sync e seed
+
+  test('SM-4 — il catalogo Ingredienti si popola (niente spinner eterno)', async () => {
+    await waitForFirstSync(s.page);
+
+    const righe = s.page.locator('flt-semantics');
+    await expect(sem(s.page, 'Carote').first()).toBeVisible();
+    expect(await righe.count()).toBeGreaterThan(20);
+  });
+
+  test('SM-6 — il primo sync non produce nessun 4xx su /rest/v1/ingredient', async () => {
+    // Previene: 23502 rounding_kind, RLS 403, 42P17 recursion.
+    //
+    // L'upload del seed NON è contemporaneo al popolamento della UI: il
+    // catalogo è locale e compare in pochi secondi, mentre la prima POST verso
+    // PostgREST parte dopo il bootstrap dell'household e il primo giro di sync
+    // (misurato: ~19s dal load). Asserire subito darebbe un FAIL fantasma
+    // "nessuna chiamata" — quindi si aspetta la prima, poi si giudica.
+    await expect
+      .poll(() => restCalls(s.responses, 'ingredient').length, {
+        message:
+          'nessuna chiamata a /rest/v1/ingredient: la coda di upload non è mai partita',
+        timeout: 90_000,
+        intervals: [1000, 2000, 5000],
+      })
+      .toBeGreaterThan(0);
+
+    const errori = restCalls(s.responses, 'ingredient').filter((r) => r.status >= 400);
+    expect(
+      errori.map((r) => `${r.method} ${r.url} → ${r.status}`),
+      'chiamate in errore durante il primo sync',
+    ).toEqual([]);
+
+    // BT-02: l'household lo crea l'RPC, non una insert locale.
+    const householdPost = restCalls(s.responses, 'household').filter(
+      (r) => r.method === 'POST',
+    );
+    expect(
+      householdPost.map((r) => r.url),
+      'POST /rest/v1/household non deve esistere (household nasce da rpc/bootstrap_household)',
+    ).toEqual([]);
+  });
+
+  // ─────────────────────────────────────────────────────── scrittura e upload
+
+  test('SM-5 — un ingrediente creato viene caricato entro 30s', async () => {
+    await goToTab(s.page, 'Ingredienti');
+
+    const primaDelle = s.responses.length;
+
+    await fab(s.page).click();
+    await typeInto(textField(s.page), ingrediente);
+    await s.page.getByRole('button', { name: 'Salva' }).first().click();
+
+    await cerca(s.page, RUN_STAMP);
+    await expect(s.page.getByRole('button', { name: reIngrediente }).first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // La checklist manuale dice "guarda la tabella Supabase". Qui l'oracolo
+    // equivalente e osservabile senza credenziali service-role è la POST di
+    // upload andata a buon fine: se la coda fosse bloccata da un'operazione
+    // fatale, questa non partirebbe mai.
+    await expect
+      .poll(
+        () =>
+          s.responses
+            .slice(primaDelle)
+            .filter(
+              (r) =>
+                r.url.includes('/rest/v1/ingredient') &&
+                ['POST', 'PATCH', 'PUT'].includes(r.method) &&
+                r.status >= 200 &&
+                r.status < 300,
+            ).length,
+        {
+          message: 'coda di upload bloccata: nessuna scrittura riuscita in 30s',
+          timeout: 30_000,
+          intervals: [1000, 2000, 5000],
+        },
+      )
+      .toBeGreaterThan(0);
+  });
+
+  test('SM-7 — un piatto creato compare nel catalogo senza refresh', async () => {
+    await goToTab(s.page, 'Piatti');
+    await fab(s.page).click();
+
+    await typeInto(textField(s.page), piatto);
+
+    // Aggancia l'ingrediente creato in SM-5: serve a SM-8, SM-9 e alla Lista.
+    await s.page.getByRole('button', { name: 'Aggiungi' }).first().click();
+    await typeInto(s.page.locator('flt-semantics > input').last(), RUN_STAMP);
+    await s.page.getByRole('button', { name: reIngrediente }).first().click();
+    // La riga ingrediente aggiunge un campo quantità in fondo: senza un valore
+    // valido il salvataggio viene rifiutato (dishEditorInvalidQty).
+    await typeInto(s.page.locator('flt-semantics > input').last(), '100');
+
+    await s.page.getByRole('button', { name: 'Salva' }).first().click();
+
+    // Reattività: nessun reload, il catalogo deve riemettere da solo.
+    await cerca(s.page, RUN_STAMP);
+    await expect(s.page.getByRole('button', { name: rePiatto }).first()).toBeVisible({
+      timeout: 10_000,
+    });
+  });
+
+  // ───────────────────────────────────────────────── protezioni FR-16 / FR-17
+
+  test('SM-8 — un ingrediente in uso non è eliminabile', async () => {
+    await goToTab(s.page, 'Ingredienti');
+    await cerca(s.page, RUN_STAMP);
+    await s.page.getByRole('button', { name: reIngrediente }).first().click();
+    await s.page.getByRole('button', { name: 'Elimina' }).first().click();
+
+    // Lo snackbar vive nella live region fuori dall'albero semantico: si trova
+    // con getByText, non con un locator su flt-semantics.
+    await expect(s.page.getByText(/è usato in \d+ piatt/).first()).toBeVisible({
+      timeout: 10_000,
+    });
+    // …e l'invariante vera: la riga è ancora lì, ancora marcata come in uso.
+    const riga = s.page.getByRole('button', { name: reIngrediente }).first();
+    await expect(riga).toBeVisible();
+    expect(await semText(riga)).toMatch(/1 piatto/);
+  });
+
+  test('SM-9 — l\'unità di un ingrediente in uso è bloccata', async () => {
+    await goToTab(s.page, 'Ingredienti');
+    await s.page.getByRole('button', { name: reIngrediente }).first().click();
+    await s.page.getByRole('button', { name: 'Modifica' }).first().click();
+
+    // Il dropdown disabilitato non espone `aria-disabled` (Flutter lo rende un
+    // bottone semplice), quindi l'oracolo osservabile è l'helper text del campo.
+    await expect(
+      s.page.getByText("Bloccata: l'ingrediente è già usato in un piatto").first(),
+    ).toBeVisible({ timeout: 10_000 });
+
+    // Il form è un modal bottom sheet: non ha "Annulla", si chiude con Esc.
+    await s.page.keyboard.press('Escape');
+  });
+
+  // ──────────────────────────────────────────── piano: copia settimana, ospiti
+
+  test('SM-10 — copia settimana precedente su settimana vuota rigenera la Lista', async () => {
+    await goToTab(s.page, 'Piano');
+
+    // La cena di OGGI: è l'unico giorno garantito dentro l'orizzonte della
+    // Lista (FR-10: date ≥ today) qualunque sia il giorno in cui gira la suite.
+    const oggi = await s.page.evaluate(() => new Date().getDate());
+    await s.page
+      .getByRole('button', { name: new RegExp(`\\b${oggi}\\b.*Nessun piatto`) })
+      .first()
+      .click();
+
+    await s.page.getByRole('button', { name: 'Aggiungi piatto' }).first().click();
+    await cerca(s.page, RUN_STAMP);
+    await s.page.getByRole('checkbox', { name: rePiatto }).first().click();
+    // Il conteggio nel bottone è il vero punto di sincronizzazione: esiste solo
+    // quando la selezione è arrivata al framework.
+    await s.page.getByRole('button', { name: 'Aggiungi (1)' }).click({ timeout: 15_000 });
+    await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 10_000 });
+
+    await s.page.getByRole('button', { name: 'Indietro' }).first().click();
+    await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 10_000 });
+
+    // Settimana successiva (vuota) → copia. Le frecce del selettore settimana
+    // sono IconButton senza tooltip: due soli bottoni senza nome, [prev, next].
+    const frecce = s.page.locator('flt-semantics[role="button"]').filter({ hasNotText: /\S/ });
+    await expect(frecce, 'le frecce settimana non sono più 2 bottoni anonimi').toHaveCount(2);
+    await frecce.nth(1).click();
+    await s.page.getByRole('button', { name: 'Copia settimana precedente' }).click();
+
+    // FR-19: i piatti devono comparire SUBITO nella vista corrente, senza
+    // navigare via e tornare (copyWeek non atomico era il bug storico).
+    await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 5_000 });
+
+    await goToTab(s.page, 'Lista');
+    await expect(semAny(s.page, ingrediente).last()).toBeVisible({ timeout: 20_000 });
+  });
+
+  test('SM-11 — cambiare i commensali riscala le quantità senza refresh', async () => {
+    await goToTab(s.page, 'Lista');
+    const prima = await semText(semAny(s.page, ingrediente).last());
+
+    await goToTab(s.page, 'Piano');
+    await s.page.getByRole('button', { name: 'Oggi' }).click();
+    await semAny(s.page, piatto).last().click();
+
+    await s.page.getByRole('button', { name: /Commensali/ }).first().click();
+    // Il dialog ha due IconButton senza nome: [−, +].
+    const passi = s.page.locator('flt-semantics[role="button"]').filter({ hasNotText: /\S/ });
+    for (let i = 0; i < 4; i++) await passi.last().click();
+    await s.page.getByRole('button', { name: 'Conferma' }).click();
+    await s.page.getByRole('button', { name: 'Indietro' }).first().click();
+
+    await goToTab(s.page, 'Lista');
+    await expect
+      .poll(() => semText(semAny(s.page, ingrediente).last()), {
+        message: 'la quantità non si è riscalata: stream Lista non reattivo agli ospiti',
+        timeout: 15_000,
+      })
+      .not.toBe(prima);
+  });
+
+  // ──────────────────────────────────────────────── origini esterne e console
+
+  test('BT-08 — nessuno script di terze parti da host non previsti', async () => {
+    // Previene la regressione trovata il 29/07/2026: web/index.html caricava in
+    // <head>, bloccante, il bundle di flutter-passkeys da un asset di release
+    // GitHub. Oltre al rischio di disponibilità e supply chain, avrebbe rotto
+    // il boot al passaggio della CSP da Report-Only a enforce, perché la
+    // policy è tarata solo su CanvasKit + Supabase + PowerSync.
+    const consentiti = [
+      new URL(APP_URL).host, // self
+      /\.supabase\.co$/, // Supabase (auth + PostgREST)
+      /\.journeyapps\.com$/, // PowerSync
+      /\.gstatic\.com$/, // CanvasKit + font Roboto
+      /\.googleapis\.com$/, // font
+    ];
+
+    const estranei = [...new Set(
+      s.responses
+        .filter((r) => r.url.startsWith('http'))
+        .map((r) => new URL(r.url).host)
+        .filter(
+          (host) =>
+            !consentiti.some((c) =>
+              typeof c === 'string' ? c === host : c.test(host),
+            ),
+        ),
+    )];
+
+    expect(
+      estranei,
+      'host esterni non previsti: aggiungili all\'allowlist solo se sono davvero necessari — e allora devono stare anche nella CSP',
+    ).toEqual([]);
+  });
+
+  test('BT-07 — nessun errore bloccante in console al primo caricamento', async () => {
+    // La CSP è deliberatamente in Report-Only (CLAUDE.md, P2.2) e Chrome logga
+    // le sue violazioni come console.error. Vanno quindi escluse, altrimenti il
+    // caso fallisce su qualcosa che il documento stesso dichiara ancora aperto
+    // (BT-07: `connect-src` verso fonts.gstatic.com, Roboto caricato in fetch).
+    //
+    // ⚠️ Il prefisso di Chrome è `[Report Only]` — con lo SPAZIO, non il
+    // trattino dell'header `Content-Security-Policy-Report-Only`. Un filtro sul
+    // solo trattino non aggancia nulla: matchiamo entrambe le forme.
+    const reportOnly = /\[report[\s-]only\]|content-security-policy-report-only/i;
+
+    const grave = (l: string) => /^(error|pageerror)/i.test(l) && !reportOnly.test(l);
+
+    // Il caso è "al primo caricamento": si giudica lo snapshot dei log preso a
+    // fine boot, non tutta la sessione. Gli errori che nascono DOPO, durante il
+    // flusso, sono comunque riportati sotto — non vengono nascosti, ma non
+    // fanno fallire un caso che parla d'altro.
+    expect(logAvvio.filter(grave), 'errori in console al primo caricamento').toEqual([]);
+
+    const dopoAvvio = s.logs.slice(logAvvio.length).filter(grave);
+    if (dopoAvvio.length > 0) {
+      console.log(
+        `BT-07 — ${dopoAvvio.length} errori NON al boot, durante il flusso smoke ` +
+          '(osservazione aperta, vedi docs/Forkast_Browser_Test_Suite.md):\n' +
+          dopoAvvio
+            .map((l) => `  · ${l.split('\n').slice(0, 3).join(' / ')}`)
+            .join('\n'),
+      );
+    }
+
+    // Le violazioni report-only non fanno fallire il caso, ma vanno viste:
+    // sono la lista di cose da chiudere prima di passare la CSP a enforce.
+    const daChiudere = s.logs.filter((l) => reportOnly.test(l));
+    if (daChiudere.length > 0) {
+      console.log(
+        `BT-07 — ${daChiudere.length} violazioni CSP in Report-Only (non bloccanti, da chiudere prima di enforce):\n` +
+          daChiudere.map((l) => `  · ${l.slice(0, 200)}`).join('\n'),
+      );
+    }
+  });
+
+  test('SM-13 — la cena di DOMENICA sopravvive al sync', async () => {
+    // Previene la regressione trovata il 29/07/2026: `plan_day.day_of_week`
+    // nasceva (00001) con CHECK (day_of_week BETWEEN 0 AND 6) mentre il client
+    // usa la convenzione DateTime.weekday, 1 = lunedì … 7 = DOMENICA. La riga
+    // di domenica veniva rifiutata da Postgres come violazione di classe 23;
+    // `isFatalUploadError` la classifica (correttamente) come permanente e la
+    // SALTA per non bloccare la coda, quindi il server non la riceve mai e il
+    // sync-down successivo la revoca in locale: la cena di domenica spariva da
+    // sola dopo pochi secondi, senza nessun errore a schermo. Lunedì→sabato
+    // funzionavano, il che rendeva il bug invisibile a un test "in un giorno
+    // qualsiasi". Fix: migration 00024 (CHECK … BETWEEN 1 AND 7).
+    //
+    // L'attesa è volutamente lunga: il sintomo NON è "non si scrive", è "si
+    // scrive e poi torna indietro" al giro di sync successivo.
+    await goToTab(s.page, 'Piano');
+    await s.page.getByRole('button', { name: 'Oggi' }).click();
+    await s.page.getByRole('button', { name: /^dom\b/ }).first().click();
+
+    await s.page.getByRole('button', { name: 'Aggiungi piatto' }).first().click();
+    await cerca(s.page, RUN_STAMP);
+    await s.page.getByRole('checkbox', { name: rePiatto }).first().click();
+    await s.page.getByRole('button', { name: 'Aggiungi (1)' }).click({ timeout: 15_000 });
+
+    await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 10_000 });
+    await s.page.waitForTimeout(15_000);
+    await expect(
+      semAny(s.page, piatto).last(),
+      'la cena di domenica è stata revocata dal sync (CHECK day_of_week 0..6 vs 1..7)',
+    ).toBeVisible();
+  });
+});
