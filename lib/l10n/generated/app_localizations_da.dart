@@ -372,7 +372,19 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String tagsInUse(String name, int count) {
-    return '\"$name\" bruges i $count retter: fjern den fra disse retter først.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count retter',
+      one: '1 ret',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'disse retter',
+      one: 'denne ret',
+    );
+    return '\"$name\" bruges i $_temp0: fjern den fra $_temp1 først.';
   }
 
   @override
@@ -426,7 +438,19 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String ingredientsUsedInCount(String name, int count) {
-    return '\"$name\" bruges i $count retter: fjern den fra disse retter først.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count retter',
+      one: '1 ret',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'disse retter',
+      one: 'denne ret',
+    );
+    return '\"$name\" bruges i $_temp0: fjern den fra $_temp1 først.';
   }
 
   @override
@@ -771,7 +795,13 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String dishWeeksAgo(int count) {
-    return '$count uger siden';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count uger siden',
+      one: '1 uge siden',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -799,7 +829,13 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String surpriseMePartial(int filled, int total) {
-    return 'Fyldt $filled af $total dage. Ikke nok retter tilgængelige.';
+    String _temp0 = intl.Intl.pluralLogic(
+      filled,
+      locale: localeName,
+      other: 'Fyldt $filled dage',
+      one: 'Fyldt 1 dag',
+    );
+    return '$_temp0 af $total. Ikke nok retter tilgængelige.';
   }
 
   @override

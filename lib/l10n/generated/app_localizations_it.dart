@@ -375,7 +375,19 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String tagsInUse(String name, int count) {
-    return '\"$name\" è usato in $count piatti: rimuovilo prima da quei piatti.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count piatti',
+      one: '1 piatto',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'quei piatti',
+      one: 'quel piatto',
+    );
+    return '\"$name\" è usato in $_temp0: rimuovilo prima da $_temp1.';
   }
 
   @override
@@ -429,7 +441,19 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String ingredientsUsedInCount(String name, int count) {
-    return '\"$name\" è usato in $count piatti: rimuovilo prima da quei piatti.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count piatti',
+      one: '1 piatto',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'quei piatti',
+      one: 'quel piatto',
+    );
+    return '\"$name\" è usato in $_temp0: rimuovilo prima da $_temp1.';
   }
 
   @override
@@ -776,7 +800,13 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String dishWeeksAgo(int count) {
-    return '$count settimane fa';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count settimane fa',
+      one: '1 settimana fa',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -804,7 +834,13 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String surpriseMePartial(int filled, int total) {
-    return 'Riempiti $filled su $total giorni. Non ci sono abbastanza piatti disponibili.';
+    String _temp0 = intl.Intl.pluralLogic(
+      filled,
+      locale: localeName,
+      other: 'Riempiti $filled giorni',
+      one: 'Riempito 1 giorno',
+    );
+    return '$_temp0 su $total. Non ci sono abbastanza piatti disponibili.';
   }
 
   @override

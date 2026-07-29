@@ -373,7 +373,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String tagsInUse(String name, int count) {
-    return '\"$name\" is used in $count dishes: remove it from those dishes first.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count dishes',
+      one: '1 dish',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'those dishes',
+      one: 'that dish',
+    );
+    return '\"$name\" is used in $_temp0: remove it from $_temp1 first.';
   }
 
   @override
@@ -426,7 +438,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String ingredientsUsedInCount(String name, int count) {
-    return '\"$name\" is used in $count dishes: remove it from those dishes first.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count dishes',
+      one: '1 dish',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'those dishes',
+      one: 'that dish',
+    );
+    return '\"$name\" is used in $_temp0: remove it from $_temp1 first.';
   }
 
   @override
@@ -771,7 +795,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String dishWeeksAgo(int count) {
-    return '$count weeks ago';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weeks ago',
+      one: '1 week ago',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -799,7 +829,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String surpriseMePartial(int filled, int total) {
-    return 'Filled $filled of $total days. Not enough dishes available.';
+    String _temp0 = intl.Intl.pluralLogic(
+      filled,
+      locale: localeName,
+      other: 'Filled $filled days',
+      one: 'Filled 1 day',
+    );
+    return '$_temp0 of $total. Not enough dishes available.';
   }
 
   @override

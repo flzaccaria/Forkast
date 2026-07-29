@@ -757,7 +757,7 @@ abstract class AppLocalizations {
   /// No description provided for @tagsInUse.
   ///
   /// In it, this message translates to:
-  /// **'\"{name}\" è usato in {count} piatti: rimuovilo prima da quei piatti.'**
+  /// **'\"{name}\" è usato in {count, plural, =1{1 piatto} other{{count} piatti}}: rimuovilo prima da {count, plural, =1{quel piatto} other{quei piatti}}.'**
   String tagsInUse(String name, int count);
 
   /// No description provided for @tagsEmptyHint.
@@ -847,7 +847,7 @@ abstract class AppLocalizations {
   /// No description provided for @ingredientsUsedInCount.
   ///
   /// In it, this message translates to:
-  /// **'\"{name}\" è usato in {count} piatti: rimuovilo prima da quei piatti.'**
+  /// **'\"{name}\" è usato in {count, plural, =1{1 piatto} other{{count} piatti}}: rimuovilo prima da {count, plural, =1{quel piatto} other{quei piatti}}.'**
   String ingredientsUsedInCount(String name, int count);
 
   /// No description provided for @ingredientsDeleted.
@@ -1453,7 +1453,7 @@ abstract class AppLocalizations {
   /// No description provided for @dishWeeksAgo.
   ///
   /// In it, this message translates to:
-  /// **'{count} settimane fa'**
+  /// **'{count, plural, =1{1 settimana fa} other{{count} settimane fa}}'**
   String dishWeeksAgo(int count);
 
   /// No description provided for @dishSortLeastRecent.
@@ -1489,7 +1489,7 @@ abstract class AppLocalizations {
   /// No description provided for @surpriseMePartial.
   ///
   /// In it, this message translates to:
-  /// **'Riempiti {filled} su {total} giorni. Non ci sono abbastanza piatti disponibili.'**
+  /// **'{filled, plural, =1{Riempito 1 giorno} other{Riempiti {filled} giorni}} su {total}. Non ci sono abbastanza piatti disponibili.'**
   String surpriseMePartial(int filled, int total);
 
   /// No description provided for @surpriseMeRegenerate.

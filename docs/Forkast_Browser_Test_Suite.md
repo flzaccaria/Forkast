@@ -63,7 +63,8 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-05a | 🔴 | Primo avvio pulito → apri **Piatti** dopo il seed | Il catalogo piatti è popolato (es. Pasta al ragu', Okonomiyaki…) con portata e ingredienti; le portate (Primo/Secondo/Unico) compaiono nel vocabolario | importer piatti `seed_dishes.dart` (deve girare dopo il seed ingredienti) |
 | BT-05b | 🟡 | Riavvia l'app più volte / apri un secondo device pairato | I piatti **non** si duplicano | idempotenza per `dish.seed_key` |
 | BT-06 | 🟡 | Response del document HTML: header di sicurezza | `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy-Report-Only` presenti; COOP/COEP invariati | P2.2 security headers nel Worker |
-| BT-07 | 🟡 | Console del browser sul primo caricamento | **Zero** violazioni CSP bloccanti (siamo in Report-Only: eventuali report non devono corrispondere a risorse davvero necessarie) prima di passare a enforce | P2.2 CSP tarata su CanvasKit/Supabase/PowerSync |
+| BT-07 | 🟡 | Console del browser sul primo caricamento | **Zero** violazioni CSP bloccanti (siamo in Report-Only: eventuali report non devono corrispondere a risorse davvero necessarie) prima di passare a enforce | P2.2 CSP tarata su CanvasKit/Supabase/PowerSync. Report concreti già trovati: (a) lo script passkeys da release GitHub in `<head>`, fuori allowlist — **risolto**, vedi BT-08 (risorsa da rimuovere, non da allowlistare); (b) `connect-src` verso `https://fonts.gstatic.com` (Flutter carica Roboto/NotoSansSymbols in fetch), **ancora aperto**: va allowlistato o il font va self-hostato prima di passare a enforce |
+| BT-08 | 🔴 | Network al cold start, filtro sugli host esterni | Nessuna richiesta a `github.com` / `release-assets.githubusercontent.com`; solo self, `*.supabase.co`, `*.journeyapps.com`, gstatic. In console `typeof PasskeyAuthenticator === 'object'` (lo stub same-origin è caricato) e la `flutter-view` monta | Script di terze parti bloccante in `<head>` (bundle passkeys da release GitHub, `passkeys` è solo transitivo via supabase_flutter): dipendenza supply-chain/disponibilità a ogni cold start e origine fuori dalla CSP, che avrebbe rotto il boot passando a enforce. **Non basta cancellare il tag**: `PasskeysWeb.registerWith()` gira a ogni boot dal plugin registrant e chiama `PasskeyAuthenticator.init()` incondizionatamente → senza global il boot muore con `TypeError: … reading 'init'` e la `flutter-view` non monta. Sostituito da `web/passkeys_stub.js` (same-origin, coperto da `script-src 'self'`) |
 
 ## 2. Reattività (stesso dispositivo, MAI fare refresh)
 
@@ -99,6 +100,7 @@ Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima 
 | BT-41 | 🟡 | Stessa cosa nelle **righe della Lista** della spesa | Nomi tradotti anche lì | traduzione non applicata ovunque |
 | BT-42 | 🟡 | Stessa cosa nel **selettore ingredienti** dell'editor piatti | Nomi tradotti anche lì | idem |
 | BT-43 | 🟡 | Un ingrediente creato a mano (no seed_key) | Resta invariato in tutte le lingue | name_modified / fallback |
+| BT-44 | 🟡 | Ingrediente usato in **1 solo** piatto → prova a eliminarlo; poi stessa cosa con un ingrediente usato in **2** piatti. Ripeti in IT / EN / DA | Lo snackbar concorda: "usato in 1 piatto" al singolare, "usato in 2 piatti" al plurale, con anche la coda della frase declinata | plurali ICU mancanti in `ingredientsUsedInCount` / `tagsInUse`: stampavano "1 piatti" |
 
 ## 6. Pairing & sync multi-dispositivo (due sessioni)
 

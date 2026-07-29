@@ -35,7 +35,15 @@
   <title>Forkast</title>
   <link rel="manifest" href="manifest.json">
 
-  <script src="https://github.com/corbado/flutter-passkeys/releases/download/2.4.0/bundle.js"></script>
+  <!--
+    Same-origin stub replacing the corbado/flutter-passkeys `bundle.js` <script>
+    that used to be fetched from a GitHub release asset on every cold start.
+    Do NOT re-add that tag: read the header of passkeys_stub.js for the full
+    rationale (and for why the stub cannot just be deleted). Must load before
+    flutter_bootstrap.js, since Flutter's plugin registrant calls into it.
+    See BT-08 in docs/Forkast_Browser_Test_Suite.md.
+  -->
+  <script src="passkeys_stub.js"></script>
 </head>
 <body>
   <!--
