@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/recipe_source.dart';
 import '../../core/week.dart';
 import '../database.dart';
 
@@ -49,13 +50,14 @@ class DishRepository {
 
   static const _uuid = Uuid();
 
-  /// Dish catalog ordered by name, filterable by text, tag, difficulty and
-  /// time estimate (FR-15).
+  /// Dish catalog ordered by name, filterable by text, tag, difficulty, time
+  /// estimate and recipe source (FR-15, FR-35).
   Stream<List<Dish>> watchAll({
     String query = '',
     String? tagId,
     String? difficulty,
     String? timeEstimate,
+    String? recipeSource,
   }) {
     final q = _db.select(_db.dishes)
       ..where((d) => d.householdId.equals(_householdId))
@@ -75,7 +77,30 @@ class DishRepository {
     if (timeEstimate != null) {
       q.where((d) => d.timeEstimate.equals(timeEstimate));
     }
+    if (recipeSource != null) {
+      q.where((d) => d.recipeSource.equals(recipeSource));
+    }
     return q.watch();
+  }
+
+  /// Distinct non-empty `recipe_source` values present in the catalog (FR-35),
+  /// ordered by [compareRecipeSources]. Feeds the catalog's source filter, so a
+  /// site that is not in the curated vocabulary still shows up as soon as one
+  /// dish carries it — no migration, no code change.
+  Stream<List<String>> watchDistinctSources() {
+    final q = _db.selectOnly(_db.dishes, distinct: true)
+      ..addColumns([_db.dishes.recipeSource])
+      ..where(_db.dishes.householdId.equals(_householdId) &
+          _db.dishes.recipeSource.isNotNull());
+    return q.watch().map((rows) {
+      final sources = rows
+          .map((r) => r.read(_db.dishes.recipeSource))
+          .whereType<String>()
+          .where((s) => s.isNotEmpty)
+          .toList()
+        ..sort(compareRecipeSources);
+      return sources;
+    });
   }
 
   /// Dishes with their resolved tags for the catalog list view.
@@ -88,12 +113,14 @@ class DishRepository {
     String? tagId,
     String? difficulty,
     String? timeEstimate,
+    String? recipeSource,
   }) {
     final dishStream = watchAll(
       query: query,
       tagId: tagId,
       difficulty: difficulty,
       timeEstimate: timeEstimate,
+      recipeSource: recipeSource,
     );
     final tagTable = _db.tags;
     final dtTable = _db.dishTags;
@@ -190,12 +217,14 @@ class DishRepository {
     String? tagId,
     String? difficulty,
     String? timeEstimate,
+    String? recipeSource,
   }) {
     final dishTagStream = watchAllWithTags(
       query: query,
       tagId: tagId,
       difficulty: difficulty,
       timeEstimate: timeEstimate,
+      recipeSource: recipeSource,
     );
     final lastPlannedStream = watchLastPlannedMap();
 
@@ -267,6 +296,7 @@ class DishRepository {
     String? difficulty,
     String? timeEstimate,
     String? recipeUrl,
+    String? recipeSource,
   }) async {
     final now = DateTime.now().toUtc();
     final dishId = _uuid.v4();
@@ -280,6 +310,7 @@ class DishRepository {
               difficulty: Value(difficulty),
               timeEstimate: Value(timeEstimate),
               recipeUrl: Value(recipeUrl),
+              recipeSource: Value(recipeSource),
               nameModified: const Value(false),
               createdAt: now,
               updatedAt: now,
@@ -329,6 +360,7 @@ class DishRepository {
     Value<String?> difficulty = const Value.absent(),
     Value<String?> timeEstimate = const Value.absent(),
     Value<String?> recipeUrl = const Value.absent(),
+    Value<String?> recipeSource = const Value.absent(),
   }) async {
     final now = DateTime.now().toUtc();
     await _db.transaction(() async {
@@ -338,6 +370,7 @@ class DishRepository {
             difficulty: difficulty,
             timeEstimate: timeEstimate,
             recipeUrl: recipeUrl,
+            recipeSource: recipeSource,
             updatedAt: Value(now),
           ));
       await (_db.delete(_db.dishIngredients)

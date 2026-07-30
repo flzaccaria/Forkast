@@ -164,6 +164,13 @@ class AppLocalizationsDa extends AppLocalizations {
   String get dishEditorRecipeUrl => 'Opskriftslink';
 
   @override
+  String get dishEditorRecipeSource => 'Kilde';
+
+  @override
+  String get dishEditorRecipeSourceHelper =>
+      'Hvor opskriften kommer fra (side eller samling)';
+
+  @override
   String get dishEditorInvalidRecipeUrl =>
       'Ugyldigt link: brug en http(s)-adresse.';
 

@@ -109,6 +109,7 @@ void main() {
         difficulty TEXT,
         time_estimate TEXT,
         recipe_url TEXT,
+        recipe_source TEXT,
         seed_key TEXT,
         name_modified INTEGER DEFAULT 0,
         always_in_list INTEGER DEFAULT 0,

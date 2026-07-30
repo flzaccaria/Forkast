@@ -55,6 +55,8 @@
   "dishEditorEditTitle": "Rediger ret",
   "dishEditorNameLabel": "Navn på ret",
   "dishEditorRecipeUrl": "Opskriftslink",
+  "dishEditorRecipeSource": "Kilde",
+  "dishEditorRecipeSourceHelper": "Hvor opskriften kommer fra (side eller samling)",
   "dishEditorInvalidRecipeUrl": "Ugyldigt link: brug en http(s)-adresse.",
   "dishEditorNameRequired": "Indtast retnavnet",
   "dishEditorInvalidQty": "Ugyldig mængde for {name}",

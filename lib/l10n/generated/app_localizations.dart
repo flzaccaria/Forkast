@@ -388,6 +388,18 @@ abstract class AppLocalizations {
   /// **'Link alla ricetta'**
   String get dishEditorRecipeUrl;
 
+  /// No description provided for @dishEditorRecipeSource.
+  ///
+  /// In it, this message translates to:
+  /// **'Sorgente'**
+  String get dishEditorRecipeSource;
+
+  /// No description provided for @dishEditorRecipeSourceHelper.
+  ///
+  /// In it, this message translates to:
+  /// **'Da dove viene la ricetta (sito o raccolta)'**
+  String get dishEditorRecipeSourceHelper;
+
   /// No description provided for @dishEditorInvalidRecipeUrl.
   ///
   /// In it, this message translates to:

@@ -14,6 +14,7 @@ import 'data/bootstrap.dart';
 import 'data/database.dart';
 import 'data/open_database.dart';
 import 'data/powersync_connector.dart';
+import 'data/import_recipes.dart';
 import 'data/repositories/ingredient_repository.dart';
 import 'data/seed_catalog.dart';
 import 'data/seed_dishes.dart';
@@ -98,11 +99,19 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     // Seed the ingredient catalog first, then the dishes that reference it by
     // name. Chained so dish resolution always sees a populated catalog; the
     // whole chain is fire-and-forget so it never blocks startup.
+    //
+    // The CSV recipe import (FR-36) is the last link and is a DIFFERENT kind of
+    // step: the two seeds above are run-once per household (gated by
+    // `household.seeded_at`), while this one is repeatable and idempotent per
+    // row, so shipping a new batch of curated recipes only means shipping new
+    // CSV rows. It must run after the ingredient seed because recipes resolve
+    // ingredients by name.
     unawaited(() async {
       await seedCatalogIfNeeded(db, householdId);
       await backfillSeedKeys(db, householdId);
       await backfillRoundingKind(db, householdId);
       await seedDishesIfNeeded(db, householdId);
+      await importRecipesSafely(db, householdId);
     }());
 
     await SeedNameResolver.instance.load();

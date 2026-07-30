@@ -55,6 +55,8 @@
   "dishEditorEditTitle": "Edit dish",
   "dishEditorNameLabel": "Dish name",
   "dishEditorRecipeUrl": "Recipe link",
+  "dishEditorRecipeSource": "Source",
+  "dishEditorRecipeSourceHelper": "Where the recipe comes from (site or collection)",
   "dishEditorInvalidRecipeUrl": "Invalid link: use an http(s) address.",
   "dishEditorNameRequired": "Enter the dish name",
   "dishEditorInvalidQty": "Invalid quantity for {name}",

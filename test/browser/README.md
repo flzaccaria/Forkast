@@ -1,6 +1,6 @@
 # Smoke set automatizzato
 
-Automazione dei casi **SM-1 … SM-13** di `docs/Forkast_Browser_Test_Suite.md`.
+Automazione dei casi **SM-1 … SM-14** di `docs/Forkast_Browser_Test_Suite.md`.
 La checklist manuale resta la fonte di verità: qui c'è la parte che conviene far
 girare da sola a ogni deploy.
 
@@ -50,15 +50,12 @@ esecuzioni"** in fondo a `docs/Forkast_Browser_Test_Suite.md`.
 della run; trace, video e screenshot dei fail restano come artefatto per 14
 giorni.
 
-**Per ora gira solo su `workflow_dispatch`** (Actions → "Browser smoke set" →
-Run workflow). Calibrazione chiusa e prima run in CI verde: l'aggancio automatico
-si può abilitare quando vuoi. L'aggancio via `workflow_run` al workflow `Deploy web to Cloudflare
-Workers` è già scritto e commentato nel file: quando un run manuale è verde,
-decommenta il blocco `workflow_run`, il gate `if:` sul job e la riga
-`FORKAST_BUILD` (sono tre punti, tutti marcati con un commento).
+Trigger: `workflow_run` sul workflow `Deploy web to Cloudflare Workers` — gira
+dopo ogni deploy **riuscito** — più `workflow_dispatch` per i lanci a mano
+(Actions → "Browser smoke set" → Run workflow, con URL e pulizia
+parametrizzabili). Calibrazione chiusa, prima run in CI verde.
 
-Anche una volta agganciato non blocca il deploy — a quel punto è già avvenuto.
-Serve a dirti di guardare.
+Non blocca il deploy — a quel punto è già avvenuto. Serve a dirti di guardare.
 
 Note sulla meccanica del workflow, per non "semplificarle" via:
 
@@ -90,6 +87,13 @@ Il fallimento è esplicito e con un messaggio che lo dice, non un timeout muto.
 
 La suite è stata fatta girare contro il deploy: **16/16 verdi** (SM-13 incluso,
 dopo l'applicazione della migration `00024`).
+
+⚠️ **SM-14** (filtro per sorgente ricetta, FR-35) è stato aggiunto insieme alla
+feature e **non è ancora passato per la taratura**: 17 casi in totale, 16
+calibrati. Se fallisce alla prima run su un deploy che contiene la migration
+`00025`, controlla il ruolo semantico dei chip del foglio filtri prima di
+chiamarla regressione — il locator prova già `checkbox` e `button` — e aggiorna
+questa nota con l'esito.
 
 Quello che la taratura ha insegnato sull'albero semantico di Flutter — è la
 mappa da rileggere se una release di Flutter cambia il markup e mezza suite
@@ -135,10 +139,13 @@ sincronizzazione sulla superficie nuova**.
 - Dove la superficie nuova *ha* una ricerca (il picker ingredienti), si punta per
   ruolo — `getByRole('searchbox', { name: 'Cerca un ingrediente' })` — e la
   corsa sparisce del tutto.
-- Il conteggio degli input è un ottimo oracolo: nell'editor piatto si passa da 2
-  campi a 3 quando la riga ingrediente è aggiunta (l'editor **non** espone il
+- Il conteggio degli input è un ottimo oracolo: nell'editor piatto si passa da 3
+  campi a 4 quando la riga ingrediente è aggiunta (l'editor **non** espone il
   nome dell'ingrediente nell'albero semantico, quindi cercarlo per nome non
-  funziona).
+  funziona). Il numero è **accoppiato ai campi dell'editor**: era 2→3 finché
+  c'erano solo nome e URL ricetta, ed è diventato 3→4 col campo "Sorgente"
+  (FR-35). Chi aggiunge un campo lo aggiorna in `smoke.spec.ts`, altrimenti SM-7
+  scrive la quantità nel campo sbagliato e muore più tardi, sul salvataggio.
 - Gli helper "bottone senza nome" vanno **scoperti dentro il contenitore giusto**:
   sulla schermata cena l'ultimo bottone anonimo è la ✕ che rimuove il piatto, non
   il `+` dei commensali. Lo stepper si cerca dentro `role="alertdialog"`,
@@ -159,14 +166,40 @@ Ogni run:
 - ci semina il catalogo standard (~190 ingredienti + piatti seed);
 - aggiunge un ingrediente e un piatto con prefisso `[QA]` e un suffisso per run.
 
-Quindi **girare questa suite contro produzione accumula household orfani**. Due
-opzioni, in ordine di preferenza:
+Il prefisso `[QA]` sui nomi serve a rendere i residui riconoscibili — ed è
+esattamente il segnale su cui si basa la pulizia.
 
-1. puntare `FORKAST_URL` a un deploy di staging con il proprio progetto Supabase;
-2. tenere produzione e prevedere una pulizia periodica degli household senza
-   attività (una query su `household` senza `membership` recente).
+### Pulizia automatica
 
-Il prefisso `[QA]` sui nomi serve proprio a rendere i residui riconoscibili.
+`scripts/cleanup_qa_households.sql` rimuove gli household orfani. Gira da solo
+come ultimo step del workflow (`if: always()`, quindi anche quando i test
+falliscono — un run fallito lascia comunque l'household).
+
+```bash
+psql "$SUPABASE_DB_URL" -f scripts/cleanup_qa_households.sql                  # dry-run
+psql "$SUPABASE_DB_URL" -v apply=true -f scripts/cleanup_qa_households.sql    # cancella
+```
+
+Cancella un household solo se valgono **tutte e tre**: contiene un ingrediente o
+un piatto `[QA]%`; ha **al massimo una** membership (un household di famiglia
+appaiato ne ha ≥2, quindi è escluso per costruzione); ed è più vecchio di 2 ore
+(`-v min_age_hours=N`). Quest'ultima condizione significa che **un run non
+pulisce sé stesso**, ma il residuo dei run precedenti: è voluto, ed è ciò che
+rende impossibile che due run concorrenti si cancellino l'household a vicenda.
+
+C'è un cap di sicurezza (`-v max_delete=N`, default 50): se il predicato dovesse
+allargarsi per un errore futuro, lo script si ferma invece di svuotare il
+database di famiglia. E un tripwire: se compare una tabella con `household_id`
+non presente nell'ordine di cancellazione, aborta nominandola invece di lasciare
+righe orfane.
+
+⚠️ **Limite noto**: un run che muore **prima di SM-5** non crea nessun marcatore
+`[QA]`, quindi il suo household resta e va rimosso a mano. È deliberato — il
+marcatore è l'unico segnale sicuro; un'euristica più larga rischierebbe di
+cancellare il dispositivo appena bootstrappato di un utente vero.
+
+Resta comunque preferibile puntare `FORKAST_URL` a un deploy di staging con il
+proprio progetto Supabase, quando ne avrai uno.
 
 ## Cosa resta manuale
 

@@ -47,12 +47,13 @@ Prima di dare colpa al codice, conferma che il browser serve la build nuova:
 | **SM-11** | Cambia ospiti 4→6 → Lista | Quantità riscalate senza refresh | ospiti → riscalo reattivo |
 | **SM-12** | Apri l'app → tab attivo | Il tab attivo è **Piano** (non Ingredienti) | default landing tab (v0.7) |
 | **SM-13** | Pianifica una cena di **domenica** → aspetta ~15s (un giro di sync) | Il piatto è ancora lì | `plan_day.day_of_week` con `CHECK 0..6` contro la convenzione client `DateTime.weekday` 1..7 → la domenica veniva rifiutata, saltata come errore fatale e revocata dal sync-down (fix: migration 00024) |
+| **SM-14** | Crea il piatto di SM-7 con sorgente `Giallo Zafferano` → Piatti → filtri → "Sorgente" → `GialloZafferano` → Conferma | Il badge sorgente compare sulla riga con la label curata; col filtro attivo resta **solo** quel piatto ("1 piatto") | FR-35: `recipe_source` non persistito (migration `00025` non applicata), canonicalizzazione assente (una fonte → due chip) o filtro ignorato. ⚠️ **Non ancora calibrato** su un deploy reale — vedi nota sotto |
 
 Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima di testare le feature.
 
 ### Versione automatizzata dello smoke set
 
-Lo SMOKE SET esiste anche come suite Playwright in **[`test/browser/`](../test/browser/)** — stessi 13 ID nei
+Lo SMOKE SET esiste anche come suite Playwright in **[`test/browser/`](../test/browser/)** — stessi 14 ID nei
 titoli dei test, più BT-06/07/08 e il freshness gate. Non sostituisce questa tabella: la esegue.
 
 ```bash
@@ -71,7 +72,11 @@ diventano assert sugli header e sugli status invece di letture a occhio della ta
 ⚠️ **Due cose da sapere prima di fidarsi del verde:**
 
 - **Calibrata sul deploy il 29/07/2026: 16/16 verdi**, SM-13 incluso dopo l'applicazione della migration
-  `00024`. Un FAIL ora è una regressione, non rumore di taratura. ⚠️ I casi che scrivono in un campo puntato
+  `00024`. Un FAIL ora è una regressione, non rumore di taratura — **con una eccezione dichiarata**: **SM-14**
+  (filtro per sorgente, FR-35) è stato aggiunto insieme alla feature e **non è ancora stato eseguito su un
+  deploy**, quindi il totale passa a 17 casi di cui 16 calibrati. Se SM-14 fallisce alla prima run, prima di
+  chiamarla regressione verifica il ruolo semantico dei chip del foglio filtri (il locator copre già
+  `button`↔`checkbox`) e aggiorna questa nota con l'esito. ⚠️ I casi che scrivono in un campo puntato
   **per posizione** hanno bisogno di un punto di sincronizzazione sulla superficie appena aperta: senza, in
   locale passano e su un runner CI (più lento) scrivono nella schermata sottostante — è così che SM-7 si è
   schiantato alla prima run su GitHub. Dettagli e regola in `test/browser/README.md`. Le convenzioni dell'albero semantico Flutter su cui poggiano i selettori
@@ -84,15 +89,30 @@ diventano assert sugli header e sugli status invece di letture a occhio della ta
   compare al primo caricamento — quindi BT-07 giudica solo lo snapshot dei log di boot e stampa le altre come
   nota. Da identificare con una build con source map.
 - **Ogni run crea un household nuovo** sul progetto Supabase puntato dal build, con ingrediente e piatto marcati
-  `[QA]`. Girarla contro produzione accumula household orfani.
+  `[QA]`. Li rimuove `scripts/cleanup_qa_households.sql`, che gira come ultimo step del workflow (anche quando i
+  test falliscono: un run fallito lascia comunque l'household). Cancella solo se valgono tutte e tre le
+  condizioni — marcatore `[QA]`, **al massimo una** membership (una casa appaiata ne ha ≥2), età > 2h — quindi
+  un run non pulisce sé stesso ma il residuo dei precedenti. Un run morto **prima di SM-5** non lascia
+  marcatori: quello va rimosso a mano.
+- ⚠️ **Da quando il batch FR-36 è popolato, un household vergine non è più leggero.** Ogni run fa bootstrap →
+  seed → **import di ~2.800 ricette (~33.000 righe)**, che finiscono nella coda di upload verso Supabase. Due
+  conseguenze da tenere d'occhio: (a) SM-5/SM-6 osservano la coda di upload, e una coda satura di ricette può
+  rallentarli fin quasi al timeout — se cominciano a fallire in modo intermittente, questa è la prima cosa da
+  guardare, non una regressione di sync; (b) la pulizia `[QA]` ora cancella decine di migliaia di righe per
+  household (l'ordine di `household_tables_delete_order()` regge, ma è più lenta). Se diventa un problema,
+  la leva è rigenerare il batch più piccolo — `dart run tool/gz_import.dart --max-per-portata N --apply` — o
+  puntare la suite a un progetto Supabase di staging.
 
-In CI: `.github/workflows/browser-smoke.yml`, per ora **solo `workflow_dispatch`** (Actions → Run workflow).
-L'aggancio automatico via `workflow_run` al deploy del Worker è già scritto e commentato nel file: si riabilita
-quando la calibrazione è chiusa. Non blocca il deploy — a quel punto è già avvenuto.
+In CI: `.github/workflows/browser-smoke.yml`, agganciato via `workflow_run` al deploy del Worker (gira solo sui
+deploy riusciti) più `workflow_dispatch` per i lanci manuali. Non blocca il deploy — a quel punto è già avvenuto.
 
 Restano **manuali** e non automatizzati: il pairing multi-dispositivo (BT-50…54), BT-51 (QR col telefono),
-BT-72 ("Aggiungi a Home"), BT-202 (cambio giorno a mezzanotte, richiede di manipolare l'orologio) e lo strato
-HTTP di BT-55…60b (già coperti a livello Postgres da `supabase/tests/`).
+BT-72 ("Aggiungi a Home"), BT-202 (cambio giorno a mezzanotte, richiede di manipolare l'orologio), lo strato
+HTTP di BT-55…60b (già coperti a livello Postgres da `supabase/tests/`) e l'**import ricette da CSV**
+(BT-235…242): BT-236 richiede due dispositivi abbinati e più riavvii, BT-241/242 vogliono un profilo pulito e
+il tempo di un import completo — tutte cose fuori dalla portata dello smoke set, che deve restare di ~5 minuti.
+Il meccanismo è comunque coperto a livello unit (`test/data/import_recipes_test.dart`, che importa **l'intero
+batch spedito** in un database) e i CSV committati sono validati da `seed_integrity_test`.
 
 ---
 
@@ -359,6 +379,24 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-225 | 🟡 | Su Device A aggiungi una voce → osserva l'**occhio** su Device B | L'evento appare anche su B (log condiviso household) | FR-34: sync del log |
 | BT-226 | 🟡 | Elimina l'ingrediente di una voce loggata → riapri l'audit log | L'evento resta **leggibile** grazie allo snapshot di nome/quantità | FR-34: snapshot durevole |
 | BT-227 | ⚪ | Cambia il piano (rigenerazione automatica) e spunta/de-spunta voci | **Nessun** evento generato dalla churn automatica né da check/uncheck | FR-34: ambito limitato alle azioni utente |
+
+## Sorgente ricetta e import CSV (Addendum import ricette, FR-35/36)
+
+| ID | Pri | Passi | Atteso | Previene |
+| --- | --- | --- | --- | --- |
+| BT-230 | 🟡 | Editor piatto → compila "Sorgente" con `Giallo Zafferano` → salva → riapri il piatto | Il campo mostra `GialloZafferano` (label curata) e nel catalogo il piatto porta un **badge sorgente** con l'icona libro | FR-35: `recipe_source` non persistito / migration `00025` non applicata |
+| BT-231 | 🟡 | Ripeti su un secondo piatto scrivendo `giallozafferano`, e su un terzo scrivendo `Ricette di mamma` | I primi due finiscono sullo **stesso** valore (un solo chip nel filtro); il terzo compare come sorgente propria, senza migrazione | FR-35: vocabolario estensibile + canonicalizzazione (`giallo-zafferano` ≠ `GialloZafferano` produrrebbe due filtri per la stessa fonte) |
+| BT-232 | 🔴 | Piatti → filtri → sezione "Sorgente" → seleziona una sorgente → Conferma | Restano **solo** i piatti di quella sorgente (i piatti senza sorgente sono esclusi); il badge "filtri attivi" si accende e "Azzera filtri" lo svuota | FR-35: filtro per sorgente |
+| BT-233 | 🟡 | Con **nessun** piatto dotato di sorgente, apri i filtri Piatti | La sezione "Sorgente" **non compare** (niente sezione vuota) | FR-35: opzioni derivate dal catalogo (`watchDistinctSources`) |
+| BT-234 | 🟡 | Piatto con sorgente **e** URL → tap sull'icona di apertura | Si apre la ricetta originale nel browser esterno; la sorgente resta solo un'etichetta | FR-35: sorgente e link sono complementari, non alternativi |
+| BT-235 | 🔴 | Su un household **già seedato** (app usata da giorni), avvia una build che spedisce il batch → attendi l'import → apri Piatti | Compaiono ~2.800 ricette con portata/difficoltà/tempo e badge `GialloZafferano`; il catalogo pre-esistente è **intatto** e il seed run-once **non** viene rieseguito | FR-36: import slegato da `household.seeded_at` |
+| BT-241 | 🔴 | Primo avvio su profilo pulito con il batch completo: osserva l'app durante l'import (~33.000 righe) | L'app resta **usabile** (l'import è fire-and-forget, non blocca il primo frame); i piatti compaiono progressivamente; nessun freeze della UI | import in `batch()` invece che riga per riga: con insert singole su web sarebbero decine di migliaia di round-trip al worker SQLite e l'avvio resterebbe occupato per minuti |
+| BT-242 | 🟡 | Dopo l'import, Supabase → tabella `dish`: conta le righe; poi osserva un **secondo dispositivo** abbinato | Le ricette arrivano su Supabase e in sync-down sul secondo device senza errori in coda (la coda regge ~33k righe; può volerci parecchio) | volume del batch: coda di upload PowerSync bloccata o errori fatali che saltano righe |
+| BT-236 | 🔴 | Riavvia l'app 2-3 volte, poi ripeti su un secondo dispositivo abbinato | Le ricette importate **non si duplicano** (né in locale né su Supabase), nemmeno con due dispositivi che importano lo stesso batch offline | FR-36: idempotenza per `(household_id, seed_key)` + id deterministico (con id random due dispositivi creerebbero due copie). **Manuale, non automatizzabile**: richiede due dispositivi abbinati e più riavvii |
+| BT-237 | 🟡 | Apri una ricetta importata "per 6" nell'editor | Le quantità mostrate sono in **base 4** (es. 300 g nel CSV → 200 g), e la nota "Le quantità sono per 4 persone" è coerente | FR-36: riscalo `× 4/dosi_per` + arrotondamento centralizzato |
+| BT-238 | 🟡 | Se il batch cita un ingrediente nuovo, apri Ingredienti dopo l'import | L'ingrediente esiste **una sola volta**, con reparto e unità dal seed (non "Senza reparto", non unità libera) | FR-36: creazione ingredienti mancanti, idempotente per `seed_key` |
+| BT-239 | 🟡 | Rinomina una ricetta importata → riavvia l'app | Il nome modificato **resta** (l'import non sovrascrive una riga esistente) | FR-36(e): piatti importati normali ed editabili |
+| BT-240 | ⚪ | Build con un batch volutamente rotto (unità fuori enum o `dosi_per=0`) → avvia | L'app **parte normalmente**; in console compare "Import ricette non valido" con l'elenco dei problemi e **nessuna** riga scritta | FR-36: errore esplicito, validazione prima della transazione, import non fatale all'avvio |
 
 ## Storico esecuzioni (compila a ogni giro)
 

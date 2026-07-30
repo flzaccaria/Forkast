@@ -6,6 +6,7 @@ import '../../core/dish_enums.dart';
 import '../../core/display_name.dart';
 import '../../core/l10n_enums.dart';
 import '../../core/qty_format.dart';
+import '../../core/recipe_source.dart';
 import '../../core/recipe_url.dart';
 import '../../data/database.dart';
 import '../../data/repositories/dish_repository.dart';
@@ -34,6 +35,7 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
 
   final _nameController = TextEditingController();
   final _recipeUrlController = TextEditingController();
+  final _recipeSourceController = TextEditingController();
   final _rows = <_IngredientRow>[];
   String? _portataId;
   Difficulty? _difficulty;
@@ -70,6 +72,11 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
     setState(() {
       _nameController.text = dish?.name ?? '';
       _recipeUrlController.text = dish?.recipeUrl ?? '';
+      // Show the curated label ("GialloZafferano"), not the stored slug; it is
+      // re-normalized to the slug on save (FR-35).
+      final source = dish?.recipeSource;
+      _recipeSourceController.text =
+          source == null || source.isEmpty ? '' : recipeSourceLabel(source);
       _difficulty = Difficulty.tryParse(dish?.difficulty);
       _timeEstimate = TimeEstimate.tryParse(dish?.timeEstimate);
       for (final r in rows) {
@@ -95,6 +102,7 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
   void dispose() {
     _nameController.dispose();
     _recipeUrlController.dispose();
+    _recipeSourceController.dispose();
     for (final r in _rows) {
       r.qtyController.dispose();
     }
@@ -178,6 +186,9 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
 
     final rawUrl = _recipeUrlController.text.trim();
     final recipeUrl = rawUrl.isEmpty ? null : rawUrl;
+    // Stored as a canonical slug so "GialloZafferano", "Giallo Zafferano" and
+    // "giallozafferano" all land on one filter value (FR-35).
+    final recipeSource = recipeSourceKey(_recipeSourceController.text);
 
     setState(() => _saving = true);
     try {
@@ -188,7 +199,8 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
             tagIds: tagIds,
             difficulty: Value(_difficulty?.dbValue),
             timeEstimate: Value(_timeEstimate?.dbValue),
-            recipeUrl: Value(recipeUrl));
+            recipeUrl: Value(recipeUrl),
+            recipeSource: Value(recipeSource));
       } else {
         await _dishRepo.create(
             name: name,
@@ -196,7 +208,8 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
             tagIds: tagIds,
             difficulty: _difficulty?.dbValue,
             timeEstimate: _timeEstimate?.dbValue,
-            recipeUrl: recipeUrl);
+            recipeUrl: recipeUrl,
+            recipeSource: recipeSource);
       }
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
@@ -282,6 +295,20 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
             ),
             keyboardType: TextInputType.url,
             onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 16),
+
+          // Recipe provenance (FR-35). Free text on purpose: the vocabulary is
+          // controlled but extensible, so a new site never needs a migration.
+          // The value is slugified on save and rendered back as its label.
+          TextField(
+            controller: _recipeSourceController,
+            decoration: InputDecoration(
+              labelText: l.dishEditorRecipeSource,
+              helperText: l.dishEditorRecipeSourceHelper,
+              hintText: knownRecipeSources.values.first,
+            ),
+            textCapitalization: TextCapitalization.words,
           ),
           const SizedBox(height: 24),
 

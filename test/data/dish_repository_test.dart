@@ -23,7 +23,7 @@ void main() {
       created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE dish (
       id TEXT PRIMARY KEY, household_id TEXT, name TEXT,
-      difficulty TEXT, time_estimate TEXT, recipe_url TEXT,
+      difficulty TEXT, time_estimate TEXT, recipe_url TEXT, recipe_source TEXT,
       seed_key TEXT, name_modified INTEGER DEFAULT 0,
       always_in_list INTEGER DEFAULT 0, default_qty REAL,
       created_at TEXT, updated_at TEXT)''');
@@ -219,5 +219,59 @@ void main() {
     );
     final updated = await repo.getDish(id);
     expect(updated!.recipeUrl, isNull);
+  });
+
+  group('recipe_source (FR-35)', () {
+    Future<String> createWithSource(String name, String? source) async {
+      await seedIngredient(name);
+      return repo.create(
+        name: name,
+        ingredients: [DishIngredientDraft(ingredientId: name, qtyBase4: 100)],
+        recipeSource: source,
+      );
+    }
+
+    test('is saved, retrieved and clearable', () async {
+      final id = await createWithSource('lasagne', 'giallozafferano');
+      expect((await repo.getDish(id))!.recipeSource, 'giallozafferano');
+
+      await repo.update(id,
+          name: 'lasagne',
+          ingredients: [
+            DishIngredientDraft(ingredientId: 'lasagne', qtyBase4: 100)
+          ],
+          recipeSource: const Value(null));
+      expect((await repo.getDish(id))!.recipeSource, isNull);
+    });
+
+    test('watchAll filtered by source returns only those recipes', () async {
+      await createWithSource('lasagne', 'giallozafferano');
+      await createWithSource('tiramisu', 'misya');
+      await createWithSource('pastina', null);
+
+      final gz = await repo.watchAll(recipeSource: 'giallozafferano').first;
+      expect(gz.map((d) => d.name), ['lasagne']);
+
+      final misya = await repo.watchAll(recipeSource: 'misya').first;
+      expect(misya.map((d) => d.name), ['tiramisu']);
+
+      // No filter → everything, including the source-less dish.
+      expect(await repo.watchAll().first, hasLength(3));
+    });
+
+    test('watchDistinctSources lists each source once, curated first', () async {
+      await createWithSource('lasagne', 'giallozafferano');
+      await createWithSource('ragu', 'giallozafferano');
+      await createWithSource('torta', 'ricette-di-mamma');
+      await createWithSource('pastina', null);
+
+      expect(await repo.watchDistinctSources().first,
+          ['giallozafferano', 'ricette-di-mamma']);
+    });
+
+    test('watchDistinctSources is empty when no dish carries a source', () async {
+      await createWithSource('pastina', null);
+      expect(await repo.watchDistinctSources().first, isEmpty);
+    });
   });
 }

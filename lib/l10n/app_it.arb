@@ -55,6 +55,8 @@
   "dishEditorEditTitle": "Modifica piatto",
   "dishEditorNameLabel": "Nome del piatto",
   "dishEditorRecipeUrl": "Link alla ricetta",
+  "dishEditorRecipeSource": "Sorgente",
+  "dishEditorRecipeSourceHelper": "Da dove viene la ricetta (sito o raccolta)",
   "dishEditorInvalidRecipeUrl": "Link non valido: usa un indirizzo http(s).",
   "dishEditorNameRequired": "Inserisci il nome del piatto",
   "dishEditorInvalidQty": "Quantità non valida per {name}",

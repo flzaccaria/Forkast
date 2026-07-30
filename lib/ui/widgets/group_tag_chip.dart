@@ -2,18 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// The three dish tag groups (FR-14): a small group icon is the primary way
-/// to tell them apart on a chip, since labels can collide across groups
-/// (e.g. "Medio" exists in both Difficoltà and Tempo) — colour alone isn't
-/// reliable (colourblind users, dark/light theme) so the icon carries the
-/// meaning and any tint is only secondary.
-enum TagGroupKind { portata, difficolta, tempo }
+/// The dish chip groups — portata/difficoltà/tempo (FR-14) plus the recipe
+/// source (FR-35): a small group icon is the primary way to tell them apart on
+/// a chip, since labels can collide across groups (e.g. "Medio" exists in both
+/// Difficoltà and Tempo) — colour alone isn't reliable (colourblind users,
+/// dark/light theme) so the icon carries the meaning and any tint is only
+/// secondary.
+enum TagGroupKind { portata, difficolta, tempo, sorgente }
 
 extension TagGroupKindIcon on TagGroupKind {
   IconData get icon => switch (this) {
         TagGroupKind.portata => Icons.restaurant_menu_outlined,
         TagGroupKind.difficolta => Icons.speed_outlined,
         TagGroupKind.tempo => Icons.schedule_outlined,
+        TagGroupKind.sorgente => Icons.menu_book_outlined,
       };
 }
 

@@ -3,9 +3,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forkast/core/dish_enums.dart';
+import 'package:forkast/core/recipe_source.dart';
 import 'package:forkast/core/reparto.dart';
 import 'package:forkast/core/unit.dart';
+import 'package:forkast/data/import_recipes.dart';
 import 'package:forkast/data/seed_catalog.dart';
+import 'package:forkast/data/seed_dishes.dart' show dishSeedKey;
 
 /// Cross-checks the committed seed assets against each other and against the
 /// app's enums, so a broken seed can never reach a device.
@@ -117,6 +120,74 @@ void main() {
           .map((m) => '${m.dish} -> ${m.ingredient}')
           .toSet();
       expect(unknown, isEmpty, reason: 'mapping references unknown ingredients: $unknown');
+    });
+  });
+
+  // FR-36: the curated recipe-import batch (a *separate* asset pair from the
+  // run-once seed above) must be valid before it can reach a device. The
+  // importer's own validator is the oracle, so this group can never drift from
+  // the rules the import actually enforces — units in the enum, reparto present,
+  // dosi_per > 0, difficoltà/tempo in their enums, http(s) URL, every referenced
+  // ingredient resolvable, unique slug seed_keys, no q.b. with a quantity.
+  group('seed integrity — CSV recipe import (FR-36)', () {
+    final recipes = parseRecipeImportCsv(_read('assets/import_ricette.csv'));
+    final ingredientRows = parseRecipeImportIngredientsCsv(
+        _read('assets/import_ricette_ingredienti.csv'));
+
+    test('the committed batch passes the importer validator', () {
+      final plan = buildRecipeImportPlan(
+        householdId: 'integrity-check',
+        recipes: recipes,
+        ingredientRows: ingredientRows,
+        // Deliberately an EMPTY local catalog: every ingredient a recipe
+        // references must be resolvable from `seed_ingredienti.csv` alone, which
+        // is the stricter check and the one that holds on a fresh device.
+        catalog: const [],
+        seedCatalog: ingredients,
+      );
+      expect(plan.problems, isEmpty,
+          reason: 'assets/import_ricette*.csv is invalid:\n'
+              '${plan.problems.join("\n")}');
+      expect(plan.dishes, hasLength(recipes.length));
+    });
+
+    test('recipe seed_keys do not collide with the seeded dish catalog', () {
+      // A collision is not corruption — the import would skip the recipe as
+      // "already present" — but it silently drops a curated recipe, so it must
+      // be deliberate, never accidental.
+      final seededKeys = dishNames.map(dishSeedKey).toSet();
+      final clashing =
+          recipes.map((r) => r.seedKey).where(seededKeys.contains).toSet();
+      expect(clashing, isEmpty,
+          reason: 'import recipes shadowed by seeded dishes: $clashing');
+    });
+
+    test('no recipe seed_key collides with an INGREDIENT seed_key', () {
+      // `SeedNameResolver` resolves both ingredients and dishes out of ONE
+      // shared seed_key map (assets/seed_translations.json has no type
+      // dimension). A recipe sharing a key with an ingredient would therefore
+      // render the *ingredient's* translated name in en/da — the dish
+      // "Brodo vegetale" would display as "Vegetable stock". Caught here
+      // because it is invisible in Italian, where stored name and translation
+      // coincide.
+      final clashing = recipes
+          .map((r) => r.seedKey)
+          .where(ingredientKeys.contains)
+          .toSet();
+      expect(clashing, isEmpty,
+          reason: 'recipe seed_keys shadowed by ingredient translations: '
+              '$clashing');
+    });
+
+    test('every recipe source normalizes to a stable key', () {
+      final bad = <String>[];
+      for (final r in recipes) {
+        final source = r.recipeSource;
+        if (source == null) continue;
+        final key = recipeSourceKey(source);
+        if (key == null) bad.add('${r.seedKey} -> "$source"');
+      }
+      expect(bad, isEmpty, reason: 'unusable recipe_source values: $bad');
     });
   });
 }

@@ -13,18 +13,10 @@ name: Browser smoke set (Playwright)
 # test/browser/README.md, sezione "Dati creati dai test".
 
 on:
-  # ⚠️ AGGANCIO AUTOMATICO DISATTIVATO — da riabilitare dopo la calibrazione.
-  #
-  #   I selettori di SM-5/7/8/9/10/11 sono dedotti da lib/l10n/app_it.arb e
-  #   lib/ui/app_shell.dart, ma la suite non è mai stata eseguita contro l'app
-  #   live (vedi test/browser/README.md, "Calibrazione: da fare una volta").
-  #   Agganciata così com'è produrrebbe rosso a ogni deploy: rumore che si
-  #   impara a ignorare, cioè l'opposto del segnale che serve.
-  #
-  #   Procedura: Actions → questo workflow → "Run workflow" → sistema i
-  #   `getByRole` che falliscono → quando il run è verde, decommenta il blocco
-  #   `workflow_run` qui sotto E le due righe FORKAST_BUILD marcate più giù.
-  #
+  # Suite calibrata contro il deploy il 29/07/2026 (16/16 verdi). I selettori
+  # dipendono dall'albero semantico di Flutter: se una release ne cambia il
+  # markup mezza suite diventa rossa insieme — la mappa per rimetterla a posto
+  # è in test/browser/README.md, sezione "Calibrazione".
   workflow_run:
     workflows: ["Deploy web to Cloudflare Workers"]
     types: [completed]
@@ -34,11 +26,15 @@ on:
         description: "URL da testare (default: produzione)"
         required: false
         default: "https://forkast.your-subdomain.workers.dev/"
+      cleanup:
+        description: "Rimuovi gli household di QA orfani a fine run"
+        type: boolean
+        required: false
+        default: true
 
 jobs:
   smoke:
-    # Con workflow_run attivo, riattiva anche questo gate perché il run parta
-    # solo sui deploy riusciti:
+    # Su workflow_run gira solo se il deploy è andato a buon fine.
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -52,8 +48,6 @@ jobs:
     # davvero testato.
     env:
       FORKAST_URL: ${{ inputs.url || 'https://forkast.your-subdomain.workers.dev/' }}
-      # Con workflow_run attivo diventa:
-      #   ${{ github.event.workflow_run.head_sha || github.sha }}
       FORKAST_BUILD: ${{ github.event.workflow_run.head_sha || github.sha }}
 
     steps:
@@ -99,6 +93,42 @@ jobs:
             test/browser/results.json
           retention-days: 14
           if-no-files-found: ignore
+
+      # ────────────────────────────────────────────────────────── housekeeping
+      #
+      # Ogni run crea un household nuovo sul progetto Supabase puntato dal
+      # build (context vergine ⇒ nuovo utente anonimo ⇒ bootstrap vero: è il
+      # punto di BT-01/SM-5/SM-6, non un effetto collaterale da eliminare).
+      # Senza pulizia si accumulano indefinitamente.
+      #
+      # `if: always()`: la pulizia deve girare ANCHE quando i test falliscono —
+      # anzi soprattutto, perché un run fallito lascia comunque l'household.
+      #
+      # `continue-on-error: true`: è manutenzione, non il segnale del workflow.
+      # Un problema di connessione al DB non deve mascherare (o simulare) un
+      # esito dello smoke set. Un fallimento resta visibile come ::warning::
+      # nella UI della run, quindi non è silenzioso.
+      - name: Pulizia household di QA
+        if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.cleanup) }}
+        continue-on-error: true
+        working-directory: .
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::warning::SUPABASE_DB_URL non configurato: pulizia saltata, gli household di QA restano."
+            exit 0
+          fi
+
+          command -v psql >/dev/null || {
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          }
+
+          # Dry-run prima, per lasciare a log cosa sta per sparire: se un
+          # giorno il predicato prende di mira qualcosa che non deve, lo si
+          # legge qui invece di ricostruirlo dopo.
+          psql "$SUPABASE_DB_URL" -f scripts/cleanup_qa_households.sql
+          psql "$SUPABASE_DB_URL" -v apply=true -f scripts/cleanup_qa_households.sql
 
       - name: Esito
         if: steps.run.outcome != 'success'

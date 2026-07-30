@@ -124,6 +124,97 @@ void main() {
     });
   });
 
+  // FR-36: the CSV recipe import converts a recipe's own servings to the
+  // base-4 storage convention through the SAME centralized rounding rule.
+  group('scaleToBase4', () {
+    test('a recipe already for 4 is stored unchanged', () {
+      expect(
+          scaleToBase4(
+              qtySource: 320,
+              servings: 4,
+              roundingKind: 'weight',
+              unit: 'g'),
+          320);
+    });
+
+    test('a recipe "per 6" is scaled by 4/6', () {
+      // 300 × 4/6 = 200 exactly.
+      expect(
+          scaleToBase4(
+              qtySource: 300,
+              servings: 6,
+              roundingKind: 'weight',
+              unit: 'g'),
+          200);
+      // 500 × 4/6 = 333.33… → ceil to the nearest 10.
+      expect(
+          scaleToBase4(
+              qtySource: 500,
+              servings: 6,
+              roundingKind: 'weight',
+              unit: 'g'),
+          340);
+    });
+
+    test('a recipe "per 2" is doubled', () {
+      expect(
+          scaleToBase4(
+              qtySource: 150,
+              servings: 2,
+              roundingKind: 'weight',
+              unit: 'g'),
+          300);
+    });
+
+    test('whole units round up, never to a fraction of a piece', () {
+      // 3 eggs for 6 → 2 exactly.
+      expect(
+          scaleToBase4(
+              qtySource: 3, servings: 6, roundingKind: 'whole', unit: 'pz'),
+          2);
+      // 1 egg for 6 → 0.66… → 1 (never 0).
+      expect(
+          scaleToBase4(
+              qtySource: 1, servings: 6, roundingKind: 'whole', unit: 'pz'),
+          1);
+    });
+
+    test('volume and kg keep their own granularity', () {
+      // 500 ml for 6 → 333.33… → 340 ml.
+      expect(
+          scaleToBase4(
+              qtySource: 500,
+              servings: 6,
+              roundingKind: 'volume',
+              unit: 'ml'),
+          340);
+      // 1 kg for 6 → 0.666… → 0.7 kg.
+      expect(
+          scaleToBase4(
+              qtySource: 1, servings: 6, roundingKind: 'weight', unit: 'kg'),
+          0.7);
+    });
+
+    test('a NULL rounding_kind falls back to weight (migration 00012)', () {
+      expect(
+          scaleToBase4(
+              qtySource: 500, servings: 6, roundingKind: null, unit: 'g'),
+          340);
+    });
+
+    test('round-tripping through planning returns the source quantity', () {
+      // A recipe for 6 imported, then planned for 6 guests, must come back to
+      // (at least) what the recipe stated — the two scalings are inverses up to
+      // the single rounding step (FR-2 + FR-11).
+      final base4 = scaleToBase4(
+          qtySource: 300, servings: 6, roundingKind: 'weight', unit: 'g');
+      expect(
+          scaleAndRound(
+              qtyBase4: base4, guests: 6, roundingKind: 'weight', unit: 'g'),
+          300);
+    });
+  });
+
   group('whole rounding for units previously missing from allowlist', () {
     test('1 uovo × 1.5 → 2', () {
       expect(scaleAndRound(

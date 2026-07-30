@@ -16,6 +16,21 @@ String removeDiacritics(String input) {
 String normalizeForSearch(String input) =>
     removeDiacritics(input).toLowerCase();
 
+/// Stable kebab-case slug: accents stripped, lowercased, every run of
+/// non-alphanumeric characters collapsed to a single hyphen, edges trimmed.
+/// E.g. `Pasta al ragu'` → `pasta-al-ragu`, `GialloZafferano` →
+/// `giallozafferano`.
+///
+/// This is the single implementation of the project's slug convention, shared
+/// by the ingredient/dish `seed_key` (L2, `dishSeedKey`) and by
+/// `recipe_source` normalization (FR-35). Changing it changes those keys —
+/// don't.
+String slugify(String input) => removeDiacritics(input)
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+    .replaceAll(RegExp(r'^-+'), '')
+    .replaceAll(RegExp(r'-+$'), '');
+
 const _map = <String, String>{
   // Uppercase accented vowels
   'À': 'A', 'Á': 'A', 'Â': 'A', 'Ã': 'A', 'Ä': 'A',

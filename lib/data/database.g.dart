@@ -1869,6 +1869,12 @@ class $DishesTable extends Dishes with TableInfo<$DishesTable, Dish> {
   late final GeneratedColumn<String> recipeUrl = GeneratedColumn<String>(
       'recipe_url', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _recipeSourceMeta =
+      const VerificationMeta('recipeSource');
+  @override
+  late final GeneratedColumn<String> recipeSource = GeneratedColumn<String>(
+      'recipe_source', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _seedKeyMeta =
       const VerificationMeta('seedKey');
   @override
@@ -1904,6 +1910,7 @@ class $DishesTable extends Dishes with TableInfo<$DishesTable, Dish> {
         difficulty,
         timeEstimate,
         recipeUrl,
+        recipeSource,
         seedKey,
         nameModified,
         createdAt,
@@ -1954,6 +1961,12 @@ class $DishesTable extends Dishes with TableInfo<$DishesTable, Dish> {
       context.handle(_recipeUrlMeta,
           recipeUrl.isAcceptableOrUnknown(data['recipe_url']!, _recipeUrlMeta));
     }
+    if (data.containsKey('recipe_source')) {
+      context.handle(
+          _recipeSourceMeta,
+          recipeSource.isAcceptableOrUnknown(
+              data['recipe_source']!, _recipeSourceMeta));
+    }
     if (data.containsKey('seed_key')) {
       context.handle(_seedKeyMeta,
           seedKey.isAcceptableOrUnknown(data['seed_key']!, _seedKeyMeta));
@@ -1997,6 +2010,8 @@ class $DishesTable extends Dishes with TableInfo<$DishesTable, Dish> {
           .read(DriftSqlType.string, data['${effectivePrefix}time_estimate']),
       recipeUrl: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}recipe_url']),
+      recipeSource: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}recipe_source']),
       seedKey: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}seed_key']),
       nameModified: attachedDatabase.typeMapping
@@ -2021,6 +2036,12 @@ class Dish extends DataClass implements Insertable<Dish> {
   final String? difficulty;
   final String? timeEstimate;
   final String? recipeUrl;
+
+  /// Short slug of the recipe's source site/collection (FR-35), e.g.
+  /// `giallozafferano`. Free text on purpose — the vocabulary in
+  /// `lib/core/recipe_source.dart` is controlled but extensible, so a new
+  /// source never needs a migration.
+  final String? recipeSource;
   final String? seedKey;
   final bool? nameModified;
   final DateTime createdAt;
@@ -2032,6 +2053,7 @@ class Dish extends DataClass implements Insertable<Dish> {
       this.difficulty,
       this.timeEstimate,
       this.recipeUrl,
+      this.recipeSource,
       this.seedKey,
       this.nameModified,
       required this.createdAt,
@@ -2050,6 +2072,9 @@ class Dish extends DataClass implements Insertable<Dish> {
     }
     if (!nullToAbsent || recipeUrl != null) {
       map['recipe_url'] = Variable<String>(recipeUrl);
+    }
+    if (!nullToAbsent || recipeSource != null) {
+      map['recipe_source'] = Variable<String>(recipeSource);
     }
     if (!nullToAbsent || seedKey != null) {
       map['seed_key'] = Variable<String>(seedKey);
@@ -2076,6 +2101,9 @@ class Dish extends DataClass implements Insertable<Dish> {
       recipeUrl: recipeUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(recipeUrl),
+      recipeSource: recipeSource == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recipeSource),
       seedKey: seedKey == null && nullToAbsent
           ? const Value.absent()
           : Value(seedKey),
@@ -2097,6 +2125,7 @@ class Dish extends DataClass implements Insertable<Dish> {
       difficulty: serializer.fromJson<String?>(json['difficulty']),
       timeEstimate: serializer.fromJson<String?>(json['timeEstimate']),
       recipeUrl: serializer.fromJson<String?>(json['recipeUrl']),
+      recipeSource: serializer.fromJson<String?>(json['recipeSource']),
       seedKey: serializer.fromJson<String?>(json['seedKey']),
       nameModified: serializer.fromJson<bool?>(json['nameModified']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -2113,6 +2142,7 @@ class Dish extends DataClass implements Insertable<Dish> {
       'difficulty': serializer.toJson<String?>(difficulty),
       'timeEstimate': serializer.toJson<String?>(timeEstimate),
       'recipeUrl': serializer.toJson<String?>(recipeUrl),
+      'recipeSource': serializer.toJson<String?>(recipeSource),
       'seedKey': serializer.toJson<String?>(seedKey),
       'nameModified': serializer.toJson<bool?>(nameModified),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -2127,6 +2157,7 @@ class Dish extends DataClass implements Insertable<Dish> {
           Value<String?> difficulty = const Value.absent(),
           Value<String?> timeEstimate = const Value.absent(),
           Value<String?> recipeUrl = const Value.absent(),
+          Value<String?> recipeSource = const Value.absent(),
           Value<String?> seedKey = const Value.absent(),
           Value<bool?> nameModified = const Value.absent(),
           DateTime? createdAt,
@@ -2139,6 +2170,8 @@ class Dish extends DataClass implements Insertable<Dish> {
         timeEstimate:
             timeEstimate.present ? timeEstimate.value : this.timeEstimate,
         recipeUrl: recipeUrl.present ? recipeUrl.value : this.recipeUrl,
+        recipeSource:
+            recipeSource.present ? recipeSource.value : this.recipeSource,
         seedKey: seedKey.present ? seedKey.value : this.seedKey,
         nameModified:
             nameModified.present ? nameModified.value : this.nameModified,
@@ -2157,6 +2190,9 @@ class Dish extends DataClass implements Insertable<Dish> {
           ? data.timeEstimate.value
           : this.timeEstimate,
       recipeUrl: data.recipeUrl.present ? data.recipeUrl.value : this.recipeUrl,
+      recipeSource: data.recipeSource.present
+          ? data.recipeSource.value
+          : this.recipeSource,
       seedKey: data.seedKey.present ? data.seedKey.value : this.seedKey,
       nameModified: data.nameModified.present
           ? data.nameModified.value
@@ -2175,6 +2211,7 @@ class Dish extends DataClass implements Insertable<Dish> {
           ..write('difficulty: $difficulty, ')
           ..write('timeEstimate: $timeEstimate, ')
           ..write('recipeUrl: $recipeUrl, ')
+          ..write('recipeSource: $recipeSource, ')
           ..write('seedKey: $seedKey, ')
           ..write('nameModified: $nameModified, ')
           ..write('createdAt: $createdAt, ')
@@ -2184,8 +2221,18 @@ class Dish extends DataClass implements Insertable<Dish> {
   }
 
   @override
-  int get hashCode => Object.hash(id, householdId, name, difficulty,
-      timeEstimate, recipeUrl, seedKey, nameModified, createdAt, updatedAt);
+  int get hashCode => Object.hash(
+      id,
+      householdId,
+      name,
+      difficulty,
+      timeEstimate,
+      recipeUrl,
+      recipeSource,
+      seedKey,
+      nameModified,
+      createdAt,
+      updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2196,6 +2243,7 @@ class Dish extends DataClass implements Insertable<Dish> {
           other.difficulty == this.difficulty &&
           other.timeEstimate == this.timeEstimate &&
           other.recipeUrl == this.recipeUrl &&
+          other.recipeSource == this.recipeSource &&
           other.seedKey == this.seedKey &&
           other.nameModified == this.nameModified &&
           other.createdAt == this.createdAt &&
@@ -2209,6 +2257,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
   final Value<String?> difficulty;
   final Value<String?> timeEstimate;
   final Value<String?> recipeUrl;
+  final Value<String?> recipeSource;
   final Value<String?> seedKey;
   final Value<bool?> nameModified;
   final Value<DateTime> createdAt;
@@ -2221,6 +2270,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
     this.difficulty = const Value.absent(),
     this.timeEstimate = const Value.absent(),
     this.recipeUrl = const Value.absent(),
+    this.recipeSource = const Value.absent(),
     this.seedKey = const Value.absent(),
     this.nameModified = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -2234,6 +2284,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
     this.difficulty = const Value.absent(),
     this.timeEstimate = const Value.absent(),
     this.recipeUrl = const Value.absent(),
+    this.recipeSource = const Value.absent(),
     this.seedKey = const Value.absent(),
     this.nameModified = const Value.absent(),
     required DateTime createdAt,
@@ -2251,6 +2302,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
     Expression<String>? difficulty,
     Expression<String>? timeEstimate,
     Expression<String>? recipeUrl,
+    Expression<String>? recipeSource,
     Expression<String>? seedKey,
     Expression<bool>? nameModified,
     Expression<DateTime>? createdAt,
@@ -2264,6 +2316,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
       if (difficulty != null) 'difficulty': difficulty,
       if (timeEstimate != null) 'time_estimate': timeEstimate,
       if (recipeUrl != null) 'recipe_url': recipeUrl,
+      if (recipeSource != null) 'recipe_source': recipeSource,
       if (seedKey != null) 'seed_key': seedKey,
       if (nameModified != null) 'name_modified': nameModified,
       if (createdAt != null) 'created_at': createdAt,
@@ -2279,6 +2332,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
       Value<String?>? difficulty,
       Value<String?>? timeEstimate,
       Value<String?>? recipeUrl,
+      Value<String?>? recipeSource,
       Value<String?>? seedKey,
       Value<bool?>? nameModified,
       Value<DateTime>? createdAt,
@@ -2291,6 +2345,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
       difficulty: difficulty ?? this.difficulty,
       timeEstimate: timeEstimate ?? this.timeEstimate,
       recipeUrl: recipeUrl ?? this.recipeUrl,
+      recipeSource: recipeSource ?? this.recipeSource,
       seedKey: seedKey ?? this.seedKey,
       nameModified: nameModified ?? this.nameModified,
       createdAt: createdAt ?? this.createdAt,
@@ -2320,6 +2375,9 @@ class DishesCompanion extends UpdateCompanion<Dish> {
     if (recipeUrl.present) {
       map['recipe_url'] = Variable<String>(recipeUrl.value);
     }
+    if (recipeSource.present) {
+      map['recipe_source'] = Variable<String>(recipeSource.value);
+    }
     if (seedKey.present) {
       map['seed_key'] = Variable<String>(seedKey.value);
     }
@@ -2347,6 +2405,7 @@ class DishesCompanion extends UpdateCompanion<Dish> {
           ..write('difficulty: $difficulty, ')
           ..write('timeEstimate: $timeEstimate, ')
           ..write('recipeUrl: $recipeUrl, ')
+          ..write('recipeSource: $recipeSource, ')
           ..write('seedKey: $seedKey, ')
           ..write('nameModified: $nameModified, ')
           ..write('createdAt: $createdAt, ')
@@ -8121,6 +8180,7 @@ typedef $$DishesTableCreateCompanionBuilder = DishesCompanion Function({
   Value<String?> difficulty,
   Value<String?> timeEstimate,
   Value<String?> recipeUrl,
+  Value<String?> recipeSource,
   Value<String?> seedKey,
   Value<bool?> nameModified,
   required DateTime createdAt,
@@ -8134,6 +8194,7 @@ typedef $$DishesTableUpdateCompanionBuilder = DishesCompanion Function({
   Value<String?> difficulty,
   Value<String?> timeEstimate,
   Value<String?> recipeUrl,
+  Value<String?> recipeSource,
   Value<String?> seedKey,
   Value<bool?> nameModified,
   Value<DateTime> createdAt,
@@ -8167,6 +8228,9 @@ class $$DishesTableFilterComposer
 
   ColumnFilters<String> get recipeUrl => $composableBuilder(
       column: $table.recipeUrl, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get recipeSource => $composableBuilder(
+      column: $table.recipeSource, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get seedKey => $composableBuilder(
       column: $table.seedKey, builder: (column) => ColumnFilters(column));
@@ -8209,6 +8273,10 @@ class $$DishesTableOrderingComposer
   ColumnOrderings<String> get recipeUrl => $composableBuilder(
       column: $table.recipeUrl, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get recipeSource => $composableBuilder(
+      column: $table.recipeSource,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get seedKey => $composableBuilder(
       column: $table.seedKey, builder: (column) => ColumnOrderings(column));
 
@@ -8249,6 +8317,9 @@ class $$DishesTableAnnotationComposer
 
   GeneratedColumn<String> get recipeUrl =>
       $composableBuilder(column: $table.recipeUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get recipeSource => $composableBuilder(
+      column: $table.recipeSource, builder: (column) => column);
 
   GeneratedColumn<String> get seedKey =>
       $composableBuilder(column: $table.seedKey, builder: (column) => column);
@@ -8292,6 +8363,7 @@ class $$DishesTableTableManager extends RootTableManager<
             Value<String?> difficulty = const Value.absent(),
             Value<String?> timeEstimate = const Value.absent(),
             Value<String?> recipeUrl = const Value.absent(),
+            Value<String?> recipeSource = const Value.absent(),
             Value<String?> seedKey = const Value.absent(),
             Value<bool?> nameModified = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
@@ -8305,6 +8377,7 @@ class $$DishesTableTableManager extends RootTableManager<
             difficulty: difficulty,
             timeEstimate: timeEstimate,
             recipeUrl: recipeUrl,
+            recipeSource: recipeSource,
             seedKey: seedKey,
             nameModified: nameModified,
             createdAt: createdAt,
@@ -8318,6 +8391,7 @@ class $$DishesTableTableManager extends RootTableManager<
             Value<String?> difficulty = const Value.absent(),
             Value<String?> timeEstimate = const Value.absent(),
             Value<String?> recipeUrl = const Value.absent(),
+            Value<String?> recipeSource = const Value.absent(),
             Value<String?> seedKey = const Value.absent(),
             Value<bool?> nameModified = const Value.absent(),
             required DateTime createdAt,
@@ -8331,6 +8405,7 @@ class $$DishesTableTableManager extends RootTableManager<
             difficulty: difficulty,
             timeEstimate: timeEstimate,
             recipeUrl: recipeUrl,
+            recipeSource: recipeSource,
             seedKey: seedKey,
             nameModified: nameModified,
             createdAt: createdAt,

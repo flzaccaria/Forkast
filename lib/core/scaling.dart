@@ -44,3 +44,23 @@ double scaleAndRound({
   return roundForUnit(
       scaleQty(qtyBase4: qtyBase4, guests: guests), roundingKind, unit);
 }
+
+/// Converts a quantity expressed for [servings] people into the base-4 storage
+/// convention (FR-2): `qty × (4 / servings)`, then the single centralized
+/// rounding rule ([roundForUnit]).
+///
+/// Inverse of [scaleQty] plus rounding. Used by the CSV recipe import (FR-36),
+/// where the source recipe states its own servings (`dosi_per`). Planning-time
+/// scaling to the evening's guests (FR-11) is unchanged and happens later.
+///
+/// [servings] must be > 0 — a zero/negative value is a data error the caller
+/// must reject before getting here (see `RecipeImportException`).
+double scaleToBase4({
+  required double qtySource,
+  required int servings,
+  required String? roundingKind,
+  required String unit,
+}) {
+  assert(servings > 0, 'servings must be > 0');
+  return roundForUnit(qtySource * (4 / servings), roundingKind, unit);
+}

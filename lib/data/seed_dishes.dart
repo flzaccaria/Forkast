@@ -10,8 +10,16 @@ import 'repositories/tag_repository.dart';
 const _uuid = Uuid();
 
 /// Preferred display order for the portata vocabulary the seed creates.
-/// Unknown portate sort after these.
-const _portataOrder = ['Antipasto', 'Primo', 'Secondo', 'Contorno', 'Unico', 'Dolce'];
+/// Unknown portate sort after these. Shared with the CSV recipe import
+/// (`import_recipes.dart`), which find-or-creates the same portata tags.
+const portataOrder = [
+  'Antipasto',
+  'Primo',
+  'Secondo',
+  'Contorno',
+  'Unico',
+  'Dolce',
+];
 
 /// Seeds the dish catalog and its ingredient rows from
 /// [assets/seed_piatti_template.csv] + [assets/seed_piatti_ingredienti_template.csv].
@@ -94,7 +102,7 @@ Future<void> seedDishesIfNeeded(
             householdId: householdId,
             name: name,
             tagGroup: TagGroup.portata,
-            sortOrder: Value(_portataSort(name)),
+            sortOrder: Value(portataSort(name)),
             createdAt: now,
             updatedAt: now,
           ));
@@ -156,21 +164,16 @@ Future<void> seedDishesIfNeeded(
 
 String _norm(String s) => removeDiacritics(s).toLowerCase().trim();
 
-int _portataSort(String name) {
-  final i = _portataOrder.indexOf(name);
-  return i < 0 ? _portataOrder.length : i;
+/// Sort index of a portata name within [portataOrder]; unknown names sort last.
+int portataSort(String name) {
+  final i = portataOrder.indexOf(name);
+  return i < 0 ? portataOrder.length : i;
 }
 
 /// Slug used as the dish `seed_key`: lowercase, accent-stripped, non-alnum runs
 /// collapsed to single hyphens, edges trimmed. E.g. `Pasta al ragu'` →
 /// `pasta-al-ragu`. Mirrors the ingredient seed_key convention (L2).
-String dishSeedKey(String name) {
-  final base = removeDiacritics(name).toLowerCase();
-  return base
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+'), '')
-      .replaceAll(RegExp(r'-+$'), '');
-}
+String dishSeedKey(String name) => slugify(name);
 
 /// A parsed row of [assets/seed_piatti_template.csv].
 class DishSeedRow {

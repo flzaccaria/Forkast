@@ -1,12 +1,12 @@
 # App Menu Settimanale & Lista della Spesa (Forkast) — Requisiti Funzionali
 
-*Versione 0.8 (consolidata) • Fonte di verità unica.*
+*Versione 0.8.1 (consolidata) • Fonte di verità unica.*
 
-> **Cos'è.** Consolida e sostituisce Requisiti v0.6, Addendum v0.7 (FR-24…FR-31), Revisione v0.7.1 (lista globale + aggiunte dal catalogo) e Addendum tab Lista (FR-32…FR-34), foldando anche decisioni prima sparse (campo Ricetta URL, ordine dei tab, rimozione dell'opzione di rigenerazione). Non introduce requisiti nuovi.
+> **Cos'è.** Consolida e sostituisce Requisiti v0.6, Addendum v0.7 (FR-24…FR-31), Revisione v0.7.1 (lista globale + aggiunte dal catalogo), Addendum tab Lista (FR-32…FR-34) e **Addendum import ricette (FR-35, FR-36)**, foldando anche decisioni prima sparse (campo Ricetta URL, ordine dei tab, rimozione dell'opzione di rigenerazione).
 >
-> **Puntatore.** ✅ Fatto: `CLAUDE.md` punta a `docs/Requisiti Funzionali v0.8.md` (aggiornato dal riferimento precedente a v0.7). I documenti precedenti sono superati da questa versione consolidata.
+> **Puntatore.** ✅ Fatto: `CLAUDE.md` punta a `docs/Requisiti Funzionali v0.8.md` (aggiornato dal riferimento precedente a v0.7). I documenti precedenti — incluso `Requisiti - Addendum Import Ricette.md` — sono superati da questa versione consolidata.
 >
-> **Stato (verifica su codice/migrazioni fino a `00022`).** Tutti i FR risultano **implementati in prod**. Restano da confermare puntualmente solo l'**ordine dei tab** (FR-23) e la completezza dei **contenuti di traduzione en/da** (il meccanismo c'è).
+> **Stato (verifica su codice/migrazioni fino a `00025`).** Tutti i FR risultano **implementati in prod**. Restano da confermare puntualmente solo l'**ordine dei tab** (FR-23) e la completezza dei **contenuti di traduzione en/da** (il meccanismo c'è). FR-36 è implementato **e popolato**: 2.813 ricette da GialloZafferano nel batch spedito (vedi §13).
 
 ## 1. Contesto e obiettivo
 
@@ -20,7 +20,7 @@ Uso privato e familiare, simultaneo da più dispositivi (sync tra telefoni e acc
 
 | Concetto | Descrizione |
 | --- | --- |
-| **Piatto** | Ricetta riutilizzabile, quantità in **base 4**. Portata facoltativa e, facoltativi, difficoltà, tempo e link alla ricetta. |
+| **Piatto** | Ricetta riutilizzabile, quantità in **base 4**. Portata facoltativa e, facoltativi, difficoltà, tempo, link alla ricetta e **sorgente** (FR-35). |
 | **Ingrediente** | Voce del catalogo condiviso. Una sola **unità** (enum) e un **reparto** facoltativo. Può essere "quanto basta" e/o "sempre in lista". |
 | **Portata** | Etichetta di classificazione del piatto: una sola, facoltativa, vocabolario curato. |
 | **Piano settimanale** | Piatti assegnati ai giorni (solo cene), con i **commensali** della serata. Lo storico dei piani è conservato. |
@@ -37,6 +37,8 @@ Uso privato e familiare, simultaneo da più dispositivi (sync tra telefoni e acc
 | **FR-15** | Catalogo ricercabile per nome, filtrabile per portata/difficoltà/tempo; ordinabile anche per "meno recenti" (FR-25). |
 | **FR-24** | Per ogni piatto si determina l'**ultima data passata** in cui è stato pianificato ("ultima volta"); mai pianificati (o solo futuro) → **"mai"**. Richiede lo storico (FR-30). |
 | **FR-25** | Nel catalogo si vede il **"da quanto"** in forma leggibile e locale-aware, con ordinamento "meno recenti" e filtro "non fatti da più di N settimane". |
+| **FR-35** | Un piatto può avere una **sorgente** (`recipe_source`, es. "GialloZafferano"), oltre al link (`recipe_url`, FR-14). La sorgente è mostrata nel catalogo (badge) e **filtrabile**; il vocabolario è **controllato ma estensibile** — una sorgente nuova non richiede migrazione né modifiche al codice. Insieme al link consente di **saltare alla ricetta originale**. |
+| **FR-36** | Esiste un meccanismo di **import curato di ricette da CSV**, **source-agnostic**, che inserisce in blocco ricette (nome, portata, difficoltà, tempo, `recipe_url`, `recipe_source`, dosi di origine, ingredienti mappati al catalogo) in un household **già esistente**. Proprietà: (a) **non** è un'integrazione runtime — nessun accesso a siti esterni, legge solo CSV impacchettati; (b) **idempotente** per chiave per-ricetta (`seed_key`), sicuro su ri-esecuzione e tra dispositivi, **non** governato da `household.seeded_at`; (c) **riscala** le quantità dalle **dosi di origine** a **base 4** con l'arrotondamento centralizzato; (d) **crea gli ingredienti di catalogo mancanti**; (e) i piatti importati sono **voci normali ed editabili** (rinomina, modifica, elimina). Dati incompleti o incoerenti producono un **errore esplicito**, non un'ipotesi. |
 
 ## 5. Catalogo degli ingredienti
 
@@ -90,6 +92,7 @@ Commensali predefiniti (FR-8); inizio settimana (FR-20); promemoria settimanale 
 - **Aggregazione**: raggruppamento per voce di catalogo su **tutte le cene future**; somma delle quantità riscalate.
 - **Quanto basta**: compare una volta, senza quantità.
 - **Arrotondamento**: regola unica, deterministica, isolata e testata; **interna e invisibile**. Deterministica → i ricalcoli su dispositivi diversi convergono.
+- **Riscalo in ingresso (import, FR-36)**: `qty base 4 = qty origine × (4 ÷ dosi_per)`, poi lo **stesso** arrotondamento centralizzato. È l'inverso del riscalo di FR-11: le quantità si archiviano sempre in base 4 (FR-2), il riscalo sui commensali resta a livello di pianificazione.
 
 ## 10. Localizzazione
 
@@ -105,11 +108,43 @@ App in **italiano, inglese, danese**, sempre **metrico**. UI via ARB (`lib/l10n/
 - Sicurezza: restano aperti la migrazione **JWT JWKS** e il **CAPTCHA** sul sign-in anonimo (il resto — RLS, hardening pairing, header, suite pgTAP — è chiuso).
 
 *Risolto: confine dell'orizzonte lista (FR-10) = `data ≥ oggi`, implementato (`isPlanDayInHorizon`).*
+*Risolto: trigger dell'import ricette (FR-36) = **CSV come asset + import idempotente all'avvio**, non un'azione manuale (vedi §13).*
 
 ## 12. Fuori ambito (per ora)
 
-Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** sono dispensa); suggerimenti nutrizionali; pricing, store; account/inviti/condivisione formali.
+Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** sono dispensa); suggerimenti nutrizionali; pricing, store; account/inviti/condivisione formali. **Scraping/integrazione runtime con siti di ricette**: FR-36 è import di dati, non un'integrazione (nessun fetch in-app, nessuna API, nessuno scraping).
+
+## 13. Import ricette da CSV (FR-35/36) — decisioni
+
+**Tema.** Popolare il catalogo con ricette curate da fonti esterne (GialloZafferano e, in futuro, altri siti) **come dati**, mantenendo il **link** alla ricetta originale. Le ricette diventano piatti normali: da lì si pianifica, si fa la spesa e si salta al sito.
+
+**Trigger (deciso).** **CSV impacchettati come asset + import idempotente all'avvio**, non un'azione manuale: aggiungere un batch = spedire nuove righe, importate senza duplicati al primo avvio successivo. Gira in coda ai seed run-once (`seedCatalogIfNeeded` → `seedDishesIfNeeded` → import), perché le ricette risolvono gli ingredienti **per nome** sul catalogo locale.
+
+**Due percorsi distinti.** I seed originali sono **run-once per household** (guardia `household.seeded_at`); questo import è **ripetibile e idempotente per riga** (chiave `seed_key`) e non è governato da `seeded_at`.
+
+**Idempotenza.** Chiave per-ricetta = `(household_id, seed_key)`, con **id deterministico** (UUID v5 su namespace fisso) derivato dalla stessa coppia: una ri-esecuzione ricalcola lo stesso id e trova la riga già presente; due dispositivi che importano lo stesso batch offline inseriscono lo **stesso** id, quindi il secondo upload collide sulla chiave primaria e la sync-down lascia **una** riga. Vale per piatti, ingredienti nuovi, tag portata e righe `dish_ingredient`.
+
+**Ricetta già presente → si salta, non si sovrascrive.** FR-36(e) vuole piatti importati **editabili**: rinfrescare i campi ad ogni avvio annullerebbe silenziosamente le modifiche dell'utente. Correggere una ricetta già spedita significa spedirla con un **nuovo `seed_key`**.
+
+**Formato CSV (asset).**
+- `assets/import_ricette.csv`: `seed_key, nome, portata, difficolta, tempo, recipe_url, recipe_source, dosi_per`
+- `assets/import_ricette_ingredienti.csv`: `ricetta_seed_key, ingrediente, quantita_origine` (quantità nelle dosi di origine; **vuota = q.b.**)
+- Gli **ingredienti nuovi** si aggiungono estendendo `assets/seed_ingredienti.csv` (formato esistente, con `seed_key`): l'import li crea in catalogo prendendo reparto/unità/qb da lì.
+
+**Fallire invece di indovinare.** Unità fuori enum, reparto assente, `dosi_per ≤ 0`, difficoltà/tempo fuori enum, `recipe_url` non http(s), ingrediente non risolvibile, quantità su una voce q.b., `seed_key` duplicato o non-slug → **errore esplicito** con l'elenco completo dei problemi, e **nessuna scrittura** (la validazione precede la transazione).
+
+**Preparazione dati — fatta.** Era il grosso del lavoro, ed era **dati, non codice**. Siccome GZ blocca l'accesso automatico, la sorgente l'ha fornita l'utente (dump JSON di 8.255 ricette). La conversione è uno **script ripetibile** in repo, `tool/gz_import.dart`, con i dati curati in `tool/gz_mapping.json`; la validazione è automatica (`seed_integrity_test` fa girare il validatore dell'import sui CSV committati, con catalogo locale **vuoto** — ogni ingrediente citato dev'essere risolvibile dal solo seed).
+
+**Batch spedito**: **2.810 ricette** (Primo 958, Dolce 686, Secondo 529, Antipasto 251, Contorno 195, Unico 191), ~27.6k righe ingrediente, catalogo cresciuto di **98 voci** (da 235 a 333), tutte con traduzione it/en/da. Scarti: 2.330 ricette con un ingrediente non mappabile, 1.596 senza dosi (`people: 0`, non riscalabili), 1.435 fuori ambito (Lievitati, Salse, Bevande, Conserve, senza categoria), 77 con quantità non convertibile, 7 in collisione di `seed_key` (3 con un piatto del seed run-once, 4 con un ingrediente — vedi la nota sul namespace condiviso in `CLAUDE.md`).
+
+**I nomi dei PIATTI non sono tradotti**, né quelli seedati né quelli importati: restano in italiano anche con UI in inglese o danese. È il comportamento preesistente (la copertura it/en/da riguarda gli **ingredienti**), non una regressione del batch.
+
+**Il costo del batch completo, accettato consapevolmente**: il primo avvio inserisce ~33.000 righe, che passano poi dalla coda di upload PowerSync e in sync-down su ogni dispositivo abbinato; gli asset crescono di ~1,7 MB. Per rimpicciolire: `dart run tool/gz_import.dart --max-per-portata N --apply`.
+
+**Mapping al prep.** Categoria della fonte → **portata**; difficoltà della fonte (Facile/Media/Elaborata) → enum `facile·medio·difficile`; tempo in minuti → `veloce·medio·lento` (soglie da definire nel prep, non nel codice).
+
+**Legale (promemoria, non bloccante per uso privato).** Salvare **nome + ingredienti + link** e rimandare alla fonte è uso personale pulito (non si ripubblicano procedimento né foto). *Se un giorno si pubblica*: verificare i **ToS** delle fonti e il **diritto sui generis sui database** (UE) sull'estrazione sistematica.
 
 ---
 
-*Requisiti Funzionali v0.8 (consolidata) — sostituisce v0.6, Addendum v0.7, Revisione v0.7.1 e Addendum tab Lista.*
+*Requisiti Funzionali v0.8.1 (consolidata) — sostituisce v0.6, Addendum v0.7, Revisione v0.7.1, Addendum tab Lista e Addendum import ricette.*

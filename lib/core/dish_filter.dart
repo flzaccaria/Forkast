@@ -14,6 +14,7 @@ class DishFilterState {
     this.portataIds = const {},
     this.difficulties = const {},
     this.times = const {},
+    this.sources = const {},
     this.notMadeSinceWeeks,
     this.sort = DishSort.name,
   });
@@ -21,6 +22,11 @@ class DishFilterState {
   final Set<String> portataIds;
   final Set<Difficulty> difficulties;
   final Set<TimeEstimate> times;
+
+  /// Selected `recipe_source` keys (FR-35). Plain strings, not an enum: the
+  /// source vocabulary is extensible (`lib/core/recipe_source.dart`), so any
+  /// value present in the catalog is filterable without a code change.
+  final Set<String> sources;
   final int? notMadeSinceWeeks;
   final DishSort sort;
 
@@ -28,6 +34,7 @@ class DishFilterState {
       portataIds.isNotEmpty ||
       difficulties.isNotEmpty ||
       times.isNotEmpty ||
+      sources.isNotEmpty ||
       notMadeSinceWeeks != null;
 
   bool matches({
@@ -35,8 +42,13 @@ class DishFilterState {
     required String? difficulty,
     required String? timeEstimate,
     required DateTime? lastPlannedDate,
+    String? recipeSource,
   }) {
     if (portataIds.isNotEmpty && !tagIds.any(portataIds.contains)) {
+      return false;
+    }
+    if (sources.isNotEmpty &&
+        (recipeSource == null || !sources.contains(recipeSource))) {
       return false;
     }
     if (difficulties.isNotEmpty) {

@@ -5,6 +5,7 @@ import '../../core/dish_filter.dart';
 import '../../core/display_name.dart';
 import '../../core/l10n_enums.dart';
 import '../../core/last_planned.dart';
+import '../../core/recipe_source.dart';
 import '../../data/database.dart';
 import '../../data/repositories/dish_repository.dart';
 import '../../data/repositories/tag_repository.dart';
@@ -52,6 +53,7 @@ class _DishesScreenState extends State<DishesScreen> {
               difficulty: d.dish.difficulty,
               timeEstimate: d.dish.timeEstimate,
               lastPlannedDate: d.lastPlannedDate,
+              recipeSource: d.dish.recipeSource,
             ))
         .toList();
     if (_filter.sort == DishSort.leastRecent) {
@@ -74,6 +76,7 @@ class _DishesScreenState extends State<DishesScreen> {
       isScrollControlled: true,
       builder: (_) => _DishFilterSheet(
         tagRepo: _tagRepo,
+        dishRepo: _repo,
         initial: _filter,
         onApply: (f) => setState(() => _filter = f),
       ),
@@ -266,6 +269,15 @@ class _DishRow extends StatelessWidget {
         label: time.localizedLabel(l),
       ));
     }
+    // Recipe provenance (FR-35): the label is not translated — it is the name
+    // of a site/collection.
+    final source = dish.recipeSource;
+    if (source != null && source.isNotEmpty) {
+      chips.add(GroupTagChip(
+        kind: TagGroupKind.sorgente,
+        label: recipeSourceLabel(source),
+      ));
+    }
 
     return Dismissible(
       key: ValueKey(dish.id),
@@ -376,11 +388,13 @@ class _DishToolbar extends StatelessWidget {
 class _DishFilterSheet extends StatefulWidget {
   const _DishFilterSheet({
     required this.tagRepo,
+    required this.dishRepo,
     required this.initial,
     required this.onApply,
   });
 
   final TagRepository tagRepo;
+  final DishRepository dishRepo;
   final DishFilterState initial;
   final ValueChanged<DishFilterState> onApply;
 
@@ -392,14 +406,25 @@ class _DishFilterSheetState extends State<_DishFilterSheet> {
   late final Set<String> _portataIds = Set.of(widget.initial.portataIds);
   late final Set<Difficulty> _difficulties = Set.of(widget.initial.difficulties);
   late final Set<TimeEstimate> _times = Set.of(widget.initial.times);
+  late final Set<String> _sources = Set.of(widget.initial.sources);
   late int? _notMadeSinceWeeks = widget.initial.notMadeSinceWeeks;
   late DishSort _sort = widget.initial.sort;
+
+  // Subscribed once, NOT inside build(): every chip tap calls setState, and a
+  // stream recreated per rebuild hands back a data-less first snapshot — which
+  // would make the section it feeds blink out from under the finger that just
+  // tapped it.
+  late final Stream<List<Tag>> _portate =
+      widget.tagRepo.watchByGroup(TagGroup.portata);
+  late final Stream<List<String>> _sourceOptions =
+      widget.dishRepo.watchDistinctSources();
 
   void _apply() {
     widget.onApply(DishFilterState(
       portataIds: _portataIds,
       difficulties: _difficulties,
       times: _times,
+      sources: _sources,
       notMadeSinceWeeks: _notMadeSinceWeeks,
       sort: _sort,
     ));
@@ -411,6 +436,7 @@ class _DishFilterSheetState extends State<_DishFilterSheet> {
       _portataIds.clear();
       _difficulties.clear();
       _times.clear();
+      _sources.clear();
       _notMadeSinceWeeks = null;
       _sort = DishSort.name;
     });
@@ -439,7 +465,7 @@ class _DishFilterSheetState extends State<_DishFilterSheet> {
                 style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
             StreamBuilder<List<Tag>>(
-              stream: widget.tagRepo.watchByGroup(TagGroup.portata),
+              stream: _portate,
               builder: (context, snapshot) {
                 final tags = snapshot.data ?? const [];
                 if (tags.isEmpty) {
@@ -518,6 +544,45 @@ class _DishFilterSheetState extends State<_DishFilterSheet> {
               ],
             ),
             const SizedBox(height: 16),
+
+            // Recipe source (FR-35). Options come from the catalog itself
+            // (watchDistinctSources), so an unlisted site is filterable as soon
+            // as one dish carries it — the section hides when nothing has one.
+            StreamBuilder<List<String>>(
+              stream: _sourceOptions,
+              builder: (context, snapshot) {
+                final sources = snapshot.data ?? const <String>[];
+                if (sources.isEmpty) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(l.dishEditorRecipeSource,
+                        style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final s in sources)
+                          GroupTagChip(
+                            kind: TagGroupKind.sorgente,
+                            label: recipeSourceLabel(s),
+                            selected: _sources.contains(s),
+                            onSelected: (sel) => setState(() {
+                              if (sel) {
+                                _sources.add(s);
+                              } else {
+                                _sources.remove(s);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                );
+              },
+            ),
 
             Text(l.dishLastPlannedLabel,
                 style: Theme.of(context).textTheme.titleSmall),

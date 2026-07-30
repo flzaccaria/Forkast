@@ -23,7 +23,7 @@ void main() {
       created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE dish (
       id TEXT PRIMARY KEY, household_id TEXT, name TEXT,
-      difficulty TEXT, time_estimate TEXT, recipe_url TEXT,
+      difficulty TEXT, time_estimate TEXT, recipe_url TEXT, recipe_source TEXT,
       seed_key TEXT, name_modified INTEGER DEFAULT 0,
       always_in_list INTEGER DEFAULT 0, default_qty REAL,
       created_at TEXT, updated_at TEXT)''');

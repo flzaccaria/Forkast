@@ -231,6 +231,12 @@ test.describe('SMOKE SET', () => {
 
     await typeInto(textField(s.page), piatto);
 
+    // Sorgente ricetta (FR-35). Scritta come la scriverebbe una persona, con lo
+    // spazio: l'app la canonicalizza in `giallozafferano` al salvataggio, ed è
+    // quello che SM-14 filtra. Indice 2 = terzo campo dell'editor
+    // (nome, URL ricetta, sorgente) — vedi il conteggio più sotto.
+    await typeInto(textField(s.page, 2), 'Giallo Zafferano');
+
     // Aggancia l'ingrediente creato in SM-5: serve a SM-8, SM-9 e alla Lista.
     await s.page.getByRole('button', { name: 'Aggiungi' }).first().click();
     // Il picker ha una sua SearchBar: puntarla per ruolo invece che per
@@ -248,23 +254,70 @@ test.describe('SMOKE SET', () => {
     //
     // Il punto di sincronizzazione è il CONTEGGIO degli input, non il nome
     // dell'ingrediente: l'editor non espone quel nome nell'albero semantico
-    // (verificato — la riga è un nodo senza label). Da 2 campi (nome piatto,
-    // URL ricetta) si passa a 3: aspettare il terzo prova che la riga è stata
-    // aggiunta davvero e garantisce che `last()` sia la quantità.
+    // (verificato — la riga è un nodo senza label). Da 3 campi (nome piatto,
+    // URL ricetta, sorgente) si passa a 4: aspettare il quarto prova che la riga
+    // è stata aggiunta davvero e garantisce che `last()` sia la quantità.
+    //
+    // ⚠️ Questo numero è accoppiato al numero di campi dell'editor: era 3 finché
+    // esistevano solo nome + URL, ed è passato a 4 con il campo "Sorgente"
+    // (FR-35). Chi aggiunge un campo all'editor piatto deve aggiornarlo qui —
+    // altrimenti il caso non fallisce dicendo "manca un campo": scrive la
+    // quantità nel campo sbagliato e muore dopo, sul salvataggio.
     await attendiFoglio(s.page);
     await expect(
       s.page.locator('flt-semantics > input'),
       'la riga ingrediente non è stata aggiunta al piatto',
-    ).toHaveCount(3, { timeout: 10_000 });
+    ).toHaveCount(4, { timeout: 10_000 });
     await typeInto(s.page.locator('flt-semantics > input').last(), '100');
 
     await s.page.getByRole('button', { name: 'Salva' }).first().click();
 
     // Reattività: nessun reload, il catalogo deve riemettere da solo.
     await cerca(s.page, RUN_STAMP);
-    await expect(s.page.getByRole('button', { name: rePiatto }).first()).toBeVisible({
-      timeout: 10_000,
-    });
+    const riga = s.page.getByRole('button', { name: rePiatto }).first();
+    await expect(riga).toBeVisible({ timeout: 10_000 });
+
+    // FR-35: la riga porta il badge sorgente con la label CURATA
+    // ("GialloZafferano"), non lo slug memorizzato né il testo digitato.
+    expect(
+      await semText(riga),
+      'badge sorgente assente o non canonicalizzato sulla riga del catalogo',
+    ).toMatch(/GialloZafferano/);
+  });
+
+  test('SM-14 — il filtro per sorgente isola le ricette di quella fonte', async () => {
+    // FR-35. ⚠️ Caso NON ancora calibrato su un deploy reale (la feature non era
+    // deployata quando è stato scritto): se fallisce alla prima run, verificare
+    // il ruolo semantico dei chip del foglio filtri prima di dare per scontata
+    // una regressione. Il `.or()` sotto copre già button↔checkbox.
+    await goToTab(s.page, 'Piatti');
+
+    // Il foglio filtri si apre dalla toolbar: quello è l'unico IconButton con
+    // tooltip "Filtri" della schermata.
+    await s.page.getByRole('button', { name: 'Filtri' }).first().click();
+
+    const chip = s.page
+      .getByRole('checkbox', { name: 'GialloZafferano' })
+      .or(s.page.getByRole('button', { name: 'GialloZafferano' }))
+      .first();
+    await expect(
+      chip,
+      'sezione "Sorgente" assente nel foglio filtri (watchDistinctSources non emette?)',
+    ).toBeVisible({ timeout: 15_000 });
+    await chip.click();
+    await s.page.getByRole('button', { name: 'Conferma' }).first().click();
+
+    // L'oracolo è il conteggio dei risultati: i piatti seedati non hanno
+    // sorgente, quindi con il filtro attivo resta SOLO il piatto di SM-7. Un
+    // filtro rotto (ignorato) lascerebbe visibile tutto il catalogo.
+    await expect(
+      sem(s.page, /^1 piatto$/).first(),
+      'il filtro per sorgente non ha ridotto il catalogo a una sola ricetta',
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(s.page.getByRole('button', { name: rePiatto }).first()).toBeVisible();
+
+    // Ripulisce lo stato per i casi successivi (i filtri sono per-sessione).
+    await s.page.getByRole('button', { name: 'Azzera filtri' }).first().click();
   });
 
   // ───────────────────────────────────────────────── protezioni FR-16 / FR-17
