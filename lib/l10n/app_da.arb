@@ -101,6 +101,8 @@
   "dayGuests": "Gæster",
   "dayAddDish": "Tilføj ret",
   "dayEmptyState": "Ingen retter til denne middag.\nTryk \"Tilføj ret\" for at starte.",
+  "dayLoadError": "Kunne ikke åbne denne middag.",
+  "retry": "Prøv igen",
 
   "pickerTitle": "Tilføj retter",
   "pickerAddCount": "Tilføj ({count})",

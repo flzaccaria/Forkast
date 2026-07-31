@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/diacritics.dart';
 import '../../core/display_name.dart';
 import '../../data/database.dart';
 import '../../data/repositories/dish_repository.dart';
@@ -16,7 +17,10 @@ class DishPickerScreen extends StatefulWidget {
 }
 
 class _DishPickerScreenState extends State<DishPickerScreen> {
-  late final DishRepository _repo;
+  // Vedi day_screen.dart: `didChangeDependencies` può rigirare, e su un campo
+  // `late final` la riassegnazione solleva `LateInitializationError`.
+  late DishRepository _repo;
+  late Stream<List<Dish>> _stream;
   late final Set<String> _already = widget.alreadySelected.toSet();
   final _selected = <String>{};
   final _searchController = TextEditingController();
@@ -27,6 +31,26 @@ class _DishPickerScreenState extends State<DishPickerScreen> {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _repo = DishRepository(scope.database, scope.householdId);
+    // Lo stream si crea UNA VOLTA, senza query: la ricerca filtra in memoria.
+    // Stessa scelta (e stesso motivo) di DishesScreen — vedi il commento lungo
+    // lì. Qui il difetto era anche peggiore: passando la query allo stream,
+    // ogni tasto ne creava uno NUOVO, e `StreamBuilder` su uno stream diverso
+    // butta via lo snapshot precedente e torna a `hasData == false`. Con le
+    // ~1.500 ricette del batch FR-36 il picker rimaneva quindi sullo spinner
+    // per tutta la digitazione, e sembrava una schermata bloccata.
+    _stream = _repo.watchAll();
+  }
+
+  /// Filtro in memoria sul nome VISUALIZZATO (tradotto), insensibile ad accenti
+  /// e maiuscole — cosa che il `LIKE` di SQLite non faceva (FR-23).
+  List<Dish> _filter(List<Dish> dishes, String locale) {
+    final needle = _query.trim();
+    if (needle.isEmpty) return dishes;
+    final normalized = normalizeForSearch(needle);
+    return dishes
+        .where((d) =>
+            normalizeForSearch(dishDisplayName(d, locale)).contains(normalized))
+        .toList();
   }
 
   @override
@@ -63,12 +87,13 @@ class _DishPickerScreenState extends State<DishPickerScreen> {
           ),
           Expanded(
             child: StreamBuilder<List<Dish>>(
-              stream: _repo.watchAll(query: _query),
+              stream: _stream,
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final dishes = snapshot.data!;
+                final locale = Localizations.localeOf(context).toString();
+                final dishes = _filter(snapshot.data!, locale);
                 if (dishes.isEmpty) {
                   return Center(
                     child: Text(
@@ -78,7 +103,6 @@ class _DishPickerScreenState extends State<DishPickerScreen> {
                     ),
                   );
                 }
-                final locale = Localizations.localeOf(context).toString();
                 return ListView.separated(
                   itemCount: dishes.length,
                   separatorBuilder: (_, __) => const Divider(height: 1),

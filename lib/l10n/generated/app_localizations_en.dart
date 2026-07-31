@@ -325,6 +325,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'No dishes for this dinner.\nTap \"Add dish\" to start.';
 
   @override
+  String get dayLoadError => 'Could not open this dinner.';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
   String get pickerTitle => 'Add dishes';
 
   @override

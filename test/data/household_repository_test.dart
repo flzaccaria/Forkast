@@ -33,27 +33,27 @@ void main() {
 
   test('reads the initial values', () async {
     final h = await repo.get();
-    expect(h.defaultGuests, 4);
+    expect(h!.defaultGuests, 4);
     expect(h.weekStartDay, 1);
   });
 
   test('updates default guests, clamping the minimum to 1', () async {
     await repo.setDefaultGuests(6);
-    expect((await repo.get()).defaultGuests, 6);
+    expect((await repo.get())!.defaultGuests, 6);
 
     await repo.setDefaultGuests(0);
-    expect((await repo.get()).defaultGuests, 1);
+    expect((await repo.get())!.defaultGuests, 1);
   });
 
   test('updates week start day', () async {
     await repo.setWeekStartDay(7);
     final h = await repo.get();
-    expect(h.weekStartDay, 7);
+    expect(h!.weekStartDay, 7);
   });
 
   test('watch emits changes', () async {
-    final future = repo.watch().firstWhere((h) => h.defaultGuests == 8);
+    final future = repo.watch().firstWhere((h) => h?.defaultGuests == 8);
     await repo.setDefaultGuests(8);
-    expect((await future).defaultGuests, 8);
+    expect((await future)!.defaultGuests, 8);
   });
 }

@@ -63,16 +63,35 @@ class PlanRepository {
 
   static const _uuid = Uuid();
 
-  Future<Household> _getHousehold() =>
+  /// Riga household, **se già presente in locale**.
+  ///
+  /// Può legittimamente non esserci: `ensureHousehold` (bootstrap.dart) NON
+  /// scrive household e membership in locale — le crea il server con
+  /// `bootstrap_household()` e arrivano sul dispositivo via sync-down. Fra la
+  /// RPC e il primo checkpoint PowerSync l'app gira quindi con un
+  /// `householdId` valido ma **senza** la sua riga, e la finestra può durare
+  /// parecchio quando la coda di upload è piena (al primo avvio ci finisce
+  /// anche l'intero batch ricette FR-36, ~15.000 righe).
+  ///
+  /// Prima qui c'era `getSingle()`, che in quella finestra solleva
+  /// `Bad state: No element`. Le conseguenze non erano un errore visibile ma
+  /// due schermate rotte in silenzio: la cena restava sullo spinner per sempre
+  /// (`ensurePlanDay` → `defaultGuests`) e il Piano perdeva il giorno di inizio
+  /// settimana con un'eccezione asincrona non catturata. Local-first significa
+  /// anche degradare su un default, non piantarsi.
+  Future<Household?> _householdOrNull() =>
       (_db.select(_db.households)..where((h) => h.id.equals(_householdId)))
-          .getSingle();
+          .getSingleOrNull();
 
-  /// Default guests for the household (FR-8).
-  Future<int> defaultGuests() async => (await _getHousehold()).defaultGuests;
+  /// Commensali di default (FR-8). In assenza della riga household vale 4,
+  /// lo stesso default dello schema.
+  Future<int> defaultGuests() async =>
+      (await _householdOrNull())?.defaultGuests ?? 4;
 
   /// Configured week start day (FR-20), `DateTime.weekday` convention
-  /// (1 = Monday … 7 = Sunday).
-  Future<int> weekStartDay() async => (await _getHousehold()).weekStartDay;
+  /// (1 = Monday … 7 = Sunday). 0 = non impostato → lunedì, come da schema.
+  Future<int> weekStartDay() async =>
+      (await _householdOrNull())?.weekStartDay ?? 0;
 
   /// All past week plans (year/week < current), ordered descending.
   Stream<List<WeekPlan>> watchPastWeekPlans() {

@@ -133,7 +133,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final localeNotifier = LocaleScope.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(l.settingsTitle)),
-      body: StreamBuilder<Household>(
+      body: StreamBuilder<Household?>(
         stream: _repo.watch(),
         builder: (context, snapshot) {
           final household = snapshot.data;

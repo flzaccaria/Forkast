@@ -83,33 +83,81 @@ shadow root, lo clicca e aspetta che compaiano nodi `flt-semantics`. Da lì in p
 **Se una versione di Flutter cambia quel markup, è l'unico punto da aggiornare.**
 Il fallimento è esplicito e con un messaggio che lo dice, non un timeout muto.
 
-## ⚠️ Stato dopo il batch ricette FR-36 (31/07/2026)
+## Stato dopo il batch ricette FR-36 (31/07/2026) — **16/16 verdi sul batch COMPLETO**
 
-Da quando il batch è popolato, **ogni run importa ~2.800 ricette (~33.000 righe)** su un profilo vergine: è il
-prezzo di "ogni `newContext()` è un device nuovo". Conseguenze misurate, in locale su build release:
+Ogni run parte da un profilo vergine — è il punto della suite — quindi **importa l'intero batch di ricette**:
+2.810 piatti e ~27.600 righe ingrediente, che poi finiscono nella coda di upload verso Supabase.
 
-- l'import dura **~134 s**, quindi `waitForRecipeImport()` è un punto di sincronizzazione obbligatorio prima di
-  qualunque caso che tocchi il catalogo Piatti, e **SM-7 alza il proprio timeout a 300 s** (il default della
-  config è 120 s: senza, il caso muore per timeout del test e il messaggio punta al posto sbagliato — la
-  schermata dice "Nessun piatto trovato" e sembra un difetto della ricerca);
-- il run completo passa da ~1 min a **~7-8 min**, e **SM-8 va in timeout** perché la coda di upload verso
-  Supabase resta satura per tutta la durata. Non è una regressione dell'app: è il volume del batch.
+Per qualche giorno il batch è stato **tagliato** a 1.537 ricette (`--max-per-portata 300`) perché la suite era
+inutilizzabile. Il taglio è stato poi **annullato**: la lentezza non era il volume, erano quattro difetti veri
+dell'app che il volume rendeva solo visibili.
 
-La leva, se lo smoke set deve tornare nei ~5 minuti: rigenerare il batch più piccolo
-(`dart run tool/gz_import.dart --max-per-portata N --apply`) oppure puntare la suite a un progetto Supabase di
-staging. Finché non si fa una delle due, considera SM-8 e i casi successivi **non coperti**.
+| batch | run | casi verdi |
+| --- | --- | --- |
+| 2.810 ricette, prima dei fix | 7,5 min | 7/16 |
+| 1.537 ricette (tetto), prima dei fix | ~3,4 min | 11/16 |
+| 1.537 ricette + fix | 1,7 min | 16/16 |
+| **2.810 ricette (spedito) + fix** | **~3,4 min** | **16/16** |
 
-## Calibrazione — fatta (29/07/2026)
+**La lezione, non il numero:** tagliare i dati aveva spostato tre casi da rosso a verde senza correggere niente.
+Se la suite torna rossa qui, si cerca il bug — non si rimette il tetto.
 
-La suite è stata fatta girare contro il deploy: **16/16 verdi** (SM-13 incluso,
-dopo l'applicazione della migration `00024`).
+I quattro difetti, tutti trovati partendo da SM-10 (vedi BT-260/261/262/204 nella suite manuale):
 
-⚠️ **SM-14** (filtro per sorgente ricetta, FR-35) è stato aggiunto insieme alla
-feature e **non è ancora passato per la taratura**: 17 casi in totale, 16
-calibrati. Se fallisce alla prima run su un deploy che contiene la migration
-`00025`, controlla il ruolo semantico dei chip del foglio filtri prima di
-chiamarla regressione — il locator prova già `checkbox` e `button` — e aggiorna
-questa nota con l'esito.
+1. **`PlanRepository` leggeva l'household con `getSingle()`.** `ensureHousehold` (bootstrap.dart) non scrive
+   household e membership in locale: le crea `bootstrap_household()` lato server e arrivano via sync-down.
+   Fra la RPC e il primo checkpoint la riga **non c'è**, e la finestra al primo avvio è lunga perché nella
+   coda di upload c'è anche tutto il batch ricette. Effetti: la schermata cena restava sullo spinner per
+   sempre (`ensurePlanDay` → `defaultGuests` → `Bad state: No element`) — cioè il fallimento di SM-10 — e il
+   Piano perdeva il giorno di inizio settimana con un'eccezione asincrona non catturata, **che era il
+   `pageerror: Error` "ancora da identificare" annotato per giorni**. Ora entrambe degradano sui default di
+   schema. Regressione: `plan_repository_test`, gruppo "household non ancora sincronizzato".
+2. **`DishPickerScreen` passava la query allo stream creandolo dentro `build()`**: ogni tasto creava uno
+   stream nuovo e `StreamBuilder` tornava a `hasData == false`, quindi il picker restava sullo spinner per
+   tutta la digitazione. Stesso difetto già corretto in `DishesScreen`.
+3. **`DayScreen` e `ListScreen` ricreavano i loro stream a ogni `setState`**: i piatti della cena
+   lampeggiavano al cambio commensali, e la spesa spariva a ogni rigenerazione.
+4. **`_ensureDay()` senza try/catch**: qualunque throw lasciava `_loading` a true per sempre. Ora l'errore è
+   a schermo con un bottone Riprova — ed è così che la causa (1) è saltata fuori in un minuto invece che in
+   un'altra sessione di tentativi.
+
+Cosa serve sapere per non interpretare male un rosso:
+
+- **`waitForRecipeImport()` è obbligatoria** prima di ogni caso che tocchi il catalogo Piatti (default 420 s), e
+  **SM-7 alza il proprio timeout a 540 s**. Senza, il caso muore per timeout DEL TEST e il messaggio punta al
+  posto sbagliato: la schermata mostra "Nessun piatto trovato" e sembra un difetto della ricerca.
+- **I timeout sono TETTI, non previsioni**, e i numeri misurati sul batch completo sono questi:
+
+  | cosa | misurato | limite |
+  | --- | --- | --- |
+  | import ricette (2.810) | ~134 s | 420 s (`waitForRecipeImport`) |
+  | SM-5, upload dell'ingrediente nuovo | ~5 s | 300 s |
+  | SM-7, piatto nuovo visibile nel catalogo | **~15 s** | 120 s |
+  | run completa | ~3,4 min | 600 s per caso (config) |
+
+  I 15 s di SM-7 sono il motivo per cui i 10 s originali non bastavano più: rientrando dall'editor il catalogo
+  si ricrea (tre query su 2.810 piatti) mentre la coda di upload occupa ancora il worker SQLite. Il tempo reale
+  viene **stampato a ogni run**, così un peggioramento si vede prima che il caso diventi rosso.
+- ⚠️ **La variabile d'ambiente è `FORKAST_URL`, non `APP_URL`.** `APP_URL` è il `--dart-define` del build;
+  passarlo a Playwright non dà errore, viene semplicemente ignorato e la suite gira **contro il deploy** —
+  con l'aria di girare in locale. Sintomo tipico: i log parlano di un batch di ricette diverso da quello che
+  hai appena costruito.
+
+## Calibrazione — fatta (29/07/2026, riconfermata il 31/07/2026)
+
+29/07: la suite è stata fatta girare contro il deploy — **16/16 verdi** (SM-13
+incluso, dopo l'applicazione della migration `00024`).
+
+31/07: rigirata su build locale con il batch FR-36 e i tre fix elencati sopra —
+**16/16 verdi in 1,7 min, SM-14 compreso**. SM-14 (filtro per sorgente ricetta,
+FR-35) era l'unico caso mai passato per la taratura: ora lo è, e passa senza
+ritocchi ai locator (i chip del foglio filtri rispondono al `.or()`
+`checkbox`/`button` già previsto).
+
+⚠️ `freshness.spec.ts` **fallisce di proposito in locale**: verifica HSTS,
+`Referrer-Policy` e `Permissions-Policy`, che li mette il Worker Cloudflare e non
+un server statico di comodo. In locale si gira `smoke.spec.ts`; il freshness gate
+si giudica solo contro il deploy.
 
 Quello che la taratura ha insegnato sull'albero semantico di Flutter — è la
 mappa da rileggere se una release di Flutter cambia il markup e mezza suite
@@ -170,8 +218,14 @@ sincronizzazione sulla superficie nuova**.
 ### BT-07 e gli errori di console
 
 BT-07 giudica **solo** i log del primo caricamento. Gli errori che compaiono
-dopo, durante il flusso, vengono stampati come nota: oggi ce n'è **uno**
-(`pageerror: Error`, stack minificato) ancora da identificare.
+dopo, durante il flusso, vengono stampati come nota.
+
+L'unico che c'era (`pageerror: Error`, stack minificato, "ancora da
+identificare") **è stato chiuso il 31/07/2026**: era `PlanRepository.weekStartDay()`
+che sollevava `Bad state: No element` perché la riga household non era ancora
+arrivata in sync-down, chiamata da `plan_screen.dart` con un `.then()` senza
+`catchError`. Vedi il punto 1 in cima a questo file. Oggi la nota non stampa
+nulla — se torna a stampare qualcosa, quel qualcosa è nuovo.
 
 ## Dati creati dai test
 

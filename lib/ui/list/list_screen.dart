@@ -42,11 +42,19 @@ class _ListScreenState extends State<ListScreen> {
   late ListRepository _repo;
   bool _generating = false;
 
+  /// Creato una volta sola, NON dentro `build()`: `_generate()` fa due
+  /// `setState` (spinner on/off) e ognuno rigenerava lo stream. `StreamBuilder`
+  /// su uno stream nuovo scarta lo snapshot precedente, quindi a ogni
+  /// rigenerazione la spesa spariva e tornava lo spinner — proprio mentre il
+  /// worker SQLite è occupato a rigenerare, cioè quando l'attesa è più lunga.
+  late Stream<ShoppingList?> _listStream;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _repo = ListRepository(scope.database, scope.householdId);
+    _listStream = _repo.watchList();
   }
 
   Future<void> _generate() async {
@@ -71,7 +79,7 @@ class _ListScreenState extends State<ListScreen> {
     return Scaffold(
       appBar: forkastAppBar(context),
       body: StreamBuilder<ShoppingList?>(
-        stream: _repo.watchList(),
+        stream: _listStream,
         builder: (context, listSnap) {
           if (!listSnap.hasData && listSnap.connectionState != ConnectionState.active) {
             return const Center(child: CircularProgressIndicator());

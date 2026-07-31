@@ -325,6 +325,12 @@ class AppLocalizationsDa extends AppLocalizations {
       'Ingen retter til denne middag.\nTryk \"Tilføj ret\" for at starte.';
 
   @override
+  String get dayLoadError => 'Kunne ikke åbne denne middag.';
+
+  @override
+  String get retry => 'Prøv igen';
+
+  @override
   String get pickerTitle => 'Tilføj retter';
 
   @override

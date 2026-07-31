@@ -104,6 +104,8 @@
   "dayGuests": "Commensali",
   "dayAddDish": "Aggiungi piatto",
   "dayEmptyState": "Nessun piatto per questa cena.\nTocca \"Aggiungi piatto\" per iniziare.",
+  "dayLoadError": "Impossibile aprire questa cena.",
+  "retry": "Riprova",
 
   "pickerTitle": "Aggiungi piatti",
   "pickerAddCount": "Aggiungi ({count})",

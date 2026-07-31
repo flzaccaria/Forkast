@@ -101,6 +101,8 @@
   "dayGuests": "Guests",
   "dayAddDish": "Add dish",
   "dayEmptyState": "No dishes for this dinner.\nTap \"Add dish\" to start.",
+  "dayLoadError": "Could not open this dinner.",
+  "retry": "Retry",
 
   "pickerTitle": "Add dishes",
   "pickerAddCount": "Add ({count})",

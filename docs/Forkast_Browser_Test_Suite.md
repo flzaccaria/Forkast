@@ -38,7 +38,7 @@ Prima di dare colpa al codice, conferma che il browser serve la build nuova:
 | **SM-2** | Console: `crossOriginIsolated` | `true` | SW/build vecchio servito |
 | **SM-3** | `powersync_db.worker.js` in Network | 200, non resta "pending" all'infinito | worker che non si avvia |
 | **SM-4** | Apri il catalogo Ingredienti | Si popola, niente spinner eterno | store stantio / DB non init |
-| **SM-5** | Crea un ingrediente → guarda Supabase tabella `ingredient` | La riga compare entro ~30s | coda upload bloccata |
+| **SM-5** | Crea un ingrediente → guarda Supabase tabella `ingredient` | La riga compare (al primo avvio può volerci qualche minuto: è in coda dietro le ~27.600 righe dell'import FR-36, che PowerSync carica in ordine) | coda upload bloccata |
 | **SM-6** | Network durante il primo sync: POST `/rest/v1/ingredient` | Status 201, **zero 400** | 23502 rounding_kind, RLS 403 |
 | **SM-7** | Crea un piatto | Compare nel catalogo entro ~2s **senza refresh** | reattività stream rotta |
 | **SM-8** | Ingrediente usato in un piatto → prova a eliminarlo | Eliminazione bloccata (snackbar) | FR-17 delete protetta |
@@ -47,7 +47,7 @@ Prima di dare colpa al codice, conferma che il browser serve la build nuova:
 | **SM-11** | Cambia ospiti 4→6 → Lista | Quantità riscalate senza refresh | ospiti → riscalo reattivo |
 | **SM-12** | Apri l'app → tab attivo | Il tab attivo è **Piano** (non Ingredienti) | default landing tab (v0.7) |
 | **SM-13** | Pianifica una cena di **domenica** → aspetta ~15s (un giro di sync) | Il piatto è ancora lì | `plan_day.day_of_week` con `CHECK 0..6` contro la convenzione client `DateTime.weekday` 1..7 → la domenica veniva rifiutata, saltata come errore fatale e revocata dal sync-down (fix: migration 00024) |
-| **SM-14** | Crea il piatto di SM-7 con sorgente `Giallo Zafferano` → Piatti → filtri → "Sorgente" → `GialloZafferano` → Conferma | Il badge sorgente compare sulla riga con la label curata; col filtro attivo resta **solo** quel piatto ("1 piatto") | FR-35: `recipe_source` non persistito (migration `00025` non applicata), canonicalizzazione assente (una fonte → due chip) o filtro ignorato. ⚠️ **Non ancora calibrato** su un deploy reale — vedi nota sotto |
+| **SM-14** | Crea il piatto di SM-7 con sorgente `Giallo Zafferano` → Piatti → filtri → "Sorgente" → `GialloZafferano` → Conferma | Il badge sorgente compare sulla riga con la label curata; col filtro attivo resta **solo** quel piatto ("1 piatto") | FR-35: `recipe_source` non persistito (migration `00025` non applicata), canonicalizzazione assente (una fonte → due chip) o filtro ignorato |
 
 Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima di testare le feature.
 
@@ -71,12 +71,9 @@ diventano assert sugli header e sugli status invece di letture a occhio della ta
 
 ⚠️ **Due cose da sapere prima di fidarsi del verde:**
 
-- **Calibrata sul deploy il 29/07/2026: 16/16 verdi**, SM-13 incluso dopo l'applicazione della migration
-  `00024`. Un FAIL ora è una regressione, non rumore di taratura — **con una eccezione dichiarata**: **SM-14**
-  (filtro per sorgente, FR-35) è stato aggiunto insieme alla feature e **non è ancora stato eseguito su un
-  deploy**, quindi il totale passa a 17 casi di cui 16 calibrati. Se SM-14 fallisce alla prima run, prima di
-  chiamarla regressione verifica il ruolo semantico dei chip del foglio filtri (il locator copre già
-  `button`↔`checkbox`) e aggiorna questa nota con l'esito. ⚠️ I casi che scrivono in un campo puntato
+- **Calibrata sul deploy il 29/07/2026 (16/16) e ririgirata su build locale il 31/07/2026: 16/16 verdi in
+  1,7 min, SM-14 compreso.** Un FAIL ora è una regressione, non rumore di taratura. SM-14 (filtro per
+  sorgente, FR-35) era l'unico caso mai eseguito: ora lo è, senza ritocchi ai locator. ⚠️ I casi che scrivono in un campo puntato
   **per posizione** hanno bisogno di un punto di sincronizzazione sulla superficie appena aperta: senza, in
   locale passano e su un runner CI (più lento) scrivono nella schermata sottostante — è così che SM-7 si è
   schiantato alla prima run su GitHub. Dettagli e regola in `test/browser/README.md`. Le convenzioni dell'albero semantico Flutter su cui poggiano i selettori
@@ -84,10 +81,13 @@ diventano assert sugli header e sugli status invece di letture a occhio della ta
   tastiera veri e non con `fill`, righe del dish picker = `checkbox`, nomi esposti come `aria-label` e non come
   testo) sono documentate in testa a `test/browser/smoke.spec.ts`: è lì che si torna se una release di Flutter
   cambia il markup.
-- **Osservazione aperta:** durante il flusso smoke (non al boot) l'app emette **1 eccezione Dart non catturata**
-  (`pageerror: Error`, frame `Object.d` / `r.gbt` in `main.dart.js` minificato). Non blocca nessun caso, non
-  compare al primo caricamento — quindi BT-07 giudica solo lo snapshot dei log di boot e stampa le altre come
-  nota. Da identificare con una build con source map.
+- **Osservazione CHIUSA (31/07/2026):** l'eccezione Dart non catturata che compariva durante il flusso smoke
+  (`pageerror: Error`, frame minificati) era `PlanRepository.weekStartDay()` → `getSingle()` su una riga
+  `household` **non ancora arrivata in sync-down** (`ensureHousehold` non la scrive in locale: la crea il
+  server e arriva via PowerSync). `plan_screen.dart` la chiama con `.then()` senza `catchError`, quindi
+  finiva come errore asincrono non gestito. Stessa causa del fallimento di SM-10 — vedi BT-260/262. Oggi le
+  letture household degradano sui default di schema; BT-07 continua a stampare come nota gli errori non-boot,
+  ma non ne stampa più nessuno.
 - **Ogni run crea un household nuovo** sul progetto Supabase puntato dal build, con ingrediente e piatto marcati
   `[QA]`. Li rimuove `scripts/cleanup_qa_households.sql`, che gira come ultimo step del workflow (anche quando i
   test falliscono: un run fallito lascia comunque l'household). Cancella solo se valgono tutte e tre le
@@ -95,7 +95,7 @@ diventano assert sugli header e sugli status invece di letture a occhio della ta
   un run non pulisce sé stesso ma il residuo dei precedenti. Un run morto **prima di SM-5** non lascia
   marcatori: quello va rimosso a mano.
 - ⚠️ **Da quando il batch FR-36 è popolato, un household vergine non è più leggero.** Ogni run fa bootstrap →
-  seed → **import di ~2.800 ricette (~33.000 righe)**, che finiscono nella coda di upload verso Supabase. Due
+  seed → **import di 2.810 ricette (~27.600 righe ingrediente)**, che finiscono nella coda di upload verso Supabase. Due
   conseguenze da tenere d'occhio: (a) SM-5/SM-6 osservano la coda di upload, e una coda satura di ricette può
   rallentarli fin quasi al timeout — se cominciano a fallire in modo intermittente, questa è la prima cosa da
   guardare, non una regressione di sync; (b) la pulizia `[QA]` ora cancella decine di migliaia di righe per
@@ -243,6 +243,9 @@ batch spedito** in un database) e i CSV committati sono validati da `seed_integr
 | BT-105 | 🟡 | Stesso di BT-104, poi rimetti ospiti a 4 | Le quantità tornano ai valori base | riscalo bidirezionale |
 | BT-228 | 🔴 | Pianifica un piatto sulla cena di **domenica** → resta sulla schermata ~15s (un giro di sync) → torna al Piano | Il piatto resta nella cena di domenica, come per gli altri sei giorni | **Bug 29/07/2026:** `plan_day.day_of_week` nasceva (00001) con `CHECK (day_of_week BETWEEN 0 AND 6)`, mentre il client usa la convenzione `DateTime.weekday` (1 = lunedì … 7 = domenica, vedi `lib/core/week.dart`). La riga di domenica violava il CHECK: errore di classe 23 → `isFatalUploadError` la classifica come permanente e la **salta** per non bloccare la coda → il server non la riceve mai e il sync-down successivo la revoca in locale. Effetto: la cena di domenica (piatti *e* commensali) spariva da sola dopo pochi secondi, senza errori a schermo; lunedì→sabato funzionavano. Fix: migration `00024`, regressione SQL in `supabase/tests/08_plan_day_dow.sql` |
 | BT-186 | 🔴 | Apri l'app in finestra incognito nuova (IndexedDB pulito), con piatti già pianificati sul backend per la settimana corrente e quella successiva → osserva il primo caricamento della vista Piano, poi naviga 27→28→29 con le frecce e torna con "Oggi" | Al cold start le card mostrano subito i piatti pianificati (nessuna card vuota residua); ad ogni cambio settimana le card riflettono esclusivamente la settimana selezionata, senza contenuto stantìo della settimana precedente | card Piano stantie su navigazione/cold start (stream giornaliero ricreato ad ogni rebuild invece di essere memoizzato per weekPlanId) |
+| BT-260 | 🔴 | Con il catalogo pieno (batch FR-36, ~1.500 ricette): Piano → apri una cena → "Aggiungi piatto" → digita qualche lettera nella ricerca del picker | La lista dei piatti **resta a schermo** e si restringe mentre digiti; non torna mai a uno spinner, e la ricerca trova anche scrivendo senza accenti (`ragu` → "Ragù") | `DishPickerScreen` passava la query allo stream (`watchAll(query:)`) **creandolo dentro `build()`**: ogni tasto produceva uno stream nuovo, e `StreamBuilder` su uno stream diverso scarta lo snapshot precedente e torna a `hasData == false`. Con ~1.500 ricette + coda di upload PowerSync attiva, il picker restava sullo spinner per tutta la digitazione e sembrava bloccato — è così che SM-10 falliva. Stesso difetto già corretto in `DishesScreen`; qui il `LIKE` SQL rendeva anche la ricerca sensibile agli accenti (FR-23) |
+| BT-261 | 🟡 | Cena con 2-3 piatti → cambia i commensali → osserva la lista dei piatti sotto | I piatti **non lampeggiano**: nessuno spinner intermedio al cambio ospiti | `watchDayDishes` creato dentro `build()`: ogni `setState` (compreso il cambio commensali) ne creava uno nuovo e la lista tornava a caricare |
+| BT-262 | 🟡 | Forza un errore all'apertura di una cena (es. household non ancora sincronizzato su un device appena abbinato) | Compare "Impossibile aprire questa cena" con il dettaglio e un bottone **Riprova**; niente spinner infinito | `_ensureDay()` senza try/catch: un throw lasciava `_loading` a true per sempre — schermata bloccata, nessun errore visibile, niente su cui agire |
 | BT-187 | 🔴 | Apri l'app in finestra incognito nuova con piatti già pianificati sul backend per la settimana corrente → **resta fermo sulla vista Piano senza toccare nulla** (niente frecce, niente "Oggi") → aspetta almeno 10-15s che il primo sync (`hasSynced`) completi | Le card si popolano da sole con i piatti pianificati non appena il primo sync termina, senza alcuna interazione di navigazione | idratazione al cold start: gli stream drift aperti prima del completamento del primo sync restavano bloccati sul primo risultato vuoto perché la notifica per-tabella del bridge PowerSync→drift può perdersi durante il burst iniziale (vedi `statusStream`/`hasSynced` fallback in `_listenPowerSyncStatus`) |
 
 ## 12. Navigazione e atterraggio (FR-23 v0.7)
@@ -357,6 +360,7 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-201 | 🔴 | Aggiungi un piatto a una cena futura (qualsiasi settimana) → Lista | La lista si aggiorna da sola includendo i nuovi ingredienti, senza refresh | FR-10/21: rigenerazione globale |
 | BT-202 | 🟡 | Pianifica una cena **per oggi**, poi lascia l'app aperta oltre la mezzanotte (o riaprila il giorno dopo) | Gli ingredienti di quella cena **escono** da soli dalla lista; spunte/override/voci manuali restano | FR-10: orizzonte data≥oggi + rigenerazione al cambio giorno |
 | BT-203 | 🟡 | Una cena **di ieri** con un ingrediente non presente in nessuna cena futura | Quell'ingrediente **non** compare nella lista | FR-10: cene passate escluse |
+| BT-204 | 🟡 | Modifica il piano (aggiungi un piatto a una cena futura) → torna su Lista e osserva la rigenerazione | La lista **resta a schermo** e si aggiorna sul posto; non sparisce lasciando uno spinner | `watchList()` creato dentro `build()`: `_generate()` fa due `setState` (spinner on/off) e ognuno rigenerava lo stream, quindi a ogni rigenerazione la spesa spariva — proprio quando il worker SQLite è più occupato e l'attesa più lunga |
 
 ## Aggiunte manuali dal catalogo (FR-13 v0.7.1)
 
@@ -390,8 +394,8 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-233 | 🟡 | Con **nessun** piatto dotato di sorgente, apri i filtri Piatti | La sezione "Sorgente" **non compare** (niente sezione vuota) | FR-35: opzioni derivate dal catalogo (`watchDistinctSources`) |
 | BT-234 | 🟡 | Piatto con sorgente **e** URL → tap sull'icona di apertura | Si apre la ricetta originale nel browser esterno; la sorgente resta solo un'etichetta | FR-35: sorgente e link sono complementari, non alternativi |
 | BT-235 | 🔴 | Su un household **già seedato** (app usata da giorni), avvia una build che spedisce il batch → attendi l'import → apri Piatti | Compaiono ~2.800 ricette con portata/difficoltà/tempo e badge `GialloZafferano`; il catalogo pre-esistente è **intatto** e il seed run-once **non** viene rieseguito | FR-36: import slegato da `household.seeded_at` |
-| BT-241 | 🔴 | Primo avvio su profilo pulito con il batch completo: osserva l'app durante l'import (~33.000 righe) | L'app resta **usabile** (l'import è fire-and-forget, non blocca il primo frame); i piatti compaiono progressivamente; nessun freeze della UI | import in `batch()` invece che riga per riga: con insert singole su web sarebbero decine di migliaia di round-trip al worker SQLite e l'avvio resterebbe occupato per minuti |
-| BT-242 | 🟡 | Dopo l'import, Supabase → tabella `dish`: conta le righe; poi osserva un **secondo dispositivo** abbinato | Le ricette arrivano su Supabase e in sync-down sul secondo device senza errori in coda (la coda regge ~33k righe; può volerci parecchio) | volume del batch: coda di upload PowerSync bloccata o errori fatali che saltano righe |
+| BT-241 | 🔴 | Primo avvio su profilo pulito con il batch completo: osserva l'app durante l'import (~30.000 righe) | L'app resta **usabile** (l'import è fire-and-forget, non blocca il primo frame); i piatti compaiono progressivamente; nessun freeze della UI | import in `batch()` invece che riga per riga: con insert singole su web sarebbero decine di migliaia di round-trip al worker SQLite e l'avvio resterebbe occupato per minuti |
+| BT-242 | 🟡 | Dopo l'import, Supabase → tabella `dish`: conta le righe; poi osserva un **secondo dispositivo** abbinato | Le ricette arrivano su Supabase e in sync-down sul secondo device senza errori in coda (la coda regge ~30k righe; può volerci parecchio) | volume del batch: coda di upload PowerSync bloccata o errori fatali che saltano righe |
 | BT-236 | 🔴 | Riavvia l'app 2-3 volte, poi ripeti su un secondo dispositivo abbinato | Le ricette importate **non si duplicano** (né in locale né su Supabase), nemmeno con due dispositivi che importano lo stesso batch offline | FR-36: idempotenza per `(household_id, seed_key)` + id deterministico (con id random due dispositivi creerebbero due copie). **Manuale, non automatizzabile**: richiede due dispositivi abbinati e più riavvii |
 | BT-237 | 🟡 | Apri una ricetta importata "per 6" nell'editor | Le quantità mostrate sono in **base 4** (es. 300 g nel CSV → 200 g), e la nota "Le quantità sono per 4 persone" è coerente | FR-36: riscalo `× 4/dosi_per` + arrotondamento centralizzato |
 | BT-238 | 🟡 | Se il batch cita un ingrediente nuovo, apri Ingredienti dopo l'import | L'ingrediente esiste **una sola volta**, con reparto e unità dal seed (non "Senza reparto", non unità libera) | FR-36: creazione ingredienti mancanti, idempotente per `seed_key` |

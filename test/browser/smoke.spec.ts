@@ -185,7 +185,7 @@ test.describe('SMOKE SET', () => {
 
   // ─────────────────────────────────────────────────────── scrittura e upload
 
-  test('SM-5 — un ingrediente creato viene caricato entro 30s', async () => {
+  test('SM-5 — un ingrediente creato arriva su Supabase (coda non bloccata)', async () => {
     await goToTab(s.page, 'Ingredienti');
 
     const primaDelle = s.responses.length;
@@ -204,6 +204,16 @@ test.describe('SMOKE SET', () => {
     // equivalente e osservabile senza credenziali service-role è la POST di
     // upload andata a buon fine: se la coda fosse bloccata da un'operazione
     // fatale, questa non partirebbe mai.
+    //
+    // ⚠️ L'attesa è di 5 minuti, non di 30 secondi, ed è un TETTO, non una
+    // previsione. Serve perché al primo avvio l'import FR-36 mette in coda
+    // ~27.600 righe e PowerSync le carica IN ORDINE, quindi l'ingrediente
+    // creato qui finisce in fondo: con 30s si misurava la lunghezza della coda,
+    // non l'invariante — che è "la coda avanza e prima o poi ci arriva", cioè
+    // che nessuna operazione fatale l'ha inchiodata. Se questa attesa scade
+    // davvero, il sospetto giusto resta quello originale: una scrittura
+    // respinta in modo permanente che blocca tutte le successive.
+    test.setTimeout(420_000);
     await expect
       .poll(
         () =>
@@ -217,8 +227,9 @@ test.describe('SMOKE SET', () => {
                 r.status < 300,
             ).length,
         {
-          message: 'coda di upload bloccata: nessuna scrittura riuscita in 30s',
-          timeout: 30_000,
+          message:
+            'coda di upload bloccata: nessuna scrittura riuscita in 5 minuti',
+          timeout: 300_000,
           intervals: [1000, 2000, 5000],
         },
       )
@@ -230,12 +241,13 @@ test.describe('SMOKE SET', () => {
     // altrimenti la lista cresce durante il caso e l'assert sulla riga nuova
     // corre contro uno snapshot vecchio. Vedi `waitForRecipeImport`.
     //
-    // Il timeout va alzato oltre i 120s di default della config: l'import del
-    // batch completo misura ~134s su web (2.810 ricette, ~33.000 righe). Senza,
+    // Il timeout va alzato oltre il default della config: l'import del batch
+    // completo misura ~134s su web (2.810 ricette, ~27.600 righe ingrediente),
+    // e dopo l'import la coda di upload tiene occupato il worker SQLite. Senza,
     // il caso muore per timeout DEL TEST prima ancora che l'attesa scada — ed
     // è un fallimento che punta al posto sbagliato, perché la schermata mostra
     // "Nessun piatto trovato" come se fosse la ricerca a non funzionare.
-    test.setTimeout(300_000);
+    test.setTimeout(540_000);
     await waitForRecipeImport(s.page);
 
     await goToTab(s.page, 'Piatti');
@@ -286,9 +298,18 @@ test.describe('SMOKE SET', () => {
     await s.page.getByRole('button', { name: 'Salva' }).first().click();
 
     // Reattività: nessun reload, il catalogo deve riemettere da solo.
+    //
+    // ⚠️ 10s non bastano col batch completo, e la differenza fra "lento" e
+    // "rotto" qui è tutta: il catalogo si ricrea rientrando dall'editor
+    // (`_reloadAfter`), cioè tre query su 2.810 piatti, mentre la coda di
+    // upload sta ancora scaricando ~27.600 righe sul worker SQLite. Il limite
+    // è alzato a 2 minuti e il tempo REALE viene stampato: se un giorno si
+    // avvicina al limite, il numero lo dice prima che il caso diventi rosso.
     await cerca(s.page, RUN_STAMP);
     const riga = s.page.getByRole('button', { name: rePiatto }).first();
-    await expect(riga).toBeVisible({ timeout: 10_000 });
+    const t0 = Date.now();
+    await expect(riga).toBeVisible({ timeout: 120_000 });
+    console.log(`SM-7 — il piatto nuovo è comparso in ${Date.now() - t0} ms`);
 
     // FR-35: la riga porta il badge sorgente con la label CURATA
     // ("GialloZafferano"), non lo slug memorizzato né il testo digitato.

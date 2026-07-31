@@ -328,6 +328,12 @@ class AppLocalizationsIt extends AppLocalizations {
       'Nessun piatto per questa cena.\nTocca \"Aggiungi piatto\" per iniziare.';
 
   @override
+  String get dayLoadError => 'Impossibile aprire questa cena.';
+
+  @override
+  String get retry => 'Riprova';
+
+  @override
   String get pickerTitle => 'Aggiungi piatti';
 
   @override

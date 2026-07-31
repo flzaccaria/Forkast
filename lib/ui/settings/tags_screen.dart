@@ -13,7 +13,9 @@ class TagsScreen extends StatefulWidget {
 }
 
 class _TagsScreenState extends State<TagsScreen> {
-  late final TagRepository _repo;
+  // Vedi day_screen.dart: `didChangeDependencies` può rigirare, e su un campo
+  // `late final` la riassegnazione solleva `LateInitializationError`.
+  late TagRepository _repo;
 
   @override
   void didChangeDependencies() {

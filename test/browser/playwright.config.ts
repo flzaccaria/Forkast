@@ -4,9 +4,22 @@ import { defineConfig, devices } from '@playwright/test';
  * Config della browser test suite di Forkast.
  *
  * Nota sui tempi: l'app è Flutter/CanvasKit con bootstrap household + seed di
- * ~190 ingredienti al primo avvio, e ogni run parte da un profilo vergine.
+ * ~330 ingredienti al primo avvio, e ogni run parte da un profilo vergine.
  * I timeout sono tarati su quel cold start, non su una SPA che idrata da
  * localStorage.
+ *
+ * Da FR-36 c'è un secondo costo, molto più grosso: un profilo vergine importa
+ * l'INTERO batch ricette — 2.810 piatti e ~27.600 righe ingrediente — che poi
+ * finisce nella coda di upload verso Supabase e la tiene occupata per gran
+ * parte del run. Misurato: ~134 s di solo import, più la coda che drena dopo.
+ *
+ * ⚠️ Questi timeout NON sono un cerotto su test instabili, ed è una distinzione
+ * che è costata cara: nel luglio 2026 la lentezza del batch aveva fatto passare
+ * per "problema di volume" quattro bug veri dell'app (household letto prima del
+ * sync-down, stream ricreati dentro `build()`), e la reazione istintiva —
+ * tagliare il batch — li aveva solo nascosti meglio. Un timeout che scade qui
+ * va indagato come un bug finché non si dimostra il contrario; ma la lentezza
+ * del primo avvio con 2.810 ricette è attesa e documentata, non un difetto.
  */
 export default defineConfig({
   testDir: '.',
@@ -17,7 +30,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
 
-  timeout: 120_000,
+  timeout: 600_000,
   expect: { timeout: 20_000 },
 
   reporter: [

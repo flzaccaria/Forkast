@@ -1,4 +1,7 @@
 import { Browser, BrowserContext, Page, Locator, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * Helper di sessione per la browser test suite di Forkast.
@@ -156,19 +159,38 @@ export async function waitForFirstSync(page: Page, timeout = 90_000) {
 }
 
 /**
- * Ultima ricetta del batch FR-36 in ordine alfabetico — e quindi dell'ULTIMO
- * blocco che l'import scrive (`tool/gz_import.dart` ordina per titolo).
- * Vederla comparire significa che l'import è finito, non che è a metà.
+ * Ultima ricetta del batch FR-36, **letta dall'asset** invece che copiata qui.
+ *
+ * È l'ultima riga di `assets/import_ricette.csv`, e quindi l'ultima che
+ * l'import scrive: `tool/gz_import.dart` ordina per titolo e inserisce a
+ * blocchi, quindi vederla comparire significa che l'import è FINITO, non che è
+ * a metà. Derivarla dal file invece di scriverla a mano toglie una trappola:
+ * rigenerare il batch con un `--max-per-portata` diverso cambia quale sia
+ * l'ultima ricetta, e una costante copiata sarebbe rimasta a puntare a una
+ * ricetta non più spedita — con l'attesa che scade e un messaggio che incolpa
+ * la ricerca.
  */
-export const ULTIMA_RICETTA_IMPORTATA = 'Zuppetta di vongole allo zafferano';
+export const ULTIMA_RICETTA_IMPORTATA: string = (() => {
+  const csv = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..', '..', '..', 'assets', 'import_ricette.csv',
+  );
+  const righe = readFileSync(csv, 'utf8').trim().split(String.fromCharCode(10));
+  const ultima = righe[righe.length - 1].trim();
+  // Colonne: seed_key,nome,... — il nome non contiene virgole (il generatore
+  // cita solo l'URL), quindi lo split posizionale basta.
+  const nome = ultima.split(',')[1];
+  if (!nome) throw new Error(`assets/import_ricette.csv illeggibile: "${ultima}"`);
+  return nome;
+})();
 
 /**
  * Attende la fine dell'import ricette (FR-36).
  *
  * ⚠️ Serve perché un profilo vergine — cioè OGNI run, per costruzione — fa
- * bootstrap, seed e poi importa ~2.800 ricette. Finché quell'import è in corso
- * il catalogo Piatti cresce sotto i piedi dei test: SM-7 cercava il piatto
- * appena creato mentre la lista mostrava ancora uno snapshot da 822 piatti, e
+ * bootstrap, seed e poi importa l'intero batch di ricette. Finché quell'import è
+ * in corso il catalogo Piatti cresce sotto i piedi dei test: SM-7 cercava il
+ * piatto appena creato mentre la lista mostrava ancora uno snapshot parziale, e
  * falliva. Non era un bug dell'app né del test preso singolarmente, era la
  * mancanza di un punto di sincronizzazione su un'attività di fondo che prima
  * non esisteva.
@@ -178,10 +200,12 @@ export const ULTIMA_RICETTA_IMPORTATA = 'Zuppetta di vongole allo zafferano';
  * Un conteggio di righe non funzionerebbe: la ListView è virtualizzata e mostra
  * sempre ~15 nodi.
  */
-export async function waitForRecipeImport(page: Page, timeout = 240_000) {
+export async function waitForRecipeImport(page: Page, timeout = 420_000) {
   await goToTab(page, 'Piatti');
   const box = page.getByRole('searchbox', { name: 'Cerca un piatto' });
-  await typeInto(box, 'vongole allo zafferano');
+  // Si cerca per una porzione del nome: la ricerca è una sottostringa
+  // sul nome completo.
+  await typeInto(box, ULTIMA_RICETTA_IMPORTATA.slice(-20));
   await expect(
     semAny(page, ULTIMA_RICETTA_IMPORTATA).first(),
     "l'import ricette non è arrivato all'ultimo blocco: catalogo instabile",

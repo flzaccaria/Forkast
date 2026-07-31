@@ -6,7 +6,7 @@
 >
 > **Puntatore.** ✅ Fatto: `CLAUDE.md` punta a `docs/Requisiti Funzionali v0.8.md` (aggiornato dal riferimento precedente a v0.7). I documenti precedenti — incluso `Requisiti - Addendum Import Ricette.md` — sono superati da questa versione consolidata.
 >
-> **Stato (verifica su codice/migrazioni fino a `00025`).** Tutti i FR risultano **implementati in prod**. Resta da confermare puntualmente solo l'**ordine dei tab** (FR-23). FR-36 è implementato **e popolato**: 2.813 ricette da GialloZafferano nel batch spedito (vedi §13).
+> **Stato (verifica su codice/migrazioni fino a `00025`).** Tutti i FR risultano **implementati in prod**. Resta da confermare puntualmente solo l'**ordine dei tab** (FR-23). FR-36 è implementato **e popolato**: 2.810 ricette da GialloZafferano nel batch spedito (vedi §13).
 
 ## 1. Contesto e obiettivo
 
@@ -137,11 +137,11 @@ Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** son
 
 **Preparazione dati — fatta.** Era il grosso del lavoro, ed era **dati, non codice**. Siccome GZ blocca l'accesso automatico, la sorgente l'ha fornita l'utente (dump JSON di 8.255 ricette). La conversione è uno **script ripetibile** in repo, `tool/gz_import.dart`, con i dati curati in `tool/gz_mapping.json`; la validazione è automatica (`seed_integrity_test` fa girare il validatore dell'import sui CSV committati, con catalogo locale **vuoto** — ogni ingrediente citato dev'essere risolvibile dal solo seed).
 
-**Batch spedito**: **2.810 ricette** (Primo 958, Dolce 686, Secondo 529, Antipasto 251, Contorno 195, Unico 191), ~27.6k righe ingrediente, catalogo cresciuto di **98 voci** (da 235 a 333), tutte con traduzione it/en/da. Scarti: 2.330 ricette con un ingrediente non mappabile, 1.596 senza dosi (`people: 0`, non riscalabili), 1.435 fuori ambito (Lievitati, Salse, Bevande, Conserve, senza categoria), 77 con quantità non convertibile, 7 in collisione di `seed_key` (3 con un piatto del seed run-once, 4 con un ingrediente — vedi la nota sul namespace condiviso in `CLAUDE.md`).
+**Batch spedito**: **2.810 ricette** (senza tetto), ~27.600 righe ingrediente, catalogo cresciuto di **98 voci** (da 235 a 333), tutte con traduzione it/en/da. Un tetto (`--max-per-portata 300`, 1.537 ricette) è stato provato e poi **rimosso**: era stato introdotto attribuendo al volume una lentezza che veniva invece da quattro difetti reali dell'app (household letto prima del sync-down, stream ricreati dentro `build()` in tre schermate). Corretti quelli, il batch completo passa la smoke suite 16/16. Resta a carico del volume solo il **primo avvio**: ~134 s di import più la coda di upload che drena dopo. Scarti: 2.330 ricette con un ingrediente non mappabile, 1.596 senza dosi (`people: 0`, non riscalabili), 1.435 fuori ambito (Lievitati, Salse, Bevande, Conserve, senza categoria), 77 con quantità non convertibile, 7 in collisione di `seed_key` (3 con un piatto del seed run-once, 4 con un ingrediente — vedi la nota sul namespace condiviso in `CLAUDE.md`).
 
 **I nomi dei PIATTI restano in italiano** anche con UI in inglese o danese — scelta di prodotto, vedi §10.
 
-**Il costo del batch completo, accettato consapevolmente**: il primo avvio inserisce ~33.000 righe, che passano poi dalla coda di upload PowerSync e in sync-down su ogni dispositivo abbinato; gli asset crescono di ~1,7 MB. Per rimpicciolire: `dart run tool/gz_import.dart --max-per-portata N --apply`.
+**Il costo, misurato**: il primo avvio inserisce ~30.000 righe (2.810 piatti + ~27.600 `dish_ingredient`), che passano poi dalla coda di upload PowerSync e in sync-down su ogni dispositivo abbinato; gli asset crescono di ~1,7 MB. L'import misura **~134 s** su web, e finché la coda drena il worker SQLite resta occupato (un piatto appena creato compare in catalogo in ~15 s invece che subito). È tutto costo di **primo avvio**: non tocca l'uso quotidiano. Per spedire un batch più piccolo: `dart run tool/gz_import.dart --max-per-portata N --apply`.
 
 **Mapping al prep.** Categoria della fonte → **portata**; difficoltà della fonte (Facile/Media/Elaborata) → enum `facile·medio·difficile`; tempo in minuti → `veloce·medio·lento` (soglie da definire nel prep, non nel codice).
 

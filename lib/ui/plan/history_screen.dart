@@ -27,8 +27,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final scope = AppScope.of(context);
     _repo = PlanRepository(scope.database, scope.householdId);
     _stream = _repo.watchPastWeekPlans();
+    // Vedi plan_screen.dart: senza `catchError` un errore qui è un'eccezione
+    // asincrona non catturata, visibile solo come `pageerror` minificato.
     _repo.weekStartDay().then((v) {
       if (mounted) setState(() => _weekStartDay = v);
+    }).catchError((Object e, StackTrace st) {
+      debugPrint('HistoryScreen.weekStartDay fallita, resto sul default: $e');
     });
   }
 

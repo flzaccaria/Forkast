@@ -286,4 +286,32 @@ void main() {
       expect(entries, hasLength(2));
     });
   });
+
+  group('household non ancora sincronizzato', () {
+    // `ensureHousehold` (bootstrap.dart) NON scrive household/membership in
+    // locale: le crea `bootstrap_household()` lato server e arrivano via
+    // sync-down. Fra la RPC e il primo checkpoint l'app gira con un
+    // householdId valido ma senza la sua riga — finestra che al primo avvio
+    // dura a lungo, perché la coda di upload contiene anche l'intero batch
+    // ricette FR-36. Con `getSingle()` la lettura sollevava
+    // `Bad state: No element` e la schermata cena restava sullo spinner per
+    // sempre; il Piano perdeva il giorno di inizio settimana con
+    // un'eccezione asincrona non catturata.
+    setUp(() async {
+      await db.customStatement('DELETE FROM household');
+    });
+
+    test('ensurePlanDay crea la cena con i commensali di default', () async {
+      final repo = PlanRepository(db, householdId);
+      final day = await repo.ensurePlanDay(2026, 31, DateTime.friday);
+      expect(day.guests, 4);
+    });
+
+    test('defaultGuests e weekStartDay degradano sui default di schema',
+        () async {
+      final repo = PlanRepository(db, householdId);
+      expect(await repo.defaultGuests(), 4);
+      expect(await repo.weekStartDay(), 0);
+    });
+  });
 }

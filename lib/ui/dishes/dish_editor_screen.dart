@@ -29,9 +29,12 @@ class DishEditorScreen extends StatefulWidget {
 }
 
 class _DishEditorScreenState extends State<DishEditorScreen> {
-  late final DishRepository _dishRepo;
-  late final IngredientRepository _ingredientRepo;
-  late final TagRepository _tagRepo;
+  // Non `final`: sono assegnati in `didChangeDependencies`, che rigira a ogni
+  // cambio di dipendenza ereditata (tema, locale, household). Su un campo
+  // `late final` la seconda assegnazione solleva `LateInitializationError`.
+  late DishRepository _dishRepo;
+  late IngredientRepository _ingredientRepo;
+  late TagRepository _tagRepo;
 
   final _nameController = TextEditingController();
   final _recipeUrlController = TextEditingController();

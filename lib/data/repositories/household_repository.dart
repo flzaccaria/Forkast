@@ -10,16 +10,23 @@ class HouseholdRepository {
   final AppDatabase _db;
   final String _householdId;
 
-  Stream<Household> watch() {
+  /// Emette `null` finché la riga household non è arrivata in sync-down.
+  ///
+  /// Non è un caso di bordo teorico: `ensureHousehold` non scrive household e
+  /// membership in locale (le crea `bootstrap_household()` lato server e
+  /// arrivano via sync), quindi al primo avvio esiste una finestra in cui
+  /// l'`householdId` è valido ma la riga non c'è. `watchSingle()`/`getSingle()`
+  /// lì sollevavano; `null` è la risposta onesta, e la UI mostra "—".
+  Stream<Household?> watch() {
     return (_db.select(_db.households)
           ..where((h) => h.id.equals(_householdId)))
-        .watchSingle();
+        .watchSingleOrNull();
   }
 
-  Future<Household> get() {
+  Future<Household?> get() {
     return (_db.select(_db.households)
           ..where((h) => h.id.equals(_householdId)))
-        .getSingle();
+        .getSingleOrNull();
   }
 
   /// Default guests for new evenings (FR-8). Minimum 1.

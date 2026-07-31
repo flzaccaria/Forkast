@@ -43,8 +43,15 @@ class _PlanScreenState extends State<PlanScreen> {
     _convergeCurrentWeek();
     _overviewStream = null;
     _overviewWeekPlanId = null;
+    // `catchError` non è pro forma: senza, un errore qui diventa un'eccezione
+    // asincrona non catturata e l'unica traccia è un `pageerror` con lo stack
+    // minificato — è così che la lettura dell'household su una riga non ancora
+    // sincronizzata è rimasta "da identificare" per giorni. Il giorno di inizio
+    // settimana non vale una schermata rotta: si tiene il default.
     _repo.weekStartDay().then((v) {
       if (mounted) setState(() => _weekStartDay = v);
+    }).catchError((Object e, StackTrace st) {
+      debugPrint('PlanScreen.weekStartDay fallita, resto sul default: $e\n$st');
     });
   }
 
