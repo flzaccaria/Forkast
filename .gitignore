@@ -56,4 +56,9 @@ env.*.json
 # Supabase CLI local dev state (see supabase/config.toml, CLAUDE.md "Test
 # RLS") — ephemeral, machine-specific, never commit.
 supabase/.branches/
-supabase/.temp/
+supabase/.temp/test-results/
+
+# Artefatti dei run Playwright (test/browser)
+test-results/
+test/browser/test-results/
+test/browser/playwright-report/

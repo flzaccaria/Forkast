@@ -83,6 +83,22 @@ shadow root, lo clicca e aspetta che compaiano nodi `flt-semantics`. Da lì in p
 **Se una versione di Flutter cambia quel markup, è l'unico punto da aggiornare.**
 Il fallimento è esplicito e con un messaggio che lo dice, non un timeout muto.
 
+## ⚠️ Stato dopo il batch ricette FR-36 (31/07/2026)
+
+Da quando il batch è popolato, **ogni run importa ~2.800 ricette (~33.000 righe)** su un profilo vergine: è il
+prezzo di "ogni `newContext()` è un device nuovo". Conseguenze misurate, in locale su build release:
+
+- l'import dura **~134 s**, quindi `waitForRecipeImport()` è un punto di sincronizzazione obbligatorio prima di
+  qualunque caso che tocchi il catalogo Piatti, e **SM-7 alza il proprio timeout a 300 s** (il default della
+  config è 120 s: senza, il caso muore per timeout del test e il messaggio punta al posto sbagliato — la
+  schermata dice "Nessun piatto trovato" e sembra un difetto della ricerca);
+- il run completo passa da ~1 min a **~7-8 min**, e **SM-8 va in timeout** perché la coda di upload verso
+  Supabase resta satura per tutta la durata. Non è una regressione dell'app: è il volume del batch.
+
+La leva, se lo smoke set deve tornare nei ~5 minuti: rigenerare il batch più piccolo
+(`dart run tool/gz_import.dart --max-per-portata N --apply`) oppure puntare la suite a un progetto Supabase di
+staging. Finché non si fa una delle due, considera SM-8 e i casi successivi **non coperti**.
+
 ## Calibrazione — fatta (29/07/2026)
 
 La suite è stata fatta girare contro il deploy: **16/16 verdi** (SM-13 incluso,

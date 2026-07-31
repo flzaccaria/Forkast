@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/dish_enums.dart';
+import '../../core/diacritics.dart';
 import '../../core/dish_filter.dart';
 import '../../core/display_name.dart';
 import '../../core/l10n_enums.dart';
@@ -41,14 +42,32 @@ class _DishesScreenState extends State<DishesScreen> {
     _refreshStream();
   }
 
+  /// Lo stream si crea UNA VOLTA, senza query: la ricerca filtra in memoria.
+  ///
+  /// Ricrearlo a ogni tasto (com'era) rifà tre query su tutto il catalogo —
+  /// piatti, tag, ultima pianificazione — e con le ~2.800 ricette del batch
+  /// FR-36 il risultato nuovo non arrivava più entro tempi utili: la lista
+  /// restava sul contenuto precedente mentre l'intestazione mostrava già il
+  /// conteggio nuovo, e sembrava che la ricerca non filtrasse affatto.
+  ///
+  /// Filtrare in memoria è anche ciò che la schermata Ingredienti fa da sempre
+  /// (ed è il motivo per cui la SUA ricerca non ha mai avuto il problema), è
+  /// istantaneo su qualche migliaio di righe, e in più rende la ricerca
+  /// insensibile agli accenti come richiede FR-23 — cosa che il `LIKE` di
+  /// SQLite non faceva.
   void _refreshStream() {
-    _stream = _repo.watchAllWithTagsAndLastPlanned(query: _query);
+    _stream = _repo.watchAllWithTagsAndLastPlanned();
   }
 
   List<DishWithLastPlanned> _applyFilterAndSort(
       List<DishWithLastPlanned> items) {
+    final needle =
+        _query.trim().isEmpty ? null : normalizeForSearch(_query.trim());
     var result = items
-        .where((d) => _filter.matches(
+        .where((d) =>
+            (needle == null ||
+                normalizeForSearch(d.dish.name).contains(needle)) &&
+            _filter.matches(
               tagIds: d.tags.map((t) => t.id),
               difficulty: d.dish.difficulty,
               timeEstimate: d.dish.timeEstimate,
@@ -89,10 +108,30 @@ class _DishesScreenState extends State<DishesScreen> {
     super.dispose();
   }
 
+  /// Ricrea lo stream al rientro dall'editor.
+  ///
+  /// ⚠️ Non è una precauzione: lo stream combinato del catalogo
+  /// (`watchAllWithTagsAndLastPlanned`) **non riemette** quando un piatto viene
+  /// creato o eliminato in locale sul backend web di PowerSync — verificato:
+  /// dopo il salvataggio il piatto non compare, ma dopo un reload della pagina
+  /// c'è. Prima questo difetto era invisibile perché la schermata ricreava lo
+  /// stream a ogni tasto della ricerca, quindi cercare il piatto appena creato
+  /// lo faceva riapparire per effetto collaterale — ed è anche il motivo per
+  /// cui SM-7 passava senza in realtà verificare la reattività.
+  ///
+  /// Qui il punto di rientro è deterministico e non costa nulla. La causa
+  /// profonda (il combineLatest scritto a mano in `DishRepository`) resta da
+  /// affrontare a parte.
+  Future<void> _reloadAfter(Future<void> action) async {
+    await action;
+    if (!mounted) return;
+    setState(_refreshStream);
+  }
+
   Future<void> _openEditor() async {
-    await Navigator.of(context).push(
+    await _reloadAfter(Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const DishEditorScreen()),
-    );
+    ));
   }
 
   @override
@@ -109,11 +148,7 @@ class _DishesScreenState extends State<DishesScreen> {
               controller: _searchController,
               hintText: l.dishesSearchHint,
               leading: Icon(Icons.search, color: tokens.inkMuted),
-              onChanged: (v) {
-                _query = v;
-                _refreshStream();
-                setState(() {});
-              },
+              onChanged: (v) => setState(() => _query = v),
             ),
           ),
           _DishToolbar(
@@ -201,17 +236,23 @@ class _DishesScreenState extends State<DishesScreen> {
                             dish: item.dish,
                             tags: item.tags,
                             lastPlannedDate: item.lastPlannedDate,
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    DishEditorScreen(dishId: item.dish.id),
+                            onTap: () => _reloadAfter(
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      DishEditorScreen(dishId: item.dish.id),
+                                ),
                               ),
                             ),
-                            onDismiss: () => confirmAndDeleteDish(
-                              context,
-                              repo: _repo,
-                              dishId: item.dish.id,
-                            ),
+                            onDismiss: () async {
+                              final ok = await confirmAndDeleteDish(
+                                context,
+                                repo: _repo,
+                                dishId: item.dish.id,
+                              );
+                              if (mounted) setState(_refreshStream);
+                              return ok;
+                            },
                           );
                         },
                       ),

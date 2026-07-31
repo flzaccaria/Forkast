@@ -104,6 +104,49 @@ class AppLocalizationsIt extends AppLocalizations {
       'Stato della sincronizzazione tra dispositivi';
 
   @override
+  String get settingsMaintenance => 'Manutenzione';
+
+  @override
+  String get settingsUpdateApp => 'Aggiorna l\'app';
+
+  @override
+  String get settingsUpdateAppSubtitle =>
+      'Scarica l\'ultima versione e ricarica';
+
+  @override
+  String get settingsUpdateAppConfirm =>
+      'L\'app si ricarica per prendere l\'ultima versione pubblicata. I tuoi dati restano al loro posto.';
+
+  @override
+  String get settingsReimportRecipes => 'Rilancia import ricette';
+
+  @override
+  String get settingsReimportRecipesSubtitle =>
+      'Aggiunge le ricette del pacchetto che mancano';
+
+  @override
+  String get settingsReimportRunning => 'Import in corso…';
+
+  @override
+  String get settingsReimportNothing =>
+      'Nessuna ricetta nuova: sono già tutte in catalogo.';
+
+  @override
+  String get settingsReimportError =>
+      'Import non riuscito. Controlla la console per il dettaglio.';
+
+  @override
+  String settingsReimportDone(int created, int skipped) {
+    String _temp0 = intl.Intl.pluralLogic(
+      created,
+      locale: localeName,
+      other: '$created ricette aggiunte',
+      one: '1 ricetta aggiunta',
+    );
+    return '$_temp0, $skipped già presenti.';
+  }
+
+  @override
   String get settingsLanguage => 'Lingua';
 
   @override

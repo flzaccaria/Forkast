@@ -316,34 +316,37 @@ class DishRepository {
               updatedAt: now,
             ),
           );
-      await _db.batch((b) {
-        for (final ing in ingredients) {
-          b.insert(
-            _db.dishIngredients,
-            DishIngredientsCompanion.insert(
-              id: _uuid.v4(),
-              dishId: dishId,
-              ingredientId: ing.ingredientId,
-              householdId: _householdId,
-              qtyBase4: Value(ing.qtyBase4),
-              createdAt: now,
-              updatedAt: now,
-            ),
-          );
-        }
-        for (final tagId in tagIds) {
-          b.insert(
-            _db.dishTags,
-            DishTagsCompanion.insert(
-              id: _uuid.v4(),
-              dishId: dishId,
-              tagId: tagId,
-              householdId: _householdId,
-              createdAt: now,
-            ),
-          );
-        }
-      });
+      // Insert singole, NON `batch()`: stesso motivo documentato in `update()`
+      // — sul backend web di PowerSync un `batch()` dentro una transazione che
+      // contiene già altre scritture non si comporta come atteso. Qui il
+      // sintomo era diverso e peggiore: il piatto veniva scritto ma restava
+      // invisibile alle query fino a un reload della pagina, quindi dopo il
+      // salvataggio non compariva nel catalogo. Le righe per piatto sono
+      // poche: il costo del batch non vale il rischio.
+      for (final ing in ingredients) {
+        await _db.into(_db.dishIngredients).insert(
+              DishIngredientsCompanion.insert(
+                id: _uuid.v4(),
+                dishId: dishId,
+                ingredientId: ing.ingredientId,
+                householdId: _householdId,
+                qtyBase4: Value(ing.qtyBase4),
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+      }
+      for (final tagId in tagIds) {
+        await _db.into(_db.dishTags).insert(
+              DishTagsCompanion.insert(
+                id: _uuid.v4(),
+                dishId: dishId,
+                tagId: tagId,
+                householdId: _householdId,
+                createdAt: now,
+              ),
+            );
+      }
     });
 
     return dishId;

@@ -101,6 +101,49 @@ class AppLocalizationsDa extends AppLocalizations {
   String get settingsSyncSubtitle => 'Synkroniseringsstatus mellem enheder';
 
   @override
+  String get settingsMaintenance => 'Vedligeholdelse';
+
+  @override
+  String get settingsUpdateApp => 'Opdater appen';
+
+  @override
+  String get settingsUpdateAppSubtitle =>
+      'Hent den nyeste version og genindlæs';
+
+  @override
+  String get settingsUpdateAppConfirm =>
+      'Appen genindlæses for at hente den nyeste udgivne version. Dine data bliver, hvor de er.';
+
+  @override
+  String get settingsReimportRecipes => 'Kør opskriftsimport igen';
+
+  @override
+  String get settingsReimportRecipesSubtitle =>
+      'Tilføjer de medfølgende opskrifter, der mangler';
+
+  @override
+  String get settingsReimportRunning => 'Importerer…';
+
+  @override
+  String get settingsReimportNothing =>
+      'Ingen nye opskrifter: de er alle i kataloget i forvejen.';
+
+  @override
+  String get settingsReimportError =>
+      'Import mislykkedes. Se konsollen for detaljer.';
+
+  @override
+  String settingsReimportDone(int created, int skipped) {
+    String _temp0 = intl.Intl.pluralLogic(
+      created,
+      locale: localeName,
+      other: '$created opskrifter tilføjet',
+      one: '1 opskrift tilføjet',
+    );
+    return '$_temp0, $skipped fandtes allerede.';
+  }
+
+  @override
   String get settingsLanguage => 'Sprog';
 
   @override

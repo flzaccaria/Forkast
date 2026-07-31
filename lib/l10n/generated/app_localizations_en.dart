@@ -102,6 +102,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSyncSubtitle => 'Sync status between devices';
 
   @override
+  String get settingsMaintenance => 'Maintenance';
+
+  @override
+  String get settingsUpdateApp => 'Update the app';
+
+  @override
+  String get settingsUpdateAppSubtitle => 'Fetch the latest version and reload';
+
+  @override
+  String get settingsUpdateAppConfirm =>
+      'The app will reload to pick up the latest published version. Your data stays where it is.';
+
+  @override
+  String get settingsReimportRecipes => 'Re-run recipe import';
+
+  @override
+  String get settingsReimportRecipesSubtitle =>
+      'Adds any bundled recipes that are missing';
+
+  @override
+  String get settingsReimportRunning => 'Importing…';
+
+  @override
+  String get settingsReimportNothing =>
+      'No new recipes: they are all in the catalog already.';
+
+  @override
+  String get settingsReimportError =>
+      'Import failed. Check the console for details.';
+
+  @override
+  String settingsReimportDone(int created, int skipped) {
+    String _temp0 = intl.Intl.pluralLogic(
+      created,
+      locale: localeName,
+      other: '$created recipes added',
+      one: '1 recipe added',
+    );
+    return '$_temp0, $skipped already there.';
+  }
+
+  @override
   String get settingsLanguage => 'Language';
 
   @override

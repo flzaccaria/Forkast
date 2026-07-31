@@ -106,11 +106,27 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     // row, so shipping a new batch of curated recipes only means shipping new
     // CSV rows. It must run after the ingredient seed because recipes resolve
     // ingredients by name.
+    //
+    // Ogni anello è isolato: la catena è `unawaited`, quindi un'eccezione in un
+    // passo qualsiasi non solo saltava tutti i successivi, ma finiva in un
+    // errore di zona non gestito — nessuna traccia a schermo né in console. Il
+    // sintomo era indistinguibile da "l'import non ha trovato niente da fare".
+    // Ora un passo che fallisce si logga e la catena prosegue.
     unawaited(() async {
-      await seedCatalogIfNeeded(db, householdId);
-      await backfillSeedKeys(db, householdId);
-      await backfillRoundingKind(db, householdId);
-      await seedDishesIfNeeded(db, householdId);
+      Future<void> step(String name, Future<void> Function() run) async {
+        try {
+          await run();
+        } catch (e, st) {
+          debugPrint('startup[$name] fallito: $e\n$st');
+        }
+      }
+
+      await step('seedCatalog', () => seedCatalogIfNeeded(db, householdId));
+      await step('backfillSeedKeys', () => backfillSeedKeys(db, householdId));
+      await step(
+          'backfillRoundingKind', () => backfillRoundingKind(db, householdId));
+      await step('seedDishes', () => seedDishesIfNeeded(db, householdId));
+      // Ha già il suo try/catch, che logga sempre l'esito.
       await importRecipesSafely(db, householdId);
     }());
 

@@ -398,6 +398,16 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-239 | 🟡 | Rinomina una ricetta importata → riavvia l'app | Il nome modificato **resta** (l'import non sovrascrive una riga esistente) | FR-36(e): piatti importati normali ed editabili |
 | BT-240 | ⚪ | Build con un batch volutamente rotto (unità fuori enum o `dosi_per=0`) → avvia | L'app **parte normalmente**; in console compare "Import ricette non valido" con l'elenco dei problemi e **nessuna** riga scritta | FR-36: errore esplicito, validazione prima della transazione, import non fatale all'avvio |
 
+## Manutenzione: aggiorna app e re-import (Impostazioni)
+
+| ID | Pri | Passi | Atteso | Previene |
+| --- | --- | --- | --- | --- |
+| BT-250 | 🔴 | Con l'app aperta, pubblica un nuovo deploy → Impostazioni → Manutenzione → "Aggiorna l'app" → Conferma | L'app si ricarica e **esegue il build nuovo** (le funzionalità appena pubblicate ci sono); i dati locali restano | PWA bloccata su un `main.dart.js` vecchio: il server serve gli asset nuovi ma il codice che li legge non gira, quindi le novità "non esistono" senza nessun errore. Serve deregistrare i SW **e** svuotare CacheStorage: solo uno dei due non basta |
+| BT-251 | 🟡 | Su iPhone/Android (app nativa, non PWA) apri Impostazioni → Manutenzione | La voce "Aggiorna l'app" **non compare** (niente voce inattiva) | `canForceAppUpdate` via conditional import: su native non c'è service worker da aggiornare |
+| BT-252 | 🔴 | Household già popolato → Impostazioni → "Rilancia import ricette" | SnackBar "Nessuna ricetta nuova: sono già tutte in catalogo"; **nessun duplicato** in Piatti | FR-36 idempotente per `seed_key`: un re-import manuale non deve mai duplicare |
+| BT-253 | 🟡 | Device B appena abbinato, prima che il catalogo ingredienti sia sincronizzato → "Rilancia import ricette"; poi riprova a sync avvenuta | Prima: "Nessuna ricetta nuova" (l'import esce per catalogo vuoto, non scrive niente); dopo la sync: import eseguito con il conteggio | guardia sul catalogo vuoto: senza, un device appena abbinato creerebbe un catalogo parallelo |
+| BT-254 | 🟡 | Durante il re-import osserva la voce di menu | Mostra uno spinner ed è non toccabile finché non finisce | doppio tap → due import concorrenti |
+
 ## Storico esecuzioni (compila a ogni giro)
 
 | Data | Build / Version ID | Smoke | Note / fail |

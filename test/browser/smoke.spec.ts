@@ -16,6 +16,7 @@ import {
   typeInto,
   fab,
   textField,
+  waitForRecipeImport,
 } from './fixtures/forkast';
 
 /**
@@ -225,6 +226,18 @@ test.describe('SMOKE SET', () => {
   });
 
   test('SM-7 — un piatto creato compare nel catalogo senza refresh', async () => {
+    // Prima di toccare il catalogo, aspetta che l'import di fondo abbia finito:
+    // altrimenti la lista cresce durante il caso e l'assert sulla riga nuova
+    // corre contro uno snapshot vecchio. Vedi `waitForRecipeImport`.
+    //
+    // Il timeout va alzato oltre i 120s di default della config: l'import del
+    // batch completo misura ~134s su web (2.810 ricette, ~33.000 righe). Senza,
+    // il caso muore per timeout DEL TEST prima ancora che l'attesa scada — ed
+    // è un fallimento che punta al posto sbagliato, perché la schermata mostra
+    // "Nessun piatto trovato" come se fosse la ricerca a non funzionare.
+    test.setTimeout(300_000);
+    await waitForRecipeImport(s.page);
+
     await goToTab(s.page, 'Piatti');
     await fab(s.page).click();
     await attendiFoglio(s.page);

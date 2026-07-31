@@ -280,6 +280,66 @@ abstract class AppLocalizations {
   /// **'Stato della sincronizzazione tra dispositivi'**
   String get settingsSyncSubtitle;
 
+  /// No description provided for @settingsMaintenance.
+  ///
+  /// In it, this message translates to:
+  /// **'Manutenzione'**
+  String get settingsMaintenance;
+
+  /// No description provided for @settingsUpdateApp.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiorna l\'app'**
+  String get settingsUpdateApp;
+
+  /// No description provided for @settingsUpdateAppSubtitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Scarica l\'ultima versione e ricarica'**
+  String get settingsUpdateAppSubtitle;
+
+  /// No description provided for @settingsUpdateAppConfirm.
+  ///
+  /// In it, this message translates to:
+  /// **'L\'app si ricarica per prendere l\'ultima versione pubblicata. I tuoi dati restano al loro posto.'**
+  String get settingsUpdateAppConfirm;
+
+  /// No description provided for @settingsReimportRecipes.
+  ///
+  /// In it, this message translates to:
+  /// **'Rilancia import ricette'**
+  String get settingsReimportRecipes;
+
+  /// No description provided for @settingsReimportRecipesSubtitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiunge le ricette del pacchetto che mancano'**
+  String get settingsReimportRecipesSubtitle;
+
+  /// No description provided for @settingsReimportRunning.
+  ///
+  /// In it, this message translates to:
+  /// **'Import in corso…'**
+  String get settingsReimportRunning;
+
+  /// No description provided for @settingsReimportNothing.
+  ///
+  /// In it, this message translates to:
+  /// **'Nessuna ricetta nuova: sono già tutte in catalogo.'**
+  String get settingsReimportNothing;
+
+  /// No description provided for @settingsReimportError.
+  ///
+  /// In it, this message translates to:
+  /// **'Import non riuscito. Controlla la console per il dettaglio.'**
+  String get settingsReimportError;
+
+  /// No description provided for @settingsReimportDone.
+  ///
+  /// In it, this message translates to:
+  /// **'{created, plural, =1{1 ricetta aggiunta} other{{created} ricette aggiunte}}, {skipped} già presenti.'**
+  String settingsReimportDone(int created, int skipped);
+
   /// No description provided for @settingsLanguage.
   ///
   /// In it, this message translates to:

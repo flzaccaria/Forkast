@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_update.dart';
 import '../../core/locale_provider.dart';
 import '../../core/week.dart';
 import '../../data/database.dart';
+import '../../data/import_recipes.dart';
 import '../../data/repositories/household_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
@@ -20,12 +22,67 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late HouseholdRepository _repo;
+  late AppDatabase _db;
+  late String _householdId;
+  bool _reimporting = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _repo = HouseholdRepository(scope.database, scope.householdId);
+    _db = scope.database;
+    _householdId = scope.householdId;
+  }
+
+  /// FR-36: l'import è idempotente per `seed_key`, quindi rilanciarlo a mano è
+  /// sempre sicuro — al massimo non fa nulla. Serve nei casi in cui l'esecuzione
+  /// all'avvio non poteva funzionare: un dispositivo appena abbinato che al
+  /// lancio non aveva ancora il catalogo sincronizzato (l'import esce e rimanda
+  /// al prossimo avvio), o un batch nuovo che si vuole subito senza aspettare un
+  /// riavvio a freddo.
+  Future<void> _reimportRecipes() async {
+    final l = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _reimporting = true);
+    messenger.showSnackBar(SnackBar(content: Text(l.settingsReimportRunning)));
+    String message;
+    try {
+      final r = await importRecipesFromCsv(_db, _householdId);
+      message = r.dishesCreated == 0
+          ? l.settingsReimportNothing
+          : l.settingsReimportDone(r.dishesCreated, r.dishesSkipped);
+    } catch (e, st) {
+      debugPrint('reimportRecipes: $e\n$st');
+      message = l.settingsReimportError;
+    }
+    if (!mounted) return;
+    setState(() => _reimporting = false);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _updateApp() async {
+    final l = AppLocalizations.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.settingsUpdateApp),
+        content: Text(l.settingsUpdateAppConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l.confirm),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await forceAppUpdate();
   }
 
   String _weekdayName(int dow, String locale) {
@@ -135,6 +192,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const SyncStatusScreen()),
                 ),
+              ),
+              _SectionHeader(l.settingsMaintenance),
+              // Web-only: su native non esiste un service worker che possa
+              // servire un bundle vecchio, quindi la voce è nascosta invece che
+              // mostrata inattiva.
+              if (canForceAppUpdate)
+                ListTile(
+                  leading: const Icon(Icons.system_update_alt_outlined),
+                  title: Text(l.settingsUpdateApp),
+                  subtitle: Text(l.settingsUpdateAppSubtitle),
+                  onTap: _updateApp,
+                ),
+              ListTile(
+                leading: const Icon(Icons.restaurant_menu_outlined),
+                title: Text(l.settingsReimportRecipes),
+                subtitle: Text(l.settingsReimportRecipesSubtitle),
+                trailing: _reimporting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+                onTap: _reimporting ? null : _reimportRecipes,
               ),
               const Divider(height: 1),
               ListTile(

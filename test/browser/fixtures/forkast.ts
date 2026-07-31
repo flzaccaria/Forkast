@@ -156,6 +156,43 @@ export async function waitForFirstSync(page: Page, timeout = 90_000) {
 }
 
 /**
+ * Ultima ricetta del batch FR-36 in ordine alfabetico — e quindi dell'ULTIMO
+ * blocco che l'import scrive (`tool/gz_import.dart` ordina per titolo).
+ * Vederla comparire significa che l'import è finito, non che è a metà.
+ */
+export const ULTIMA_RICETTA_IMPORTATA = 'Zuppetta di vongole allo zafferano';
+
+/**
+ * Attende la fine dell'import ricette (FR-36).
+ *
+ * ⚠️ Serve perché un profilo vergine — cioè OGNI run, per costruzione — fa
+ * bootstrap, seed e poi importa ~2.800 ricette. Finché quell'import è in corso
+ * il catalogo Piatti cresce sotto i piedi dei test: SM-7 cercava il piatto
+ * appena creato mentre la lista mostrava ancora uno snapshot da 822 piatti, e
+ * falliva. Non era un bug dell'app né del test preso singolarmente, era la
+ * mancanza di un punto di sincronizzazione su un'attività di fondo che prima
+ * non esisteva.
+ *
+ * Il segnale è l'ultima ricetta in ordine alfabetico: l'import scrive a blocchi
+ * ordinati, quindi quella riga esiste solo quando l'ultimo blocco è committato.
+ * Un conteggio di righe non funzionerebbe: la ListView è virtualizzata e mostra
+ * sempre ~15 nodi.
+ */
+export async function waitForRecipeImport(page: Page, timeout = 240_000) {
+  await goToTab(page, 'Piatti');
+  const box = page.getByRole('searchbox', { name: 'Cerca un piatto' });
+  await typeInto(box, 'vongole allo zafferano');
+  await expect(
+    semAny(page, ULTIMA_RICETTA_IMPORTATA).first(),
+    "l'import ricette non è arrivato all'ultimo blocco: catalogo instabile",
+  ).toBeVisible({ timeout });
+  // La ricerca resta condivisa con i test successivi: va svuotata.
+  await box.click();
+  await box.press('ControlOrMeta+a');
+  await box.press('Backspace');
+}
+
+/**
  * Scrive in un campo di testo Flutter.
  *
  * ⚠️ `fill()` NON basta e fallisce in modo subdolo: imposta `value` sull'input

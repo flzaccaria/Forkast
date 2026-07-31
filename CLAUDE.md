@@ -107,6 +107,15 @@ All data access goes through `lib/data/repositories/`: `HouseholdRepository`, `I
 
 UI: Settings screen (`lib/ui/settings/settings_screen.dart`) → Planning section → Default guests dialog (+/− buttons), Week start day radio dialog. Language picker at the bottom.
 
+### Settings → Manutenzione
+
+Two recovery actions, both born from a real debugging session where the app looked broken and there was nothing to act on:
+
+- **"Aggiorna l'app"** (`lib/core/app_update.dart`, conditional import, **web only** — hidden on native, where no service worker can serve a stale bundle). Unregisters every service worker, empties CacheStorage, then reloads. Both steps are needed and in that order: unregistering stops the worker controlling future requests but leaves the already-stored responses, so a plain reload could still pick the old `main.dart.js` out of CacheStorage; clearing the caches without unregistering is equally useless, because the worker rebuilds them. It is the programmatic form of DevTools' "Unregister + Clear site data" — **the only procedure that fixes "the server has the new build, the browser runs the old one"**, which on a phone-installed PWA was otherwise unexplainable to a user.
+- **"Rilancia import ricette"** — re-runs `importRecipesFromCsv` on demand and reports the outcome in a SnackBar. Safe by construction (FR-36 is idempotent per `seed_key`: at worst it does nothing). Covers the cases where the startup run legitimately could not work: a freshly paired device whose catalog had not synced yet at launch (the import bails and defers to "next launch"), or a new batch you want now without a cold restart.
+
+⚠️ **Neither can rescue the build that is already running** — a button shipped in build N+1 does not exist in build N. They are for the *next* time. When the running bundle is stale, the only way in is still the manual DevTools route (or reinstalling the PWA).
+
 ---
 
 ## Dish deletion flow
@@ -163,7 +172,10 @@ Converts a directory of GialloZafferano JSON dumps (`{title, category, ingredien
   - `bare_number_grams_threshold` (50): GZ sometimes loses the unit (`"Pesce spada": "500"` = 500 g, `"Gamberi": "12"` = 12 prawns). Above the threshold the metric reading always wins, *even when a piece weight exists* — without that precedence `"Patate": "800"` would become 800 potatoes.
   - `qb_fallback`: GZ marks "q.b." per **use** (icing sugar to dust, butter to grease, flour to dredge), the app marks it per **ingredient** (FR-6 `is_qb`). Emitting an empty quantity for a weighed ingredient is *not* an option — `aggregateList` sums a null `qtyBase4` as `?? 0`, so the list would read "Farina 00: 0 g". Without the fallback ~760 recipes would be dropped.
 - `--max-per-portata N` caps the batch **per portata**, not globally: an alphabetical cut would empty the smaller courses.
-- **Known scale trade-off** (accepted by the owner): first launch inserts ~33k rows, which then flow through the PowerSync upload queue and sync down to every paired device; assets grow ~1.7 MB. Re-run with `--max-per-portata` to shrink.
+- **Chunked insert is load-bearing.** The dishes go in at `_dishChunkSize` (200) per transaction, not all at once. A single ~33k-row transaction holds the SQLite worker for its whole duration and on web **every read queues behind it** — during the import the catalog search stopped filtering and screens showed stale data, with no error: the app just looked broken. Chunking is safe *by construction*, not by luck: the import is idempotent per `seed_key` with deterministic ids, so a half-finished import resumes next launch.
+- **Measured cost on web (release build, local, 2026-07-31): the import takes ~134 s** for 2,810 recipes — `importRecipes: RecipeImportResult(created: 2810, …) in 133706 ms`. That is the real number behind "first launch is heavy". Re-run `tool/gz_import.dart --max-per-portata N --apply` to shrink it.
+- ⚠️ **`debugPrint` does NOT reach the browser console in a release web build** (verified: the line above appears in a `--profile` build, not in `--release`). Don't hand out "look for X in the console" as a production diagnostic — build `--profile` first, or add a UI surface.
+- **Known scale trade-off** (accepted by the owner): first launch inserts ~33k rows, which then flow through the PowerSync upload queue and sync down to every paired device; assets grow ~1.7 MB.
 - **Tests**: `import_recipes_test` (the addendum's four acceptance cases, the failure contract, `splitCsvLine`, **plus a real-asset end-to-end** that imports the whole shipped batch into a database — the only place the deterministic ids are exercised at scale, where a collision surfaces as a primary-key failure rather than a validation problem); `seed_integrity_test` runs the real validator over the committed CSVs with an **empty** local catalog, so every referenced ingredient must resolve from `seed_ingredienti.csv` alone, and checks that no recipe `seed_key` collides with a seeded dish. BT-235…240 in the browser suite.
 
 ---
@@ -202,6 +214,20 @@ If this subscription is removed or broken, the UI will appear to sync (data arri
 **Table name mapping**: PowerSync stores data in internal tables prefixed `ps_data__` (e.g. `ps_data__ingredient`). The SDK strips this prefix before emitting update events (see the `D2` helper in `web/powersync_db.worker.js`), so the names arriving at the bridge are already the logical/friendly ones (e.g. `ingredient`). The bridge filters them against `allTables` to avoid notifying for internal PowerSync tables that have no drift counterpart. If PowerSync ever changes this stripping behavior, the bridge will silently stop matching — watch for it.
 
 ---
+
+## `batch()` inside `transaction()` on the PowerSync web backend — don't
+
+Two separate bugs, months apart, same root cause. `DishRepository.update()` already carried the note ("batch() after DELETE on the same table only commits the last statement"); `create()` had the same shape and a **worse, quieter** symptom: the dish was written, but stayed **invisible to queries until a page reload**. The catalog simply did not show the dish you had just saved — no error, no SnackBar.
+
+It hid for a long time because `DishesScreen` used to recreate its query stream on every search keystroke, so typing to find the new dish re-queried and made it appear. That side effect is also why **SM-7 passed for the wrong reason**: it never actually verified reactivity. Removing the per-keystroke stream recreation (see below) exposed it, and SM-7 now fails when this regresses.
+
+**Rule: inside `_db.transaction()`, write rows with individual awaited `insert()` calls, never `batch()`** — unless the batch is the *only* statement in that transaction (which is why the FR-36 import can and must use it: thousands of rows, nothing else in the transaction).
+
+## Dish catalog search — filtered in memory, on purpose
+
+`DishesScreen` creates `watchAllWithTagsAndLastPlanned()` **once** (no query) and filters in `_applyFilterAndSort` with `normalizeForSearch`. It used to pass the query down to SQL and rebuild the stream per keystroke; each rebuild fires **three** queries over the whole catalog (dishes + tag join + last-planned), so typing 8 characters queued 24 of them. With ~40 dishes nobody noticed; with the ~2,800 of the FR-36 batch the new result stopped arriving in useful time and the screen showed the previous list under a header already counting the new query — indistinguishable from "search is broken".
+
+In-memory filtering is what `IngredientsScreen` has always done (and why *its* search never had the problem), is instant on a few thousand rows, and additionally makes dish search **accent-insensitive** as FR-23 wants — which SQLite's `LIKE` was not.
 
 ## PowerSync upload connector — per-op error handling
 

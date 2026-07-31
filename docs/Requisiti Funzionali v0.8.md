@@ -6,7 +6,7 @@
 >
 > **Puntatore.** ✅ Fatto: `CLAUDE.md` punta a `docs/Requisiti Funzionali v0.8.md` (aggiornato dal riferimento precedente a v0.7). I documenti precedenti — incluso `Requisiti - Addendum Import Ricette.md` — sono superati da questa versione consolidata.
 >
-> **Stato (verifica su codice/migrazioni fino a `00025`).** Tutti i FR risultano **implementati in prod**. Restano da confermare puntualmente solo l'**ordine dei tab** (FR-23) e la completezza dei **contenuti di traduzione en/da** (il meccanismo c'è). FR-36 è implementato **e popolato**: 2.813 ricette da GialloZafferano nel batch spedito (vedi §13).
+> **Stato (verifica su codice/migrazioni fino a `00025`).** Tutti i FR risultano **implementati in prod**. Resta da confermare puntualmente solo l'**ordine dei tab** (FR-23). FR-36 è implementato **e popolato**: 2.813 ricette da GialloZafferano nel batch spedito (vedi §13).
 
 ## 1. Contesto e obiettivo
 
@@ -96,7 +96,9 @@ Commensali predefiniti (FR-8); inizio settimana (FR-20); promemoria settimanale 
 
 ## 10. Localizzazione
 
-App in **italiano, inglese, danese**, sempre **metrico**. UI via ARB (`lib/l10n/app_it.arb`, `app_en.arb`, `app_da.arb`, gen-l10n); etichette enum localizzate; numeri e date/ore **locale-aware**. La **lingua è preferenza per-dispositivo**, non sincronizzata. I **contenuti seedati** portano una `seed_key` e si traducono a display-time; alla **modifica del nome** una voce seedata si "scollega" (non si traduce più). Aggregazione e riferimenti si basano sull'**id/UUID**, mai sul nome. *(Da completare: verifica della copertura effettiva delle stringhe en/da.)*
+App in **italiano, inglese, danese**, sempre **metrico**. UI via ARB (`lib/l10n/app_it.arb`, `app_en.arb`, `app_da.arb`, gen-l10n); etichette enum localizzate; numeri e date/ore **locale-aware**. La **lingua è preferenza per-dispositivo**, non sincronizzata. I **contenuti seedati** portano una `seed_key` e si traducono a display-time; alla **modifica del nome** una voce seedata si "scollega" (non si traduce più). Aggregazione e riferimenti si basano sull'**id/UUID**, mai sul nome.
+
+**Cosa si traduce, e cosa no (deciso).** Si traducono gli **ingredienti**: sono voci della lista della spesa, e al supermercato serve la parola locale — copertura **completa, 333/333**, verificata da `seed_integrity_test`. **Non** si traducono i **nomi dei piatti**, né seedati né importati: il catalogo è cucina italiana, "Pasta alla Norma" si chiama così in ogni lingua e una resa inglese o danese sarebbe un peggioramento. Non è una lacuna da colmare. ⚠️ Conseguenza tecnica: `seed_key` è un namespace **condiviso** fra ingredienti e piatti, quindi una ricetta che collide con un ingrediente verrebbe rinominata in en/da — impedito da un test e dal generatore (vedi `CLAUDE.md`).
 
 ## 11. Punti aperti
 
@@ -104,10 +106,10 @@ App in **italiano, inglese, danese**, sempre **metrico**. UI via ARB (`lib/l10n/
 - Crescita del **vocabolario portate**: curato vs aggiunte libere.
 - Reintroduzione di una dimensione di **etichettatura libera** (es. dietetica), oggi rimossa.
 - Set iniziale ed estensibilità di **unità** e **reparti**.
-- Completamento delle traduzioni **en/da** (meccanismo presente, contenuti da verificare/completare).
 - Sicurezza: restano aperti la migrazione **JWT JWKS** e il **CAPTCHA** sul sign-in anonimo (il resto — RLS, hardening pairing, header, suite pgTAP — è chiuso).
 
 *Risolto: confine dell'orizzonte lista (FR-10) = `data ≥ oggi`, implementato (`isPlanDayInHorizon`).*
+*Risolto: traduzioni it/en/da — **ingredienti sì** (copertura completa), **nomi dei piatti no**, per scelta (§10).*
 *Risolto: trigger dell'import ricette (FR-36) = **CSV come asset + import idempotente all'avvio**, non un'azione manuale (vedi §13).*
 
 ## 12. Fuori ambito (per ora)
@@ -137,7 +139,7 @@ Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** son
 
 **Batch spedito**: **2.810 ricette** (Primo 958, Dolce 686, Secondo 529, Antipasto 251, Contorno 195, Unico 191), ~27.6k righe ingrediente, catalogo cresciuto di **98 voci** (da 235 a 333), tutte con traduzione it/en/da. Scarti: 2.330 ricette con un ingrediente non mappabile, 1.596 senza dosi (`people: 0`, non riscalabili), 1.435 fuori ambito (Lievitati, Salse, Bevande, Conserve, senza categoria), 77 con quantità non convertibile, 7 in collisione di `seed_key` (3 con un piatto del seed run-once, 4 con un ingrediente — vedi la nota sul namespace condiviso in `CLAUDE.md`).
 
-**I nomi dei PIATTI non sono tradotti**, né quelli seedati né quelli importati: restano in italiano anche con UI in inglese o danese. È il comportamento preesistente (la copertura it/en/da riguarda gli **ingredienti**), non una regressione del batch.
+**I nomi dei PIATTI restano in italiano** anche con UI in inglese o danese — scelta di prodotto, vedi §10.
 
 **Il costo del batch completo, accettato consapevolmente**: il primo avvio inserisce ~33.000 righe, che passano poi dalla coda di upload PowerSync e in sync-down su ogni dispositivo abbinato; gli asset crescono di ~1,7 MB. Per rimpicciolire: `dart run tool/gz_import.dart --max-per-portata N --apply`.
 

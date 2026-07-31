@@ -152,6 +152,15 @@ Future<RecipeImportResult> importRecipesFromCsv(
   return _applyPlan(db, householdId, plan);
 }
 
+/// Dimensione del blocco di ricette per transazione.
+///
+/// Compromesso fra due costi reali sul web: transazioni troppo piccole moltiplicano
+/// i round-trip verso il worker SQLite, una sola transazione enorme blocca ogni
+/// lettura per tutta la sua durata. 200 ricette (~2.000 righe) tengono ogni
+/// blocco nell'ordine delle decine di millisecondi, così la UI resta viva e i
+/// piatti compaiono progressivamente invece che tutti insieme alla fine.
+const int _dishChunkSize = 200;
+
 Future<RecipeImportResult> _applyPlan(
   AppDatabase db,
   String householdId,
@@ -168,12 +177,14 @@ Future<RecipeImportResult> _applyPlan(
 
   final now = DateTime.now().toUtc();
   var ingredientsCreated = 0;
+  final tagIdByDish = <String, String>{};
 
+  // Fase 1 — catalogo e vocabolario: poche righe, una transazione sola.
   await db.transaction(() async {
-    // 1. Missing catalog ingredients. The id is deterministic, so an
-    // `insertOnConflictUpdate`-free existence check is enough: a concurrent
-    // device inserts the same id and the loser's upload is rejected + reverted
-    // server-side (class 23), exactly like a duplicate seeded ingredient.
+    // Ingredienti mancanti. L'id è deterministico, quindi basta il controllo di
+    // esistenza: un dispositivo concorrente inserisce lo stesso id e il suo
+    // upload viene rifiutato e revertito lato server (classe 23), esattamente
+    // come un ingrediente seedato duplicato.
     for (final ing in plan.newIngredients) {
       final exists = await (db.select(db.ingredients)
             ..where((i) => i.id.equals(ing.id)))
@@ -195,7 +206,7 @@ Future<RecipeImportResult> _applyPlan(
       ingredientsCreated++;
     }
 
-    // 2. Portata tags: find-or-create by name (UNIQUE(household_id, name)).
+    // Tag portata: find-or-create per nome (UNIQUE(household_id, name)).
     final tagIdByName = {
       for (final t in await (db.select(db.tags)
             ..where((t) =>
@@ -227,82 +238,100 @@ Future<RecipeImportResult> _applyPlan(
       return id;
     }
 
-    // 3. Portata tags, risolti PRIMA del batch: `ensurePortataTag` legge e
-    // scrive, e non può stare dentro `batch()`.
-    final tagIdByDish = <String, String>{};
+    // Risolti PRIMA dei batch: `ensurePortataTag` legge e scrive, e non può
+    // stare dentro `batch()`.
     for (final dish in toCreate) {
       final id = await ensurePortataTag(dish.portata);
       if (id != null) tagIdByDish[dish.id] = id;
     }
+  });
 
-    // 4. Le ricette, in un solo `batch()`.
-    //
-    // Qui il batch è OBBLIGATORIO, non un'ottimizzazione: un batch curato è
-    // dell'ordine delle migliaia di piatti e delle decine di migliaia di righe
-    // ingrediente, e inserirle una per una significa altrettanti round-trip
-    // verso il worker SQLite — sul web l'avvio resterebbe occupato per minuti.
-    //
-    // È anche sicuro, a differenza di `DishRepository.update`: là `batch()`
-    // perdeva le insert perché seguiva una DELETE **sulla stessa tabella nella
-    // stessa transazione**; qui non si cancella nulla, si inserisce e basta.
-    await db.batch((b) {
-      for (final dish in toCreate) {
-        b.insert(
-          db.dishes,
-          DishesCompanion.insert(
-            id: dish.id,
-            householdId: householdId,
-            name: dish.name,
-            difficulty: Value(dish.difficulty),
-            timeEstimate: Value(dish.timeEstimate),
-            recipeUrl: Value(dish.recipeUrl),
-            recipeSource: Value(dish.recipeSource),
-            seedKey: Value(dish.seedKey),
-            nameModified: const Value(false),
-            createdAt: now,
-            updatedAt: now,
-          ),
-        );
-
-        final tagId = tagIdByDish[dish.id];
-        if (tagId != null) {
+  // Fase 2 — le ricette, a BLOCCHI, una transazione per blocco.
+  //
+  // Non è un dettaglio di performance: è ciò che tiene viva l'app durante
+  // l'import. Una singola transazione da ~33.000 righe occupa il worker SQLite
+  // per tutta la sua durata e sul web OGNI lettura resta in coda dietro di essa
+  // — la ricerca nel catalogo Piatti smetteva di filtrare e le schermate
+  // mostravano dati vecchi, senza nessun errore: l'app sembrava rotta. È così
+  // che SM-7 ha iniziato a fallire quando il batch è diventato grande.
+  //
+  // Spezzarla è sicuro **per costruzione**, non per fortuna: l'import è
+  // idempotente per `seed_key` con id deterministici (FR-36), quindi un import
+  // interrotto a metà non lascia nulla di incoerente — al giro successivo
+  // riprende da dove si era fermato. L'atomicità totale non comprava niente.
+  //
+  // Dentro il blocco `batch()` è obbligatorio: inserire riga per riga
+  // significherebbe decine di migliaia di round-trip. Ed è sicuro, a differenza
+  // di `DishRepository.update`, dove `batch()` perdeva le insert perché seguiva
+  // una DELETE sulla stessa tabella nella stessa transazione: qui si inserisce
+  // e basta.
+  for (var i = 0; i < toCreate.length; i += _dishChunkSize) {
+    final end = i + _dishChunkSize;
+    final chunk =
+        toCreate.sublist(i, end > toCreate.length ? toCreate.length : end);
+    await db.transaction(() async {
+      await db.batch((b) {
+        for (final dish in chunk) {
           b.insert(
-            db.dishTags,
-            DishTagsCompanion.insert(
-              id: deterministicId(
-                kind: 'dish_tag',
-                householdId: householdId,
-                key: '${dish.id}|$tagId',
-              ),
-              dishId: dish.id,
-              tagId: tagId,
+            db.dishes,
+            DishesCompanion.insert(
+              id: dish.id,
               householdId: householdId,
-              createdAt: now,
-            ),
-          );
-        }
-
-        for (final line in dish.lines) {
-          b.insert(
-            db.dishIngredients,
-            DishIngredientsCompanion.insert(
-              id: deterministicId(
-                kind: 'dish_ingredient',
-                householdId: householdId,
-                key: '${dish.id}|${line.ingredientId}',
-              ),
-              dishId: dish.id,
-              ingredientId: line.ingredientId,
-              householdId: householdId,
-              qtyBase4: Value(line.qtyBase4),
+              name: dish.name,
+              difficulty: Value(dish.difficulty),
+              timeEstimate: Value(dish.timeEstimate),
+              recipeUrl: Value(dish.recipeUrl),
+              recipeSource: Value(dish.recipeSource),
+              seedKey: Value(dish.seedKey),
+              nameModified: const Value(false),
               createdAt: now,
               updatedAt: now,
             ),
           );
+
+          final tagId = tagIdByDish[dish.id];
+          if (tagId != null) {
+            b.insert(
+              db.dishTags,
+              DishTagsCompanion.insert(
+                id: deterministicId(
+                  kind: 'dish_tag',
+                  householdId: householdId,
+                  key: '${dish.id}|$tagId',
+                ),
+                dishId: dish.id,
+                tagId: tagId,
+                householdId: householdId,
+                createdAt: now,
+              ),
+            );
+          }
+
+          for (final line in dish.lines) {
+            b.insert(
+              db.dishIngredients,
+              DishIngredientsCompanion.insert(
+                id: deterministicId(
+                  kind: 'dish_ingredient',
+                  householdId: householdId,
+                  key: '${dish.id}|${line.ingredientId}',
+                ),
+                dishId: dish.id,
+                ingredientId: line.ingredientId,
+                householdId: householdId,
+                qtyBase4: Value(line.qtyBase4),
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+          }
         }
-      }
+      });
     });
-  });
+    // Cede il controllo fra un blocco e l'altro: senza, il ciclo terrebbe
+    // comunque occupato l'event loop e la UI non ridisegnerebbe.
+    await Future<void>.delayed(Duration.zero);
+  }
 
   return RecipeImportResult(
     dishesCreated: toCreate.length,
@@ -311,18 +340,26 @@ Future<RecipeImportResult> _applyPlan(
   );
 }
 
+
 /// Fire-and-forget wrapper for the startup chain: logs a bad batch instead of
 /// killing the launch. The batch ships with the app and is guarded by
 /// `seed_integrity_test`, so an exception here means a broken release — loud in
 /// the console and in tests, but never a blank screen for the user.
 Future<void> importRecipesSafely(AppDatabase db, String householdId) async {
+  final sw = Stopwatch()..start();
   try {
     final result = await importRecipesFromCsv(db, householdId);
-    if (!result.isEmpty) debugPrint('importRecipes: $result');
+    // Si logga SEMPRE, anche il no-op. Un import che non fa nulla è
+    // indistinguibile da un import che non è mai partito, e sono due bug
+    // diversi: il primo è un batch vuoto o un catalogo non ancora sincronizzato,
+    // il secondo è un anello della catena di seed che ha sollevato prima di
+    // arrivare qui, o un asset non impacchettato. Senza questa riga, l'unico
+    // sintomo di entrambi è "non vedo le ricette".
+    debugPrint('importRecipes: $result in ${sw.elapsedMilliseconds} ms');
   } on RecipeImportException catch (e) {
     debugPrint('importRecipes: batch non valido, import saltato.\n$e');
-  } catch (e) {
-    debugPrint('importRecipes: import saltato ($e)');
+  } catch (e, st) {
+    debugPrint('importRecipes: import saltato ($e)\n$st');
   }
 }
 
