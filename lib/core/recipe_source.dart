@@ -30,6 +30,20 @@ const Map<String, String> knownRecipeSources = {
 /// slug when it matches, so `GialloZafferano`, `Giallo Zafferano` and
 /// `giallo-zafferano` all become `giallozafferano` — one filter value, not
 /// three. Unknown sources keep their slug verbatim.
+/// Slug della LABEL curata → chiave canonica. Serve al round-trip
+/// dell'editor: il campo "Sorgente" mostra la label ("Ricetta di famiglia") e
+/// al salvataggio ri-normalizza quel testo. Senza questa mappa, una label che
+/// non coincide con la propria chiave (famiglia → "Ricetta di famiglia")
+/// veniva ri-slugificata in una chiave NUOVA (`ricetta-di-famiglia`):
+/// riaprire e salvare un piatto senza toccare nulla ne corrompeva la
+/// sorgente, e il filtro si sdoppiava in due chip per la stessa fonte.
+final Map<String, String> _labelSlugToKey = {
+  for (final e in knownRecipeSources.entries) ...{
+    slugify(e.value): e.key,
+    slugify(e.value).replaceAll('-', ''): e.key,
+  },
+};
+
 String? recipeSourceKey(String? raw) {
   if (raw == null) return null;
   final slug = slugify(raw);
@@ -37,6 +51,8 @@ String? recipeSourceKey(String? raw) {
   if (knownRecipeSources.containsKey(slug)) return slug;
   final collapsed = slug.replaceAll('-', '');
   if (knownRecipeSources.containsKey(collapsed)) return collapsed;
+  final byLabel = _labelSlugToKey[slug] ?? _labelSlugToKey[collapsed];
+  if (byLabel != null) return byLabel;
   return slug;
 }
 

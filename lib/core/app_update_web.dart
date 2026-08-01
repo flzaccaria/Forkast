@@ -16,6 +16,16 @@ bool get canForceAppUpdate => true;
 /// nuovo, il browser esegue quello vecchio".
 Future<void> forceAppUpdate() async {
   final navigator = globalContext['navigator'] as JSObject?;
+
+  // Guard offline: deregistrare i SW e svuotare la cache SENZA rete lascia la
+  // PWA senza niente da servire al reload — schermo bianco finché la
+  // connessione non torna. Peggio del problema che il bottone risolve. Se
+  // `onLine` è false si esce senza toccare nulla: l'utente ci riprova con
+  // rete. (`onLine == true` non garantisce la rete, ma false È garanzia di
+  // assenza: l'unico caso che dobbiamo bloccare.)
+  final onLine = (navigator?['onLine'] as JSBoolean?)?.toDart ?? true;
+  if (!onLine) return;
+
   final sw = navigator?['serviceWorker'] as JSObject?;
   if (sw != null) {
     final regs =

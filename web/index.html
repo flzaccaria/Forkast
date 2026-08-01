@@ -18,19 +18,51 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="description" content="Menu settimanale e lista della spesa per la famiglia.">
   <meta name="theme-color" content="#1A1917">
 
   <!-- PWA / iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <!--
+    black-translucent = vero full-bleed in PWA standalone: il contenuto si
+    estende SOTTO la status bar e env(safe-area-inset-top) riporta il notch.
+    È sicuro solo perché viewport_fix.js + lib/core/safe_area_insets_web.dart
+    iniettano quegli inset in MediaQuery (l'engine Flutter web da solo li
+    ignora: viewPadding è hardcoded a zero). Se togli quel fix, torna "black".
+  -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Forkast">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <style>
+    /* iOS: bloccare lo scroll del LAYOUT viewport è la prevenzione primaria
+       dello "shift intermittente": col body statico, il focus su un campo di
+       testo faceva scrollare l'intera pagina e al blur lo scroll poteva
+       restare appeso — tutto il canvas traslato sotto le barre di sistema.
+       position:fixed + inset:0 segue il layout viewport dinamico (barra di
+       Safari che collassa/espande) senza bisogno di 100dvh, e overscroll
+       contenuto = niente rubber-banding della pagina intera.
+       Il background copre eventuali aree fuori dal canvas (letterbox) col
+       colore del tema, così il full-bleed resta visivamente pulito. */
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #1A1917;
+    }
+    body {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+    }
+  </style>
 
   <title>Forkast</title>
   <link rel="manifest" href="manifest.json">
@@ -44,6 +76,13 @@
     See BT-08 in docs/Forkast_Browser_Test_Suite.md.
   -->
   <script src="passkeys_stub.js"></script>
+
+  <!--
+    Fix viewport iOS (safe-area + scroll drift). Same-origin, coperto da
+    script-src 'self'. Deve stare PRIMA di flutter_bootstrap.js: espone
+    window.__forkastSafeArea che il bootstrap Dart legge all'avvio.
+  -->
+  <script src="viewport_fix.js"></script>
 </head>
 <body>
   <!--

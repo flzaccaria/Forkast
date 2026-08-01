@@ -45,6 +45,10 @@ void main() {
     await exec('''CREATE TABLE list_recurring_exclusion (
       id TEXT PRIMARY KEY, shopping_list_id TEXT, ingredient_id TEXT,
       household_id TEXT, created_at TEXT)''');
+    await exec('''CREATE TABLE list_manual_item (
+      id TEXT PRIMARY KEY, shopping_list_id TEXT, household_id TEXT,
+      name TEXT, qty REAL, unit TEXT, ingredient_id TEXT,
+      created_at TEXT, updated_at TEXT)''');
     repo = IngredientRepository(db, householdId);
   });
 
@@ -274,6 +278,90 @@ void main() {
       expect(exclusions.single.ingredientId, b.id);
       final checks = await db.select(db.listChecks).get();
       expect(checks.single.ingredientId, b.id);
+    });
+  });
+
+  group('FR-17/18 — riferimenti lista (il bug della resurrezione)', () {
+    // Le FK lato Supabase sono NO ACTION: una riga lista che punta ancora
+    // all'ingrediente respinge il DELETE sul server, `isFatalUploadError` lo
+    // salta come permanente e il sync-down RESUSCITA l'ingrediente — senza
+    // errori a schermo. merge() puliva tutto tranne list_manual_item;
+    // deleteIfUnused non puliva niente.
+    Future<String> seedIngredient(String id,
+        {bool alwaysInList = false}) async {
+      await repo.create(
+          name: id, unit: 'g', isQb: false, alwaysInList: alwaysInList);
+      final row = await (db.select(db.ingredients)
+            ..where((i) => i.name.equals(id)))
+          .getSingle();
+      return row.id;
+    }
+
+    Future<void> addManualRef(String ingredientId) async {
+      final now = DateTime.now().toUtc();
+      await db.into(db.listManualItems).insert(ListManualItemsCompanion.insert(
+            id: 'm-$ingredientId',
+            shoppingListId: 'l-1',
+            householdId: householdId,
+            name: ingredientId,
+            createdAt: now,
+            updatedAt: now,
+            ingredientId: Value(ingredientId),
+          ));
+    }
+
+    test('deleteIfUnused pulisce OGNI riferimento lista nella transazione',
+        () async {
+      final id = await seedIngredient('Caffè', alwaysInList: true);
+      await addManualRef(id);
+      final now = DateTime.now().toUtc();
+      await db.into(db.listGeneratedRows).insert(
+          ListGeneratedRowsCompanion.insert(
+              id: 'g-1',
+              shoppingListId: 'l-1',
+              ingredientId: id,
+              householdId: householdId,
+              unit: 'g',
+              createdAt: now));
+      await db.into(db.listRecurringExclusions).insert(
+          ListRecurringExclusionsCompanion.insert(
+              id: 'e-1',
+              shoppingListId: 'l-1',
+              ingredientId: id,
+              householdId: householdId,
+              createdAt: now));
+
+      expect(await repo.deleteIfUnused(id), true);
+
+      expect(
+          await (db.select(db.listManualItems)
+                ..where((m) => m.ingredientId.equals(id)))
+              .get(),
+          isEmpty);
+      expect(
+          await (db.select(db.listGeneratedRows)
+                ..where((g) => g.ingredientId.equals(id)))
+              .get(),
+          isEmpty);
+      expect(
+          await (db.select(db.listRecurringExclusions)
+                ..where((e) => e.ingredientId.equals(id)))
+              .get(),
+          isEmpty);
+    });
+
+    test('merge ripunta anche le voci manuali al target', () async {
+      final source = await seedIngredient('Latte intero');
+      final target = await seedIngredient('Latte');
+      await addManualRef(source);
+
+      expect(await repo.merge(sourceId: source, targetId: target), true);
+
+      final rows = await db.select(db.listManualItems).get();
+      expect(rows, hasLength(1));
+      expect(rows.single.ingredientId, target,
+          reason: 'la voce manuale deve seguire il merge, non restare '
+              'appesa alla sorgente (che il server non può cancellare)');
     });
   });
 }

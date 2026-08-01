@@ -673,9 +673,13 @@ RecipeImportPlan buildRecipeImportPlan({
             'quantita_origine è vuota o non numerica ("${row.rawQty}").');
         continue;
       }
-      if (row.qtySource! <= 0) {
+      // `!isFinite`, non solo `<= 0`: `double.parse` accetta "NaN" e
+      // "Infinity", e NaN in particolare è falso in OGNI confronto — passava
+      // il cancello e finiva memorizzato come qty_base4, da cui l'aggregazione
+      // lo propaga a tutta la riga della lista.
+      if (!row.qtySource!.isFinite || row.qtySource! <= 0) {
         problems.add('$key: "${row.ingredient}" ha quantita_origine '
-            '${row.rawQty} (serve > 0).');
+            '${row.rawQty} (serve un numero finito > 0).');
         continue;
       }
       if (servings == null || servings <= 0) continue; // already reported

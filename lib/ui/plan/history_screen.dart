@@ -19,7 +19,6 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   late PlanRepository _repo;
   late Stream<List<WeekPlan>> _stream;
-  int _weekStartDay = DateTime.monday;
 
   @override
   void didChangeDependencies() {
@@ -27,18 +26,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final scope = AppScope.of(context);
     _repo = PlanRepository(scope.database, scope.householdId);
     _stream = _repo.watchPastWeekPlans();
-    // Vedi plan_screen.dart: senza `catchError` un errore qui è un'eccezione
-    // asincrona non catturata, visibile solo come `pageerror` minificato.
-    _repo.weekStartDay().then((v) {
-      if (mounted) setState(() => _weekStartDay = v);
-    }).catchError((Object e, StackTrace st) {
-      debugPrint('HistoryScreen.weekStartDay fallita, resto sul default: $e');
-    });
   }
 
   String _rangeLabel(int year, int week) {
     final locale = Localizations.localeOf(context).toString();
-    final first = dateOfIsoWeek(year, week, _weekStartDay);
+    // Sempre lunedì→domenica: vedi il commento su PlanScreen._rangeLabel —
+    // passare _weekStartDay qui spostava l'intervallo fino a 6 giorni avanti.
+    final first = dateOfIsoWeek(year, week, DateTime.monday);
     final last = first.add(const Duration(days: 6));
     final fmt = DateFormat.MMMd(locale);
     return '${fmt.format(first)} – ${fmt.format(last)}';
@@ -145,7 +139,7 @@ class _HistoryWeekTileState extends State<_HistoryWeekTile> {
   }
 }
 
-class _HistoryWeekDetail extends StatelessWidget {
+class _HistoryWeekDetail extends StatefulWidget {
   const _HistoryWeekDetail({
     required this.weekPlanId,
     required this.repo,
@@ -155,12 +149,31 @@ class _HistoryWeekDetail extends StatelessWidget {
   final PlanRepository repo;
 
   @override
+  State<_HistoryWeekDetail> createState() => _HistoryWeekDetailState();
+}
+
+class _HistoryWeekDetailState extends State<_HistoryWeekDetail> {
+  // Stream creato una volta, non dentro build(): un rebuild del genitore
+  // (expand/collapse di un'altra settimana) lo ricreava e il dettaglio
+  // tornava sullo spinner (classe di difetto documentata in CLAUDE.md).
+  late Stream<Map<int, DayOverview>> _stream =
+      widget.repo.watchWeekOverview(widget.weekPlanId);
+
+  @override
+  void didUpdateWidget(_HistoryWeekDetail old) {
+    super.didUpdateWidget(old);
+    if (old.weekPlanId != widget.weekPlanId) {
+      _stream = widget.repo.watchWeekOverview(widget.weekPlanId);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toString();
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
     return StreamBuilder<Map<int, DayOverview>>(
-      stream: repo.watchWeekOverview(weekPlanId),
+      stream: _stream,
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return const Padding(

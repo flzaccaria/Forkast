@@ -63,4 +63,19 @@ void main() {
       expect(sources, ['giallozafferano', 'misya', 'aaa-blog', 'zzz-blog']);
     });
   });
+
+  group('round-trip editor (label → key)', () {
+    // L'editor mostra la label curata e al salvataggio ri-normalizza quel
+    // testo. Per 'famiglia' la label ("Ricetta di famiglia") non coincide con
+    // la chiave: senza il fold label→key, riaprire e salvare un piatto senza
+    // toccare nulla ne corrompeva la sorgente in `ricetta-di-famiglia` e il
+    // filtro si sdoppiava in due chip per la stessa fonte.
+    test('recipeSourceKey(recipeSourceLabel(k)) == k per OGNI sorgente nota',
+        () {
+      for (final key in knownRecipeSources.keys) {
+        expect(recipeSourceKey(recipeSourceLabel(key)), key,
+            reason: 'round-trip rotto per "$key"');
+      }
+    });
+  });
 }

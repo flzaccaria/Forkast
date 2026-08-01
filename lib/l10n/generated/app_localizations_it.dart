@@ -328,6 +328,9 @@ class AppLocalizationsIt extends AppLocalizations {
       'Nessun piatto per questa cena.\nTocca \"Aggiungi piatto\" per iniziare.';
 
   @override
+  String get listGenerateError => 'Errore nella generazione della lista';
+
+  @override
   String get dayLoadError => 'Impossibile aprire questa cena.';
 
   @override

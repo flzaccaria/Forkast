@@ -81,6 +81,11 @@ const forkastSchema = Schema([
     Column.text('updated_at'),
   ], indexes: [
     Index('dish_ingredient_dish', [IndexedColumn('dish_id')]),
+    // Le query FR-16/17 (usageCount, dishesUsing, watchAllWithUsage) filtrano
+    // per ingredient_id: senza indice sono scansioni delle ~27.600 righe del
+    // batch FR-36 a ogni emissione. PowerSync applica la modifica di schema
+    // in locale da solo alla prossima apertura.
+    Index('dish_ingredient_ingredient', [IndexedColumn('ingredient_id')]),
   ]),
   Table('week_plan', [
     Column.text('household_id'),

@@ -62,6 +62,19 @@ class _ListScreenState extends State<ListScreen> {
     setState(() => _generating = true);
     try {
       await _repo.generate();
+    } catch (e, st) {
+      // Senza questo catch un errore qui era un'eccezione asincrona non
+      // gestita e, al primo avvio (lista ancora inesistente), la schermata
+      // restava sullo spinner per sempre — la stessa classe di guasto muto
+      // di DayScreen._ensureDay. L'errore va a schermo, con riprova.
+      debugPrint('ListScreen._generate fallita: $e\n$st');
+      if (mounted) {
+        final l = AppLocalizations.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${l.listGenerateError}: $e'),
+          action: SnackBarAction(label: l.retry, onPressed: _generate),
+        ));
+      }
     } finally {
       if (mounted) setState(() => _generating = false);
     }
@@ -171,9 +184,14 @@ class _ListContentState extends State<_ListContent> {
   }
 
   void _subscribePlanHash() {
+    // L'hash emesso dallo stream È il fingerprint corrente (stesso insieme di
+    // righe di currentPlanHash, esclusioni comprese): si confronta quello.
+    // Prima veniva scartato e _autoRegenIfNeeded ricalcolava tutto da capo —
+    // l'intera pipeline di gather girava DUE volte per ogni notifica, proprio
+    // nei momenti in cui il worker SQLite è già sotto carico.
     _planHashSub = widget.repo
         .watchPlanHash(listId: widget.list.id)
-        .listen((_) => _autoRegenIfNeeded());
+        .listen((hash) => _autoRegenIfNeeded(emittedHash: hash));
   }
 
   /// The horizon depends on the wall clock: at the next local midnight a
@@ -190,9 +208,14 @@ class _ListContentState extends State<_ListContent> {
     });
   }
 
-  Future<void> _autoRegenIfNeeded() async {
+  /// [emittedHash]: fingerprint già calcolato dallo stream reattivo — evita di
+  /// rifare il gather. I chiamanti senza stream (timer di mezzanotte,
+  /// didUpdateWidget) lo omettono e si ricalcola, perché lì l'orizzonte può
+  /// essere cambiato senza alcuna notifica di tabella.
+  Future<void> _autoRegenIfNeeded({String? emittedHash}) async {
     if (widget.generating) return;
-    final current = await widget.repo.currentPlanHash(listId: widget.list.id);
+    final current = emittedHash ??
+        await widget.repo.currentPlanHash(listId: widget.list.id);
     if (!mounted) return;
     if (current != widget.list.planHash) {
       widget.onRegenerate();
@@ -318,6 +341,11 @@ class _ListContentState extends State<_ListContent> {
     if (confirmed == true) {
       await widget.repo.resetChecks(widget.list.id);
       if (mounted) {
+        // FR-29/31: il reset cancella anche le esclusioni ricorrenti, quindi
+        // gli ingredienti esclusi devono RIENTRARE in lista — serve una
+        // rigenerazione. Lo stream sull'hash la innescherebbe comunque, ma
+        // qui è l'azione diretta dell'utente: si rigenera subito, non "poi".
+        widget.onRegenerate();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l.listResetDone)),
         );
@@ -582,7 +610,7 @@ class _QtyLabel extends StatelessWidget {
   }
 }
 
-class _ManualSection extends StatelessWidget {
+class _ManualSection extends StatefulWidget {
   const _ManualSection({
     required this.repo,
     required this.listId,
@@ -594,12 +622,35 @@ class _ManualSection extends StatelessWidget {
   final bool showChecked;
 
   @override
+  State<_ManualSection> createState() => _ManualSectionState();
+}
+
+class _ManualSectionState extends State<_ManualSection> {
+  // Stream creato una volta per listId, NON dentro build(): il genitore fa
+  // setState a ogni toggle spinner/imbuto, e uno stream nuovo a ogni rebuild
+  // faceva ripartire lo StreamBuilder da hasData == false (la classe di
+  // difetto documentata in CLAUDE.md, "Streams belong in didChangeDependencies").
+  late Stream<List<ManualItemView>> _stream =
+      widget.repo.watchManualItems(widget.listId);
+
+  @override
+  void didUpdateWidget(_ManualSection old) {
+    super.didUpdateWidget(old);
+    if (old.listId != widget.listId) {
+      _stream = widget.repo.watchManualItems(widget.listId);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toString();
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
+    final showChecked = widget.showChecked;
+    final repo = widget.repo;
+    final listId = widget.listId;
     return StreamBuilder<List<ManualItemView>>(
-      stream: repo.watchManualItems(listId),
+      stream: _stream,
       builder: (context, snapshot) {
         if (!snapshot.hasData || snapshot.data!.isEmpty) {
           return const SliverToBoxAdapter();

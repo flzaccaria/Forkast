@@ -20,7 +20,10 @@ class PairingScreen extends StatefulWidget {
 }
 
 class _PairingScreenState extends State<PairingScreen> {
-  late final PairingService _service;
+  // Non `late final`: didChangeDependencies rigira a ogni cambio di
+  // dipendenza ereditata (tema, locale) e la seconda assegnazione su un
+  // `late final` solleva LateInitializationError a schermata aperta.
+  late PairingService _service;
 
   @override
   void didChangeDependencies() {
@@ -117,8 +120,15 @@ class _ShowCodeTabState extends State<_ShowCodeTab> {
   static String _qrPayload(String code) {
     const base = AppConfig.appUrl;
     if (base.isEmpty) return code;
-    final uri = Uri.parse(base).replace(queryParameters: {'code': code});
-    return uri.toString();
+    // APP_URL è un dart-define non validato: se malformato, Uri.parse
+    // solleverebbe DENTRO build() e il pannello di pairing sparirebbe senza
+    // spiegazioni. Il fallback è il payload grezzo a 6 cifre, che funziona
+    // comunque (inserimento manuale).
+    try {
+      return Uri.parse(base).replace(queryParameters: {'code': code}).toString();
+    } on FormatException {
+      return code;
+    }
   }
 
   String get _countdownLabel {

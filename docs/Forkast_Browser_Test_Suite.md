@@ -402,6 +402,35 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-239 | 🟡 | Rinomina una ricetta importata → riavvia l'app | Il nome modificato **resta** (l'import non sovrascrive una riga esistente) | FR-36(e): piatti importati normali ed editabili |
 | BT-240 | ⚪ | Build con un batch volutamente rotto (unità fuori enum o `dosi_per=0`) → avvia | L'app **parte normalmente**; in console compare "Import ricette non valido" con l'elenco dei problemi e **nessuna** riga scritta | FR-36: errore esplicito, validazione prima della transazione, import non fatale all'avvio |
 
+## Audit 01/08/2026 — regressioni dei fix (sync, calcolo, catalogo)
+
+| ID | Pri | Passi | Atteso | Previene |
+| --- | --- | --- | --- | --- |
+| BT-263 | 🔴 | Pianifica 2 cene con ≥3 ingredienti distinti → apri Lista → modifica il piano → lascia rigenerare | La lista mostra TUTTE le righe aggregate dopo ogni rigenerazione, non solo l'ultima | `generate()` usava `batch()` dopo il DELETE nella stessa transazione — la forma che sul backend web committava solo l'ultimo statement; con 1-2 righe il sintomo era invisibile |
+| BT-264 | 🔴 | Settimana con un giorno da 3 piatti → "Copia settimana precedente" su settimana NON vuota → "Sostituisci" | Tutti e 3 i piatti compaiono nel giorno di destinazione (anche dopo un reload) | `addDishes` usava `batch()` dentro la transazione di `copyWeek`, dopo il DELETE del replace |
+| BT-265 | 🔴 | PWA in background >1h (token scaduto) → riapri → spunta 2-3 voci in lista → attendi il sync | Le spunte ARRIVANO su Supabase (al più in ritardo); niente revoca silenziosa al sync-down | 401/403 classificati fatali: ogni riga in coda veniva saltata come permanente e poi revocata — le spunte del supermercato sparivano senza errori |
+| BT-266 | ⚪ | Elimina un piatto importato → Impostazioni → "Rilancia import ricette" → attendi sync → reload | Il piatto reimportato RESTA (stesso id deterministico) | il raggruppamento upsert-prima/delete-dopo collassava delete-then-recreate dello stesso id in "cancellato" |
+| BT-267 | 🔴 | Ingrediente "Sempre in lista" mai usato in un piatto → eliminalo dal catalogo → attendi ~15s | Resta eliminato: NON ricompare al giro di sync | `deleteIfUnused` non puliva i riferimenti lista: la FK respingeva il DELETE server-side e il sync-down resuscitava l'ingrediente |
+| BT-268 | 🟡 | Aggiungi a mano "Latte intero" alla lista → fondi "Latte intero" in "Latte" → attendi ~15s | Il duplicato resta fuso; la voce manuale segue il target | `merge()` ripuntava tutto TRANNE `list_manual_item` — la FK respingeva il DELETE e il "fuso" riappariva |
+| BT-269 | 🟡 | Piatto con 0,2 kg di un ingrediente (base 4) → cena da 6 → Lista | 0,3 kg, NON 0,4 | ceil secco sul drift binario: 0.2×1.5 = 0.30000000000000004 → 0,4 kg (+33%) |
+| BT-270 | 🟡 | Device A: escludi un ricorrente dalla lista → guarda Device B; poi "Reset spesa" su B | B rigenera da solo (il ricorrente sparisce); dopo il reset il ricorrente RIENTRA subito su entrambi | `watchPlanHash` non osservava `list_recurring_exclusion` e il reset non rigenerava |
+| BT-271 | 🟡 | Piatto con sorgente "Ricetta di famiglia" → riaprilo nell'editor → Salva senza toccare nulla → filtri | La sorgente resta UNA (`famiglia`), un solo chip | il round-trip label→slug corrompeva la chiave in `ricetta-di-famiglia` e sdoppiava il filtro |
+| BT-272 | 🟡 | Settimana che inizia di domenica (Impostazioni) → guarda l'intestazione del Piano | L'intervallo di date corrisponde ai giorni mostrati nella griglia (settimana ISO lun→dom) | `_rangeLabel` passava `week_start_day` come weekday: header spostato fino a 6 giorni avanti |
+| BT-273 | ⚪ | "Sorprendimi" → rimuovi A MANO il piatto auto-assegnato dalla cena | Il bottone "Annulla" si spegne da solo | lo stream osservava solo `week_plan`, non `plan_day_dish` |
+
+## iOS PWA — safe area e viewport (bug segnalato 01/08/2026)
+
+> Strumentazione per il telefono: apri l'app con **`?debugInsets=1`** — overlay live con `env()`, `padding`, `viewPadding`, `viewInsets` e size; niente console necessaria. I casi vanno eseguiti su iPhone REALE, in (a) tab Safari e (b) PWA installata.
+
+| ID | Pri | Passi | Atteso | Previene |
+| --- | --- | --- | --- | --- |
+| BT-280 | 🔴 | PWA standalone: apri a freddo → guarda la bottom nav e il FAB | Nav e FAB SOPRA l'home indicator; l'app bar sotto la status bar; nessun contenuto tagliato dal notch | l'engine Flutter web ignora `env(safe-area-inset-*)`: senza `viewport_fix.js` + `SafeAreaMediaQuery`, SafeArea è un no-op e il full-bleed copre i controlli |
+| BT-281 | 🔴 | Apri un form (nuovo ingrediente) → tastiera su → scrivi → chiudi la tastiera → ripeti 4-5 volte | Il layout torna SEMPRE al suo posto: niente contenuti "slittati" sotto le barre | lo scroll del layout viewport che iOS non riavvolge al blur — l'intermittenza segnalata; recovery in `viewport_fix.js` + body `position:fixed` |
+| BT-282 | 🟡 | Safari tab: scrolla per collassare la barra → torna in cima → ruota il device → ruota indietro | Header e bottom nav restano dentro l'area visibile in ogni transizione | inset non ricalcolati su rotazione (evento `forkast-safearea-changed`) |
+| BT-283 | 🟡 | Manda l'app in background → riaprila (anche dopo minuti) | Nessuno shift residuo; con `?debugInsets=1` i valori tornano coerenti | scroll stantio ripristinato da iOS al resume (recovery su `visibilitychange`) |
+| BT-284 | 🟡 | Picker ingredienti dalla Lista (tastiera su dall'apertura) | La voce "Crea «…»" e il fondo lista NON sono coperti dalla tastiera | `viewInsets.bottom` non applicato al foglio del picker |
+| BT-285 | ⚪ | Android/desktop: giro completo dello smoke set manuale | Nessuna regressione: su non-iOS `__forkastSafeArea` vale 0 e l'override è un passthrough | il fix iOS che sborda sulle altre piattaforme |
+
 ## Manutenzione: aggiorna app e re-import (Impostazioni)
 
 | ID | Pri | Passi | Atteso | Previene |

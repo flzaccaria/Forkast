@@ -101,6 +101,7 @@
   "dayGuests": "Gæster",
   "dayAddDish": "Tilføj ret",
   "dayEmptyState": "Ingen retter til denne middag.\nTryk \"Tilføj ret\" for at starte.",
+  "listGenerateError": "Fejl ved generering af listen",
   "dayLoadError": "Kunne ikke åbne denne middag.",
   "retry": "Prøv igen",
 

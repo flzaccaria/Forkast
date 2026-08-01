@@ -325,6 +325,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'No dishes for this dinner.\nTap \"Add dish\" to start.';
 
   @override
+  String get listGenerateError => 'Error generating the list';
+
+  @override
   String get dayLoadError => 'Could not open this dinner.';
 
   @override

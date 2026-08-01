@@ -325,6 +325,9 @@ class AppLocalizationsDa extends AppLocalizations {
       'Ingen retter til denne middag.\nTryk \"Tilføj ret\" for at starte.';
 
   @override
+  String get listGenerateError => 'Fejl ved generering af listen';
+
+  @override
   String get dayLoadError => 'Kunne ikke åbne denne middag.';
 
   @override

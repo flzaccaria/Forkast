@@ -14,15 +14,23 @@ import '../config.dart';
 /// - Class 23: integrity constraint violation (unique, FK, check)
 /// - 42501: insufficient privilege (RLS denial — the operation is structurally
 ///   forbidden, e.g. a stale household write that RLS rejects)
-/// - 401 / 403: HTTP-level auth/permission errors from PostgREST (JWT expired
-///   or request denied before reaching Postgres)
+///
+/// ⚠️ HTTP 401/403 sono deliberatamente **transienti**, non fatali — e prima
+/// erano classificati fatali: era una perdita di dati reale, non teorica.
+/// Un 401 arriva anche quando il JWT è semplicemente **scaduto** (PWA riaperta
+/// dopo più di un'ora in background): Supabase lo rinnova da solo un attimo
+/// dopo, ma nel frattempo `uploadData` partiva col token vecchio, ogni riga in
+/// coda prendeva 401, veniva "skippata" come permanente e il sync-down
+/// successivo la revocava in locale — le spunte fatte al supermercato
+/// sparivano, senza alcun errore. Trattarli come transienti fa ritentare
+/// PowerSync: al retry `Supabase.instance.client` usa il token già rinnovato e
+/// la coda drena. Se il 401/403 è invece davvero permanente (chiave revocata),
+/// la coda si ferma e basta: "stalled-and-recoverable beats silently-dropped",
+/// lo stesso principio già applicato a PGRST204. La negazione RLS strutturale
+/// resta coperta da 42501, che PostgREST allega anche sotto un HTTP 403.
 bool isFatalUploadError(PostgrestException e) {
   final code = e.code ?? '';
-  return code.startsWith('22') ||
-      code.startsWith('23') ||
-      code == '42501' ||
-      code == '401' ||
-      code == '403';
+  return code.startsWith('22') || code.startsWith('23') || code == '42501';
 }
 
 // ---------------------------------------------------------------------------
@@ -55,6 +63,12 @@ class SupabaseCrudSink implements CrudUploadSink {
 // Table ordering (FK constraints)
 // ---------------------------------------------------------------------------
 
+/// Ordine genitore→figlio per le FK. Ogni tabella sincronizzata DEVE stare
+/// qui: una tabella assente finisce in coda con l'indice di fallback e
+/// l'ordinamento dei suoi delete rispetto ai genitori diventa fortuna, non
+/// garanzia (è successo a `list_recurring_exclusion`, che per mesi è rimasta
+/// fuori — funzionava per coincidenza). Il tripwire in
+/// `powersync_connector_test` confronta questa lista con `forkastSchema`.
 const _tableOrder = [
   'household',
   'membership',
@@ -71,8 +85,13 @@ const _tableOrder = [
   'list_override',
   'list_manual_item',
   'list_check',
+  'list_recurring_exclusion',
   'list_event',
 ];
+
+/// Visibile solo per il tripwire di copertura in `powersync_connector_test`.
+@visibleForTesting
+List<String> get uploadTableOrder => List.unmodifiable(_tableOrder);
 
 int _tableIndex(String table) {
   final i = _tableOrder.indexOf(table);
@@ -88,6 +107,17 @@ int _tableIndex(String table) {
 ///
 /// Upserts and patches run in parent→child order; deletes run in
 /// child→parent order. Calls [batch.complete()] once after all ops.
+///
+/// ⚠️ Il raggruppamento riordina le operazioni (tutti gli upsert, poi tutti i
+/// delete), e questo è corretto SOLO finché nessun id compare in entrambi i
+/// gruppi. Con gli id deterministici del batch FR-36 può succedere: elimina un
+/// piatto importato, poi "Rilancia import ricette" lo ricrea con lo STESSO id
+/// nella stessa sessione offline — la coda contiene `delete X` seguito da
+/// `put X`. Raggruppando, l'upsert correrebbe PRIMA e il delete DOPO: il
+/// server finirebbe senza il piatto, e il sync-down lo cancellerebbe anche in
+/// locale — il piatto appena reimportato sparirebbe da solo. In quel caso
+/// (raro) si rinuncia al bulk e si processa nell'ordine originale della coda,
+/// che è FK-valido per costruzione (era l'ordine delle scritture locali).
 @visibleForTesting
 Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink) async {
   final upserts = <String, List<CrudEntry>>{};
@@ -103,6 +133,16 @@ Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink) async {
       case UpdateType.delete:
         (deletes[op.table] ??= []).add(op);
     }
+  }
+
+  final deletedIds =
+      deletes.values.expand((l) => l).map((e) => '${e.table}/${e.id}').toSet();
+  final conflict = [...upserts.values, ...patches.values]
+      .expand((l) => l)
+      .any((e) => deletedIds.contains('${e.table}/${e.id}'));
+  if (conflict) {
+    await _processInOrder(batch, sink);
+    return;
   }
 
   // Upserts + patches: parent tables first.
@@ -124,6 +164,31 @@ Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink) async {
     await _deleteBatch(sink, table, deletes[table]!);
   }
 
+  await batch.complete();
+}
+
+/// Percorso lento per il caso delete-then-recreate: ogni operazione viene
+/// eseguita singolarmente, nell'ordine esatto della coda locale. Niente bulk,
+/// ma preserva la causalità (il delete di X resta PRIMA della sua ricreazione).
+Future<void> _processInOrder(CrudBatch batch, CrudUploadSink sink) async {
+  for (final op in batch.crud) {
+    try {
+      switch (op.op) {
+        case UpdateType.put:
+          await sink.upsertRows(op.table, [_entryToRow(op)]);
+        case UpdateType.patch:
+          await sink.patchRow(op.table, op.id, op.opData ?? {});
+        case UpdateType.delete:
+          await sink.deleteRows(op.table, [op.id]);
+      }
+    } on PostgrestException catch (e) {
+      if (isFatalUploadError(e)) {
+        _logSkipped(op, e);
+        continue;
+      }
+      rethrow;
+    }
+  }
   await batch.complete();
 }
 

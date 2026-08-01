@@ -646,6 +646,12 @@ abstract class AppLocalizations {
   /// **'Nessun piatto per questa cena.\nTocca \"Aggiungi piatto\" per iniziare.'**
   String get dayEmptyState;
 
+  /// No description provided for @listGenerateError.
+  ///
+  /// In it, this message translates to:
+  /// **'Errore nella generazione della lista'**
+  String get listGenerateError;
+
   /// No description provided for @dayLoadError.
   ///
   /// In it, this message translates to:

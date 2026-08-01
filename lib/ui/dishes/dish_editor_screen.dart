@@ -67,10 +67,31 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final dishId = widget.dishId!;
-    final dish = await _dishRepo.getDish(dishId);
-    final rows = await _dishRepo.getIngredients(dishId);
-    final catalog = {for (final i in await _ingredientRepo.watchAll().first) i.id: i};
-    final tags = await _tagRepo.watchDishTags(dishId).first;
+    final Dish? dish;
+    final List<DishIngredient> rows;
+    final Map<String, Ingredient> catalog;
+    final List<Tag> tags;
+    try {
+      dish = await _dishRepo.getDish(dishId);
+      rows = await _dishRepo.getIngredients(dishId);
+      catalog = {
+        for (final i in await _ingredientRepo.watchAll().first) i.id: i
+      };
+      tags = await _tagRepo.watchDishTags(dishId).first;
+    } catch (e, st) {
+      // Senza catch, un throw qui lasciava _loading a true per sempre: editor
+      // su spinner infinito, nessun errore visibile (la classe di guasto di
+      // DayScreen._ensureDay). L'errore va mostrato e la schermata chiusa.
+      debugPrint('DishEditor._load fallita: $e\n$st');
+      if (mounted) {
+        final l = AppLocalizations.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${l.dishEditorSaveError}: $e')),
+        );
+        Navigator.of(context).pop();
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _nameController.text = dish?.name ?? '';

@@ -95,6 +95,7 @@ class _DayScreenState extends State<DayScreen> {
       context: context,
       builder: (_) => _GuestsDialog(initial: _guests),
     );
+    if (!mounted) return; // il dialog attraversa un gap asincrono
     if (result != null && result != _guests && _planDayId != null) {
       setState(() => _guests = result);
       await _repo.setGuests(_planDayId!, result);

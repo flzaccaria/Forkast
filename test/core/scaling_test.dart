@@ -248,4 +248,44 @@ void main() {
           qtyBase4: 1, guests: 5, roundingKind: 'whole', unit: 'mazzo'), 2);
     });
   });
+
+  group('drift floating-point (fuzzy ceil)', () {
+    // 0.2 non è rappresentabile esatto in binario: 0.2 * 1.5 =
+    // 0.30000000000000004, e il ceil secco lo spingeva a 0.4 kg — il 33% in
+    // più per un errore alla 17ª cifra. L'epsilon assorbe solo il rumore.
+    test('0.2 kg × 6 commensali = 0.3 kg, non 0.4', () {
+      expect(
+          scaleAndRound(
+              qtyBase4: 0.2, guests: 6, roundingKind: 'weight', unit: 'kg'),
+          closeTo(0.3, 1e-12));
+    });
+
+    test('lo stesso drift sul passo intero (grammi)', () {
+      // 20 g × 1.5 = 30.000000000000004 → deve restare 30, non salire a 40.
+      expect(
+          scaleAndRound(
+              qtyBase4: 20, guests: 6, roundingKind: 'weight', unit: 'g'),
+          30);
+    });
+
+    test('e sul rounding whole (pezzi)', () {
+      // 4 pz × 1.5 = 6.000000000000001 → 6 pezzi, non 7.
+      expect(
+          scaleAndRound(
+              qtyBase4: 4, guests: 6, roundingKind: 'whole', unit: 'pz'),
+          6);
+    });
+
+    test('un eccesso VERO continua a salire', () {
+      expect(roundForUnit(0.301, 'weight', 'kg'), closeTo(0.4, 1e-12));
+      expect(roundForUnit(30.1, 'weight', 'g'), 40);
+      expect(roundForUnit(6.01, 'whole', 'pz'), 7);
+    });
+
+    test('zero resta zero (niente -0.0)', () {
+      expect(roundForUnit(0, 'weight', 'g'), 0);
+      expect(roundForUnit(0, 'whole', 'pz'), 0);
+      expect(roundForUnit(0, 'weight', 'g').toString(), isNot('-0.0'));
+    });
+  });
 }

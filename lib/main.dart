@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
 import 'core/clear_url_query.dart';
+import 'core/safe_area_insets.dart';
 import 'core/locale_provider.dart';
 import 'core/seed_name_resolver.dart';
 import 'data/bootstrap.dart';
@@ -20,6 +21,7 @@ import 'data/seed_catalog.dart';
 import 'data/seed_dishes.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'ui/app_scope.dart';
+import 'ui/widgets/safe_area_media_query.dart';
 import 'ui/app_shell.dart';
 import 'ui/theme.dart';
 
@@ -68,6 +70,9 @@ class _BootstrapGate extends StatefulWidget {
 class _BootstrapGateState extends State<_BootstrapGate> {
   late final Future<_Bootstrapped> _future = _bootstrap();
 
+  /// Safe-area web (iOS): su nativo resta zero e non notifica mai.
+  final _safeAreaInsets = SafeAreaInsetsNotifier()..start();
+
   String? _householdOverride;
 
   final String? _pairingCode = Uri.base.queryParameters['code'];
@@ -113,7 +118,28 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     // sintomo era indistinguibile da "l'import non ha trovato niente da fare".
     // Ora un passo che fallisce si logga e la catena prosegue.
     unawaited(() async {
+      // La catena può durare minuti (l'import FR-36 da solo ~2). In quel
+      // tempo l'utente può abbinare il dispositivo a un altro household: da
+      // lì in poi `householdId` punta all'household ABBANDONATO (cancellato
+      // lato server dal redeem), e ogni passo successivo scriverebbe migliaia
+      // di righe destinate solo a essere respinte dalla FK e revocate in
+      // sync-down — churn di coda puro. Prima di ogni passo si riverifica che
+      // la membership locale punti ancora qui; l'import per il NUOVO
+      // household parte al prossimo avvio (o da Impostazioni).
+      Future<bool> stillCurrent() async {
+        final m = await (db.select(db.memberships)
+              ..where((m) => m.deviceId.equals(deviceId))
+              ..limit(1))
+            .getSingleOrNull();
+        // Membership non ancora sincronizzata (primo avvio) → si procede.
+        return m == null || m.householdId == householdId;
+      }
+
       Future<void> step(String name, Future<void> Function() run) async {
+        if (!await stillCurrent()) {
+          debugPrint('startup[$name] saltato: household cambiato (pairing)');
+          return;
+        }
         try {
           await run();
         } catch (e, st) {
@@ -127,7 +153,9 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           'backfillRoundingKind', () => backfillRoundingKind(db, householdId));
       await step('seedDishes', () => seedDishesIfNeeded(db, householdId));
       // Ha già il suo try/catch, che logga sempre l'esito.
-      await importRecipesSafely(db, householdId);
+      if (await stillCurrent()) {
+        await importRecipesSafely(db, householdId);
+      }
     }());
 
     await SeedNameResolver.instance.load();
@@ -148,6 +176,14 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      // Inietta le safe-area iOS in MediaQuery (l'engine web le ignora —
+      // vedi core/safe_area_insets.dart). Sta nel builder così copre OGNI
+      // route del Navigator, dialog e bottom sheet compresi. Su nativo il
+      // notifier vale sempre zero e questo è un passthrough puro.
+      builder: (context, child) => SafeAreaMediaQuery(
+        insets: _safeAreaInsets,
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: home,
     );
   }

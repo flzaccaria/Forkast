@@ -101,11 +101,21 @@ List<GeneratedListRow> aggregateList(List<ListLineInput> lines) {
 String planHash(List<ListLineInput> lines) {
   final canon = lines
       .map((l) =>
-          '${l.ingredientId}|${l.isQb}|${l.qtyBase4}|${l.unit}|${l.roundingKind}|${l.guests}')
+          '${l.ingredientId}|${l.isQb}|${_canonQty(l.qtyBase4)}|${l.unit}|${l.roundingKind}|${l.guests}')
       .toList()
     ..sort();
   return _fnv1a64(canon.join(';'));
 }
+
+/// Forma canonica di una quantità nella stringa dell'hash.
+///
+/// NON interpolare il double direttamente: `toString()` di `300.0` è "300.0"
+/// sulla VM nativa ma "300" su web (dart2js), quindi lo stesso piano produceva
+/// hash diversi su piattaforme diverse — un telefono nativo e la PWA si
+/// sarebbero rigenerati la lista a vicenda a ogni sync, all'infinito.
+/// `toStringAsFixed(6)` è identico ovunque; 6 decimali coprono qualunque
+/// quantità reale senza collassare valori distinti.
+String _canonQty(double? qty) => qty == null ? 'null' : qty.toStringAsFixed(6);
 
 /// FNV-1a 64-bit over a string: deterministic on every platform (unlike
 /// String.hashCode), suitable for cross-device comparison.

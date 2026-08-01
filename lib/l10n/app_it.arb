@@ -104,6 +104,7 @@
   "dayGuests": "Commensali",
   "dayAddDish": "Aggiungi piatto",
   "dayEmptyState": "Nessun piatto per questa cena.\nTocca \"Aggiungi piatto\" per iniziare.",
+  "listGenerateError": "Errore nella generazione della lista",
   "dayLoadError": "Impossibile aprire questa cena.",
   "retry": "Riprova",
 

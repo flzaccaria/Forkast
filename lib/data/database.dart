@@ -124,16 +124,37 @@ class AppDatabase extends _$AppDatabase {
   /// single, reliable, cross-isolate-safe signal (not per-table diffing), so
   /// every time a sync cycle completes we force *all* known tables to
   /// re-notify, guaranteeing every open stream re-queries at least once.
+  /// Throttle del fallback: notificare TUTTE le tabelle a ogni checkpoint era
+  /// la singola fonte di carico più grossa durante il drenaggio della coda di
+  /// upload. Con il batch FR-36 in coda (~30k righe) `lastSyncedAt` cambia a
+  /// ogni giro di sync — centinaia di volte — e ogni cambio faceva ri-eseguire
+  /// OGNI `.watch()` aperto (le tre query full-catalog del catalogo Piatti, il
+  /// join della Lista, la pipeline dell'hash…): è una parte consistente del
+  /// "l'app è impastata finché la coda non drena". Il primo sync notifica
+  /// SEMPRE e subito (è il caso BT-187 per cui il fallback esiste: idratare
+  /// gli stream aperti prima del primo checkpoint); i successivi sono solo
+  /// belt-and-braces contro una notifica per-tabella persa, e possono
+  /// aspettare: al massimo una volta ogni [_statusFallbackMinGap].
+  static const _statusFallbackMinGap = Duration(seconds: 30);
+
   StreamSubscription<SyncStatus> _listenPowerSyncStatus(PowerSyncDatabase db) {
     final allUpdates =
         allTables.map((t) => TableUpdate(t.actualTableName)).toSet();
     DateTime? lastSyncedAt = db.currentStatus.lastSyncedAt;
+    DateTime? lastNotified;
     return db.statusStream.listen((status) {
       final syncedAt = status.lastSyncedAt;
-      if (syncedAt != null && syncedAt != lastSyncedAt) {
-        lastSyncedAt = syncedAt;
-        notifyUpdates(allUpdates);
+      if (syncedAt == null || syncedAt == lastSyncedAt) return;
+      final isFirstSync = lastSyncedAt == null;
+      lastSyncedAt = syncedAt;
+      final now = DateTime.now();
+      if (!isFirstSync &&
+          lastNotified != null &&
+          now.difference(lastNotified!) < _statusFallbackMinGap) {
+        return;
       }
+      lastNotified = now;
+      notifyUpdates(allUpdates);
     });
   }
 

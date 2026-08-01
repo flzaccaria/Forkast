@@ -109,9 +109,18 @@ class ListRepository {
 
   // --- Snapshot generation (FR-10/11/12) ------------------------------------
 
-  // Every plan-derived line across all week plans of the household, carrying
-  // the ISO year/week + weekday so the horizon (date ≥ today) is applied in
+  // Every plan-derived line from the current ISO week onward, carrying the
+  // ISO year/week + weekday so the exact horizon (date ≥ today) is applied in
   // Dart (ISO-week date maths lives in the tested core/week.dart, not SQL).
+  //
+  // Il bound `year*100 + week >= ?` è un SOPRAINSIEME sicuro dell'orizzonte
+  // (la settimana ISO corrente contiene oggi; il filtro fine per giorno resta
+  // in `isPlanDayInHorizon`) e serve a non far crescere il join per sempre:
+  // i piani non vengono mai cancellati (FR-30), quindi senza bound il gather
+  // — che gira a ogni notifica delle tabelle piano — scandiva l'intero
+  // storico, con un costo che aumentava a ogni settimana di vita dell'app.
+  // `week <= 53 < 100` rende l'ordinamento year*100+week corretto anche a
+  // cavallo d'anno.
   static const _planGatherSql =
       'SELECT di.ingredient_id AS ingredient_id, i.unit AS unit, '
       'i.rounding_kind AS rounding_kind, i.is_qb AS is_qb, '
@@ -122,7 +131,10 @@ class ListRepository {
       'JOIN plan_day_dish pdd ON pdd.plan_day_id = pd.id '
       'JOIN dish_ingredient di ON di.dish_id = pdd.dish_id '
       'JOIN ingredient i ON i.id = di.ingredient_id '
-      'WHERE wp.household_id = ?';
+      'WHERE wp.household_id = ? AND wp.year * 100 + wp.week >= ?';
+
+  static int _currentYearWeek(DateTime now) =>
+      isoWeekYear(now) * 100 + isoWeekNumber(now);
 
   Set<ResultSetImplementation> get _planGatherReadsFrom => {
         _db.planDays,
@@ -156,7 +168,10 @@ class ListRepository {
     final rows = await _db
         .customSelect(
           _planGatherSql,
-          variables: [Variable.withString(_householdId)],
+          variables: [
+            Variable.withString(_householdId),
+            Variable.withInt(_currentYearWeek(now)),
+          ],
           readsFrom: _planGatherReadsFrom,
         )
         .get();
@@ -253,36 +268,69 @@ class ListRepository {
   }
 
   /// Reactive plan fingerprint: re-emits whenever the plan tables, recurring
-  /// ingredient configuration or catalog manual items change. Used by the list
-  /// screen to trigger automatic regeneration (FR-21 v0.6/v0.7.1). The horizon
-  /// is evaluated at each emit; the screen additionally re-checks at midnight
-  /// so a day passing regenerates even with no table change.
+  /// ingredient configuration, recurring **exclusions** or catalog manual
+  /// items change. Used by the list screen to trigger automatic regeneration
+  /// (FR-21 v0.6/v0.7.1). The horizon is evaluated at each emit; the screen
+  /// additionally re-checks at midnight so a day passing regenerates even
+  /// with no table change.
+  ///
+  /// ⚠️ Deve calcolare lo STESSO insieme di righe di [currentPlanHash] —
+  /// esclusioni ricorrenti comprese. Prima le ignorava (e non osservava
+  /// `list_recurring_exclusion`), con due effetti: l'hash emesso era
+  /// inservibile (la schermata lo buttava e ricalcolava tutto da capo, doppio
+  /// costo a ogni notifica) e un'esclusione arrivata in sync-down dall'altro
+  /// dispositivo — o azzerata da "Reset spesa" — non faceva mai rigenerare.
   Stream<String> watchPlanHash({String? listId}) {
     final streams = <Stream<List<ListLineInput>>>[
       _watchPlanLines(),
-      _watchRecurringLines(),
+      _watchRecurringLines(listId),
       _watchManualCatalogLines(listId),
     ];
     return _combineLatestHash(streams);
   }
 
   Stream<List<ListLineInput>> _watchPlanLines() {
+    // Il bound settimana è congelato all'apertura dello stream: va bene,
+    // perché è solo un sovrainsieme — il filtro esatto per giorno gira in
+    // _planRowsToLines a ogni emissione, e il timer di mezzanotte della
+    // schermata Lista rigenera comunque al cambio di giorno.
     return _db
         .customSelect(
           _planGatherSql,
-          variables: [Variable.withString(_householdId)],
+          variables: [
+            Variable.withString(_householdId),
+            Variable.withInt(_currentYearWeek(DateTime.now())),
+          ],
           readsFrom: _planGatherReadsFrom,
         )
         .watch()
         .map((rows) => _planRowsToLines(rows, DateTime.now()));
   }
 
-  Stream<List<ListLineInput>> _watchRecurringLines() {
-    return (_db.select(_db.ingredients)
-          ..where((i) =>
-              i.householdId.equals(_householdId) & i.alwaysInList.equals(true)))
+  /// Righe ricorrenti reattive, **esclusioni applicate** — come la versione
+  /// one-shot [_gatherRecurringLines], di cui deve rispecchiare il risultato.
+  Stream<List<ListLineInput>> _watchRecurringLines(String? listId) {
+    final exclusionFilter = listId == null
+        ? '0 = 1'
+        : 'i.id IN (SELECT e.ingredient_id FROM list_recurring_exclusion e '
+            'WHERE e.shopping_list_id = ?)';
+    return _db
+        .customSelect(
+          'SELECT i.* FROM ingredient i '
+          'WHERE i.household_id = ? AND i.always_in_list = 1 '
+          'AND NOT ($exclusionFilter) '
+          'ORDER BY i.id',
+          variables: [
+            Variable.withString(_householdId),
+            if (listId != null) Variable.withString(listId),
+          ],
+          readsFrom: {_db.ingredients, _db.listRecurringExclusions},
+        )
         .watch()
-        .map((ings) => ings.map(_recurringToLine).toList());
+        .map((rows) => rows
+            .map((r) => _db.ingredients.map(r.data))
+            .map(_recurringToLine)
+            .toList());
   }
 
   Stream<List<ListLineInput>> _watchManualCatalogLines(String? listId) {
@@ -369,23 +417,26 @@ class ListRepository {
             ..where((g) => g.shoppingListId.equals(listId)))
           .go();
 
-      await _db.batch((b) {
-        for (final row in rows) {
-          b.insert(
-            _db.listGeneratedRows,
-            ListGeneratedRowsCompanion.insert(
-              id: _uuid.v4(),
-              shoppingListId: listId,
-              ingredientId: row.ingredientId,
-              householdId: _householdId,
-              qty: Value(row.qty),
-              unit: row.unit,
-              isQb: Value(row.isQb),
-              createdAt: now,
-            ),
-          );
-        }
-      });
+      // Insert singole e awaited, NON `batch()`: questa transazione contiene
+      // già l'upsert della shopping_list e il DELETE qui sopra sulla stessa
+      // tabella in cui il batch scriverebbe — esattamente la forma che sul
+      // backend web di PowerSync committava solo l'ultimo statement
+      // (il bug documentato di DishRepository.update/create). Con una lista
+      // di decine di righe il batch non compra niente; la correttezza sì.
+      for (final row in rows) {
+        await _db.into(_db.listGeneratedRows).insert(
+              ListGeneratedRowsCompanion.insert(
+                id: _uuid.v4(),
+                shoppingListId: listId,
+                ingredientId: row.ingredientId,
+                householdId: _householdId,
+                qty: Value(row.qty),
+                unit: row.unit,
+                isQb: Value(row.isQb),
+                createdAt: now,
+              ),
+            );
+      }
     });
 
     return listId;

@@ -238,6 +238,36 @@ Rule: hoist the stream to a field assigned in `didChangeDependencies` (or memoiz
 
 Related: a field assigned in `didChangeDependencies` must be `late`, **not `late final`**. That callback re-fires on every inherited-dependency change (theme, locale, household), and the second assignment to a `late final` throws `LateInitializationError` — leaving the widget half-built with nothing on screen to say why. Fixed in `day_screen`, `dish_editor_screen`, `dish_picker_screen`, `tags_screen`. One-shot work in that callback (like `DayScreen._ensureDay()`) also needs its own guard, or it re-runs and overwrites state the user just changed.
 
+## Audit 01/08/2026 — invariants added by the bug hunt
+
+A multi-agent audit + manual verification pass fixed 16 confirmed defects. The non-obvious rules they left behind:
+
+- **Every list-table reference must be cleaned before deleting/merging an ingredient.** Supabase FKs are NO ACTION: a leftover reference (incl. `list_manual_item`, the one `merge()` forgot) rejects the server DELETE, `isFatalUploadError` skips it, and the sync-down **resurrects** the ingredient with no visible error. `deleteIfUnused` and `merge` now both clean/repoint `list_generated_row`, `list_manual_item`, `list_override`, `list_check`, `list_recurring_exclusion` in one transaction. Regression: `ingredient_rules_test`, group "riferimenti lista".
+- **`watchPlanHash` must compute the SAME line set as `currentPlanHash`** — recurring exclusions included (it observes `list_recurring_exclusion` via customSelect). The list screen uses the emitted hash directly (no double recompute); "Reset spesa" also calls `onRegenerate()` explicitly.
+- **`roundForUnit` uses a fuzzy ceil** (`value - 1e-9`): plain ceil amplified binary FP drift — `0.2 kg × 6 guests = 0.30000000000000004` rounded up to **0.4 kg**, 33% extra. A true excess (0.301) still rounds up. Regression: `scaling_test`, group "drift floating-point".
+- **`planHash` canonicalizes doubles with `toStringAsFixed(6)`**: `300.0.toString()` is "300.0" on the VM but "300" on dart2js, so the same plan hashed differently per platform — a native phone and the PWA would regenerate each other's list forever via sync.
+- **`ensurePlanDay` picks the oldest row deterministically** (orderBy createdAt,id + limit 1) instead of `getSingleOrNull`, which threw "Too many elements" in the cross-device sync window where two devices created the same dinner offline.
+- **`watchHasAutoAssigned` is a customSelect with explicit `readsFrom`** on all three plan tables — the old `watchWeekPlan().asyncMap()` shape only re-emitted on `week_plan` changes, so manually removing an auto-assigned dish never turned the "Annulla" button off. Memoized per (year, week) in `plan_screen` (`_ensureAutoAssignedStream`).
+- **`recipeSourceKey` folds curated LABELS back onto their key** (`_labelSlugToKey`): the editor displays "Ricetta di famiglia" and re-normalizes on save — without the fold, reopening + saving a dish silently rewrote `famiglia` → `ricetta-di-famiglia` and split the filter into two chips. Regression: `recipe_source_test` round-trip over every known source.
+- **Week range labels always use `DateTime.monday`** (`_rangeLabel` in plan/history screens): passing `week_start_day` as the weekday argument to `dateOfIsoWeek` shifted the header up to 6 days forward. `week_start_day` reorders the VIEW only; the data unit stays the ISO week.
+- **The status-fallback in `database.dart` is throttled** (first sync always + max once/30s after): notifying ALL tables on every checkpoint re-ran every open `.watch()` hundreds of times while the upload queue drained — a large share of "the app is sluggish after first launch". The per-table updates bridge still delivers normal reactivity; the fallback only guards against lost notifications (BT-187).
+- **`_planGatherSql` has a week lower bound** (`year*100+week >= current`): plans are never deleted (FR-30), so the unbounded join scanned the whole history on every plan notification, growing forever. The bound is a safe superset; the exact `date ≥ today` filter stays in Dart.
+- **`dish_ingredient` has an index on `ingredient_id`** (PowerSync schema): usage lookups (FR-16/17) scanned ~27.600 rows without it.
+- **The startup seed chain re-checks the household before each step** (`stillCurrent()` in main.dart): pairing mid-import otherwise kept writing thousands of rows into the abandoned household — all destined to be FK-rejected and reverted.
+- **Import validator rejects non-finite quantities** (`!isFinite`): `double.parse` accepts "NaN"/"Infinity", and NaN is false in every comparison, so it sailed past `<= 0`.
+
+## iOS PWA — safe area & viewport (fragile, load-bearing)
+
+**The Flutter web engine does NOT read `env(safe-area-inset-*)`** — verified on 3.44.2: `viewPadding` is hardcoded to zero in `flutter_web_sdk`, so on web `SafeArea` and `MediaQuery.padding` protect nothing. With `viewport-fit=cover` content extends under the notch and home indicator. The fix is a three-piece chain — remove any piece and iOS layout breaks again:
+
+1. **`web/viewport_fix.js`** (same-origin, before `flutter_bootstrap.js`, covered by `script-src 'self'`): measures `env()` with a CSS probe → `window.__forkastSafeArea()`, emits `forkast-safearea-changed` on rotation/toolbar changes, and **recovers residual scroll** — on iOS Safari, focusing a DOM input scrolls the layout viewport and blur doesn't always scroll it back, leaving the whole canvas shifted under the system bars *intermittently* (that was the reported bug). `window.scrollTo(0,0)` on keyboard close / focusout / return from background.
+2. **CSS in `web/index.html`**: `html,body` fixed + `inset:0` + `overflow:hidden` + `overscroll-behavior:none` — prevents the layout-viewport scroll at the root, tracks the dynamic Safari toolbar without `100dvh`.
+3. **Dart** — `lib/core/safe_area_insets.dart` (conditional import; native = zero/no-op) reads the JS probe into a `ChangeNotifier`; `SafeAreaMediaQuery` (`lib/ui/widgets/safe_area_media_query.dart`), mounted in `MaterialApp.builder`, injects it into `MediaQuery` with native-like semantics (`viewPadding` = max(framework, env); `padding` = viewPadding − viewInsets, clamped ≥ 0). AppBar/NavigationBar/FAB/SafeArea then behave as on native, full-bleed preserved.
+
+- `apple-mobile-web-app-status-bar-style` is **`black-translucent`** — true full-bleed in standalone. It is safe ONLY because of the chain above (the top inset is compensated); if the chain is removed, revert to `black`.
+- **Debug instrumentation for a real iPhone** (no console needed): open the app with `?debugInsets=1` → a live overlay shows `env()`, `padding`, `viewPadding`, `viewInsets`, size; `viewport_fix.js` also logs visualViewport events to the console with the same flag.
+- The viewport meta also carries `interactive-widget=resizes-content` (Chrome/Android keyboard behavior; iOS ignores it).
+
 ## Dish catalog search — filtered in memory, on purpose
 
 `DishesScreen` creates `watchAllWithTagsAndLastPlanned()` **once** (no query) and filters in `_applyFilterAndSort` with `normalizeForSearch`. It used to pass the query down to SQL and rebuild the stream per keystroke; each rebuild fires **three** queries over the whole catalog (dishes + tag join + last-planned), so typing 8 characters queued 24 of them. With ~40 dishes nobody noticed; with the ~2,800 of the FR-36 batch the new result stopped arriving in useful time and the screen showed the previous list under a header already counting the new query — indistinguishable from "search is broken".
@@ -246,10 +276,13 @@ In-memory filtering is what `IngredientsScreen` has always done (and why *its* s
 
 ## PowerSync upload connector — per-op error handling
 
-`SupabaseConnector` (`lib/data/powersync_connector.dart`) flushes PowerSync's upload queue to Supabase. The `processCrudBatch` helper iterates each `CrudEntry` individually and classifies errors:
+`SupabaseConnector` (`lib/data/powersync_connector.dart`) flushes PowerSync's upload queue to Supabase. The `processCrudBatch` helper groups ops and classifies errors:
 
-- **Fatal / permanent** (`isFatalUploadError`): Postgres class 22 (data exception), class 23 (integrity constraint), `42501` (insufficient privilege / RLS denial), HTTP `401`/`403`. These are **logged and skipped** — retrying would block the entire queue forever.
+- **Fatal / permanent** (`isFatalUploadError`): Postgres class 22 (data exception), class 23 (integrity constraint), `42501` (insufficient privilege / RLS denial). These are **logged and skipped** — retrying would block the entire queue forever.
 - **Transient**: any other `PostgrestException` rethrows immediately; PowerSync will retry the batch.
+- ⚠️ **HTTP `401`/`403` are deliberately TRANSIENT** (changed 01/08/2026 — they used to be fatal, and that was a real data-loss bug): a 401 also fires when the JWT has merely **expired** (PWA resumed after >1h in background). Supabase refreshes the token moments later, but the upload had already run with the stale one — every queued row got 401, was "skipped" as permanent, and the next sync-down reverted it locally: the checks made at the supermarket vanished with no error. Treating them as transient lets PowerSync retry with the already-refreshed token; a genuinely permanent 401/403 stalls the queue instead (stalled-and-recoverable beats silently-dropped, same principle as PGRST204). Structural RLS denial is still fatal via `42501`.
+- **Op grouping & the delete-then-recreate guard**: ops are grouped by table+type (bulk upserts parent→child, bulk deletes child→parent) — but if the SAME `table/id` appears in both a delete and an upsert/patch, the whole batch falls back to strict per-op queue order (`_processInOrder`). With FR-36's deterministic ids the scenario is real: delete an imported dish, then "Rilancia import ricette" recreates the same id in the same offline session; grouped execution would run the upsert first and the delete last, ending with the dish deleted server-side and revoked locally.
+- **`_tableOrder` has a schema tripwire**: every table in `forkastSchema` must appear in the connector's FK order (test in `powersync_connector_test`). `list_recurring_exclusion` was missing for months and only worked by accident of the fallback index.
 
 This per-op approach is critical: without it, a single RLS-rejected stale write (e.g. a household row the device no longer owns) would jam the queue and block all subsequent operations.
 

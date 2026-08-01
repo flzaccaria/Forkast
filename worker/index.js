@@ -103,6 +103,11 @@ export default {
         'strict-origin-when-cross-origin',
       );
       newResponse.headers.set('Permissions-Policy', PERMISSIONS_POLICY);
+      // Anti-framing ATTIVO: `frame-ancestors 'none'` vive nella CSP, che è
+      // ancora Report-Only — cioè oggi non blocca nulla. Questo header sì,
+      // è capito da ogni browser, e diventa ridondante (innocuo) il giorno
+      // in cui la CSP passa a enforce.
+      newResponse.headers.set('X-Frame-Options', 'DENY');
     }
 
     return newResponse;

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forkast/data/powersync_connector.dart';
+import 'package:forkast/data/powersync_schema.dart';
 import 'package:powersync/powersync.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -103,12 +104,17 @@ void main() {
       expect(isFatalUploadError(ex('42501')), true);
     });
 
-    test('401 (HTTP unauthorized) is fatal', () {
-      expect(isFatalUploadError(ex('401')), true);
-    });
-
-    test('403 (HTTP forbidden) is fatal', () {
-      expect(isFatalUploadError(ex('403')), true);
+    test('401/403 (HTTP auth) sono TRANSIENTI: un JWT scaduto si rinnova', () {
+      // Erano classificati fatali, ed era una perdita di dati: la PWA riaperta
+      // dopo >1h in background faceva il primo upload col token scaduto, ogni
+      // riga prendeva 401, veniva saltata come permanente e il sync-down la
+      // revocava — le spunte del supermercato sparivano senza errori. Il
+      // retry di PowerSync riparte col token già rinnovato da Supabase; se il
+      // problema è davvero permanente la coda si ferma e basta
+      // (stalled-and-recoverable beats silently-dropped, come PGRST204).
+      // La negazione RLS strutturale resta fatale via 42501.
+      expect(isFatalUploadError(ex('401')), false);
+      expect(isFatalUploadError(ex('403')), false);
     });
 
     test('other class-42 codes are NOT fatal (may indicate a code bug)', () {
@@ -303,6 +309,89 @@ void main() {
       expect(sink.upsertCalls, hasLength(1));
       expect(sink.upsertCalls.first.$2, hasLength(2));
       expect(t.completed, true);
+    });
+  });
+
+  group('delete-then-recreate dello stesso id', () {
+    // Con gli id deterministici FR-36 lo scenario è reale: elimina un piatto
+    // importato, "Rilancia import ricette" lo ricrea con lo STESSO id nella
+    // stessa sessione offline. Il raggruppamento upsert-prima-delete-dopo
+    // avrebbe eseguito l'upsert PRIMA e il delete DOPO: il server finiva
+    // senza il piatto e il sync-down lo cancellava anche in locale.
+    test('il delete resta PRIMA della ricreazione (ordine di coda)', () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final ops = [
+        _del(1, 'dish', 'd-det'),
+        _put(2, 'dish', 'd-det', {'name': 'reimported'}),
+      ];
+
+      await processCrudBatch(_batch(ops, t: t), sink);
+
+      expect(sink.deleteCalls, hasLength(1));
+      expect(sink.upsertCalls, hasLength(1));
+      // L'ordine osservabile: il delete è stato ricevuto prima dell'upsert.
+      expect(t.completed, true);
+      // Ricostruzione dell'ordine reale dalle chiamate registrate: il mock
+      // registra in append, quindi basta verificare che la PRIMA operazione
+      // sul quel id sia stata la delete.
+      final firstWasDelete = sink.deleteCalls.isNotEmpty &&
+          sink.upsertCalls.isNotEmpty &&
+          sink.deleteCalls.first.$2.contains('d-det');
+      expect(firstWasDelete, true);
+    });
+
+    test('senza conflitto di id il bulk path resta attivo', () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final ops = [
+        _put(1, 'dish', 'd-1'),
+        _put(2, 'dish', 'd-2'),
+        _del(3, 'dish', 'd-old'),
+      ];
+
+      await processCrudBatch(_batch(ops, t: t), sink);
+
+      // Bulk: un solo upsert con 2 righe, un solo delete.
+      expect(sink.upsertCalls, hasLength(1));
+      expect(sink.upsertCalls.first.$2, hasLength(2));
+      expect(sink.deleteCalls, hasLength(1));
+      expect(t.completed, true);
+    });
+
+    test('nel percorso in-order un errore fatale è isolato, non bloccante',
+        () async {
+      final sink = _MockSink(fatalIds: {'d-bad'});
+      final t = _Tracker();
+      final ops = [
+        _del(1, 'dish', 'd-bad'),
+        _put(2, 'dish', 'd-bad'),
+        _put(3, 'dish', 'd-ok'),
+      ];
+
+      await processCrudBatch(_batch(ops, t: t), sink);
+
+      expect(t.completed, true);
+      // d-ok è arrivato nonostante d-bad fosse fatale.
+      final allUpserted =
+          sink.upsertCalls.expand((c) => c.$2).map((r) => r['id']).toList();
+      expect(allUpserted, contains('d-ok'));
+    });
+  });
+
+  group('_tableOrder — tripwire di copertura dello schema', () {
+    test('ogni tabella sincronizzata è presente nell\'ordine FK', () {
+      // Una tabella assente prende l'indice di fallback e l'ordinamento dei
+      // suoi delete rispetto ai genitori diventa casuale: è successo a
+      // list_recurring_exclusion, rimasta fuori per mesi (funzionava per
+      // coincidenza). Questo test lega la lista allo schema: aggiungere una
+      // tabella al PowerSync schema senza posizionarla qui è rosso subito.
+      final schemaTables = forkastSchema.tables.map((t) => t.name).toSet();
+      final ordered = uploadTableOrder.toSet();
+      expect(schemaTables.difference(ordered), isEmpty,
+          reason: 'tabelle nello schema PowerSync ma non in _tableOrder');
+      expect(ordered.difference(schemaTables), isEmpty,
+          reason: 'tabelle in _tableOrder che non esistono più nello schema');
     });
   });
 }

@@ -28,6 +28,8 @@ class _PlanScreenState extends State<PlanScreen> {
 
   Stream<Map<int, DayOverview>>? _overviewStream;
   String? _overviewWeekPlanId;
+  Stream<bool>? _autoAssignedStream;
+  int? _autoAssignedKey;
 
   DateTime _reference = DateTime.now();
 
@@ -43,6 +45,8 @@ class _PlanScreenState extends State<PlanScreen> {
     _convergeCurrentWeek();
     _overviewStream = null;
     _overviewWeekPlanId = null;
+    _autoAssignedStream = null;
+    _autoAssignedKey = null;
     // `catchError` non è pro forma: senza, un errore qui diventa un'eccezione
     // asincrona non catturata e l'unica traccia è un `pageerror` con lo stack
     // minificato — è così che la lettura dell'household su una riga non ancora
@@ -61,6 +65,18 @@ class _PlanScreenState extends State<PlanScreen> {
       _overviewStream = _repo.watchWeekOverview(weekPlanId);
     }
     return _overviewStream!;
+  }
+
+  /// Memoizzato per (year, week), come [_ensureOverviewStream]: creato dentro
+  /// build() veniva ricreato a ogni rebuild e il bottone "Annulla" lampeggiava
+  /// (StreamBuilder su uno stream nuovo riparte da hasData == false).
+  Stream<bool> _ensureAutoAssignedStream() {
+    final key = _year * 100 + _week;
+    if (_autoAssignedKey != key) {
+      _autoAssignedKey = key;
+      _autoAssignedStream = _repo.watchHasAutoAssigned(_year, _week);
+    }
+    return _autoAssignedStream!;
   }
 
   void _refreshWeekStream() {
@@ -195,8 +211,16 @@ class _PlanScreenState extends State<PlanScreen> {
     );
   }
 
+  /// Intervallo di date della settimana ISO — SEMPRE lunedì→domenica.
+  ///
+  /// Non passare `_weekStartDay` come weekday a [dateOfIsoWeek]: con inizio
+  /// settimana = domenica restituirebbe la domenica DI CHIUSURA della
+  /// settimana ISO, e l'intestazione mostrerebbe un intervallo spostato in
+  /// avanti di quasi una settimana rispetto alle date reali della griglia.
+  /// `week_start_day` riordina solo la VISTA (orderedWeekdays); l'unità dati
+  /// resta la settimana ISO, e l'etichetta deve dire la verità su quella.
   String _rangeLabel() {
-    final first = dateOfIsoWeek(_year, _week, _weekStartDay);
+    final first = dateOfIsoWeek(_year, _week, DateTime.monday);
     final last = first.add(const Duration(days: 6));
     return '${first.day} ${_shortMonthName(first)} – '
         '${last.day} ${_shortMonthName(last)}';
@@ -310,7 +334,7 @@ class _PlanScreenState extends State<PlanScreen> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               StreamBuilder<bool>(
-                stream: _repo.watchHasAutoAssigned(_year, _week),
+                stream: _ensureAutoAssignedStream(),
                 builder: (context, snap) {
                   if (snap.data != true) return const SizedBox.shrink();
                   return TextButton.icon(

@@ -330,9 +330,20 @@ class PlanRepository {
   /// default (FR-8), then can be overridden.
   Future<PlanDay> ensurePlanDay(int year, int week, int dayOfWeek) async {
     final weekPlanId = await _ensureWeekPlan(year, week);
+    // NON `getSingleOrNull()`: due dispositivi possono creare la stessa cena
+    // offline, e nella finestra di sync entrambe le righe esistono in locale
+    // (il server le converge poi via UNIQUE(week_plan_id, day_of_week)).
+    // `getSingleOrNull` lì solleva "Too many elements" e la schermata cena
+    // finisce nello stato d'errore. Si sceglie la più vecchia in modo
+    // deterministico, come [watchWeekPlan] fa per i week plan duplicati.
     final existing = await (_db.select(_db.planDays)
           ..where((d) =>
-              d.weekPlanId.equals(weekPlanId) & d.dayOfWeek.equals(dayOfWeek)))
+              d.weekPlanId.equals(weekPlanId) & d.dayOfWeek.equals(dayOfWeek))
+          ..orderBy([
+            (d) => OrderingTerm.asc(d.createdAt),
+            (d) => OrderingTerm.asc(d.id),
+          ])
+          ..limit(1))
         .getSingleOrNull();
     if (existing != null) return existing;
 
@@ -382,23 +393,26 @@ class PlanRepository {
     final already = existing.map((e) => e.dishId).toSet();
     var nextSort = existing.length;
 
-    await _db.batch((b) {
-      for (final dishId in dishIds) {
-        if (already.contains(dishId)) continue;
-        b.insert(
-          _db.planDayDishes,
-          PlanDayDishesCompanion.insert(
-            id: _uuid.v4(),
-            planDayId: planDayId,
-            dishId: dishId,
-            householdId: _householdId,
-            sortOrder: Value(nextSort++),
-            autoAssigned: Value(autoAssigned),
-            createdAt: now,
-          ),
-        );
-      }
-    });
+    // Insert singole e awaited, NON `batch()`: questo metodo viene chiamato
+    // anche DENTRO la transazione di [copyWeek], insieme ad altre scritture e
+    // — con replace=true — dopo un DELETE sulla stessa tabella: esattamente
+    // la forma che sul backend web di PowerSync committava solo l'ultimo
+    // statement (il bug documentato di DishRepository.update/create). I
+    // piatti per cena sono una manciata: il batch non comprava niente.
+    for (final dishId in dishIds) {
+      if (already.contains(dishId)) continue;
+      await _db.into(_db.planDayDishes).insert(
+            PlanDayDishesCompanion.insert(
+              id: _uuid.v4(),
+              planDayId: planDayId,
+              dishId: dishId,
+              householdId: _householdId,
+              sortOrder: Value(nextSort++),
+              autoAssigned: Value(autoAssigned),
+              createdAt: now,
+            ),
+          );
+    }
   }
 
   Future<void> removeDish(String planDayDishId) {
@@ -581,22 +595,31 @@ class PlanRepository {
   }
 
   /// Whether the week has auto-assigned dishes (for showing undo UI).
+  ///
+  /// customSelect con `readsFrom` esplicito su tutte e tre le tabelle: la
+  /// versione precedente (`watchWeekPlan(...).asyncMap(...)`) ri-emetteva solo
+  /// quando cambiava `week_plan` — rimuovere a mano un piatto auto-assegnato
+  /// non faceva mai sparire il bottone "Annulla", perché le query interne su
+  /// `plan_day`/`plan_day_dish` non erano osservate.
   Stream<bool> watchHasAutoAssigned(int year, int week) {
-    return watchWeekPlan(year, week).asyncMap((wp) async {
-      if (wp == null) return false;
-      final days = await (_db.select(_db.planDays)
-            ..where((d) => d.weekPlanId.equals(wp.id)))
-          .get();
-      if (days.isEmpty) return false;
-      final count = _db.planDayDishes.id.count();
-      final query = _db.selectOnly(_db.planDayDishes)
-        ..addColumns([count])
-        ..where(_db.planDayDishes.planDayId
-                .isIn(days.map((d) => d.id).toList()) &
-            _db.planDayDishes.autoAssigned.equals(true));
-      final row = await query.getSingle();
-      return (row.read(count) ?? 0) > 0;
-    });
+    return _db
+        .customSelect(
+          'SELECT COUNT(*) AS n '
+          'FROM plan_day_dish pdd '
+          'JOIN plan_day pd ON pd.id = pdd.plan_day_id '
+          'JOIN week_plan wp ON wp.id = pd.week_plan_id '
+          'WHERE wp.household_id = ? AND wp.year = ? AND wp.week = ? '
+          'AND pdd.auto_assigned = 1',
+          variables: [
+            Variable.withString(_householdId),
+            Variable.withInt(year),
+            Variable.withInt(week),
+          ],
+          readsFrom: {_db.weekPlans, _db.planDays, _db.planDayDishes},
+        )
+        .watch()
+        .map((rows) =>
+            rows.isNotEmpty && (rows.first.read<int>('n')) > 0);
   }
 }
 

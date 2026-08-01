@@ -314,4 +314,64 @@ void main() {
       expect(await repo.weekStartDay(), 0);
     });
   });
+
+  group('finestra di sync cross-device', () {
+    test('ensurePlanDay con cena duplicata sceglie la più vecchia, non lancia',
+        () async {
+      final repo = PlanRepository(db, householdId);
+      final day = await repo.ensurePlanDay(2026, 31, DateTime.monday);
+      // Simula il duplicato arrivato in sync-down dall'altro device: stessa
+      // (week_plan, day_of_week), id diverso, creato DOPO.
+      final wp = await (db.select(db.weekPlans)
+            ..where((w) => w.year.equals(2026) & w.week.equals(31)))
+          .getSingle();
+      await db.into(db.planDays).insert(PlanDaysCompanion.insert(
+            id: 'pd-dup',
+            weekPlanId: wp.id,
+            householdId: householdId,
+            dayOfWeek: DateTime.monday,
+            guests: 6,
+            createdAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+            updatedAt: DateTime.now().toUtc(),
+          ));
+
+      // Prima: getSingleOrNull → "Too many elements" → schermata cena in
+      // errore. Ora: convergenza deterministica sulla riga più vecchia.
+      final resolved = await repo.ensurePlanDay(2026, 31, DateTime.monday);
+      expect(resolved.id, day.id);
+    });
+  });
+
+  group('Sorprendimi — glue di repository (FR-26/27)', () {
+    test('surpriseMe riempie i giorni vuoti e undo li svuota', () async {
+      final repo = PlanRepository(db, householdId);
+      await seedDish('Pasta');
+      final result = await repo.surpriseMe(2026, 32);
+      expect(result.filledCount, greaterThan(0));
+
+      expect(await repo.watchHasAutoAssigned(2026, 32).first, true);
+
+      await repo.undoSurpriseMe(2026, 32);
+      expect(await repo.watchHasAutoAssigned(2026, 32).first, false);
+    });
+
+    test('watchHasAutoAssigned si spegne rimuovendo a mano il piatto',
+        () async {
+      final repo = PlanRepository(db, householdId);
+      final pasta = await seedDish('Riso');
+      final day = await repo.ensurePlanDay(2026, 33, DateTime.tuesday);
+      await repo.addDishes(day.id, [pasta], autoAssigned: true);
+
+      final stream = repo.watchHasAutoAssigned(2026, 33);
+      expect(await stream.first, true);
+
+      // Rimozione manuale (non undoSurpriseMe): prima lo stream non
+      // osservava plan_day_dish e il bottone "Annulla" restava acceso.
+      final pdd = await db.select(db.planDayDishes).get();
+      for (final row in pdd.where((p) => p.planDayId == day.id)) {
+        await repo.removeDish(row.id);
+      }
+      expect(await repo.watchHasAutoAssigned(2026, 33).first, false);
+    });
+  });
 }

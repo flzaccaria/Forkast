@@ -452,6 +452,20 @@ void main() {
       }
     }
 
+    test('NaN e Infinity sono respinti, non memorizzati', () async {
+      // `double.parse` accetta "NaN" e "Infinity", e NaN è falso in OGNI
+      // confronto: passava il cancello `<= 0` e finiva in qty_base4, da dove
+      // l'aggregazione lo propagava a tutta la riga della lista.
+      for (final bad in ['NaN', 'Infinity', '-Infinity']) {
+        final problems = await problemsOf(
+          mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
+              'lasagne-gz,Carne macinata,$bad',
+        );
+        expect(problems, hasLength(1), reason: bad);
+        expect(await count(db.dishes), 0, reason: bad);
+      }
+    });
+
     test('an unresolvable ingredient names itself in the error', () async {
       final problems = await problemsOf(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'

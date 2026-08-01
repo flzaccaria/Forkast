@@ -193,10 +193,42 @@ class IngredientRepository {
 
   /// Deletes an ingredient only if it is not used in any dish (FR-17).
   /// Returns false if it is still in use.
+  ///
+  /// "Non usato in nessun piatto" NON significa "senza riferimenti": un
+  /// ingrediente ricorrente o aggiunto a mano alla lista (FR-13/FR-28) ha
+  /// righe in `list_generated_row` / `list_manual_item` / `list_override` /
+  /// `list_check` / `list_recurring_exclusion`, tutte con FK NO ACTION su
+  /// Supabase. Cancellare solo la riga ingrediente passava in locale, ma il
+  /// DELETE lato server veniva respinto dalla FK (classe 23 →
+  /// `isFatalUploadError` lo salta) e il sync-down successivo **resuscitava**
+  /// l'ingrediente — lo stesso identico meccanismo che il docstring di
+  /// [merge] documenta, e per cui merge pulisce ogni riferimento. Questo
+  /// percorso non aveva mai ricevuto lo stesso trattamento. Le righe lista di
+  /// un ingrediente che esce dal catalogo non hanno più senso: si eliminano
+  /// nella stessa transazione (il log FR-34 resta leggibile: `list_event`
+  /// ha lo snapshot del nome e `ON DELETE SET NULL`).
   Future<bool> deleteIfUnused(String ingredientId) async {
     if (await usageCount(ingredientId) > 0) return false;
-    await (_db.delete(_db.ingredients)..where((i) => i.id.equals(ingredientId)))
-        .go();
+    await _db.transaction(() async {
+      await (_db.delete(_db.listGeneratedRows)
+            ..where((r) => r.ingredientId.equals(ingredientId)))
+          .go();
+      await (_db.delete(_db.listManualItems)
+            ..where((m) => m.ingredientId.equals(ingredientId)))
+          .go();
+      await (_db.delete(_db.listOverrides)
+            ..where((o) => o.ingredientId.equals(ingredientId)))
+          .go();
+      await (_db.delete(_db.listChecks)
+            ..where((c) => c.ingredientId.equals(ingredientId)))
+          .go();
+      await (_db.delete(_db.listRecurringExclusions)
+            ..where((e) => e.ingredientId.equals(ingredientId)))
+          .go();
+      await (_db.delete(_db.ingredients)
+            ..where((i) => i.id.equals(ingredientId)))
+          .go();
+    });
     return true;
   }
 
@@ -347,6 +379,17 @@ class IngredientRepository {
               .go();
         }
       }
+
+      // Voci manuali da catalogo (FR-13): nessun vincolo di unicità per
+      // lista, basta il repoint. Era il riferimento DIMENTICATO: una voce
+      // manuale sul duplicato bloccava il DELETE lato server (FK) e il
+      // "fuso" riappariva in catalogo al sync-down successivo.
+      await (_db.update(_db.listManualItems)
+            ..where((m) => m.ingredientId.equals(sourceId)))
+          .write(ListManualItemsCompanion(
+        ingredientId: Value(targetId),
+        updatedAt: Value(DateTime.now().toUtc()),
+      ));
 
       final sourceChecks = await (_db.select(_db.listChecks)
             ..where((c) => c.ingredientId.equals(sourceId)))

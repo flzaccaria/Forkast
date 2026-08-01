@@ -513,4 +513,37 @@ void main() {
     final current = await repo.currentPlanHash(asOf: asOf, listId: list!.id);
     expect(current, isNot(list.planHash));
   });
+
+  test(
+      'watchPlanHash applica le esclusioni: coincide con currentPlanHash '
+      'e reagisce a excludeRecurring', () async {
+    await seedIngredient('olio', 'Olio',
+        alwaysInList: true, defaultQty: 1, unit: 'l', roundingKind: 'volume');
+    await seedIngredient('carne', 'Carne');
+    await seedDinner(
+        year: curYear,
+        week: curWeek,
+        dayOfWeek: asOf.weekday,
+        guests: 4,
+        dishId: 'd1',
+        ingredientId: 'carne',
+        qtyBase4: 600);
+    final id = await repo.generate(asOf: asOf);
+
+    // Prima del fix lo stream ignorava le esclusioni: l'hash emesso era
+    // diverso da currentPlanHash (quindi inservibile — la schermata lo
+    // buttava e ricalcolava tutto) e un'esclusione non faceva mai ri-emettere
+    // (list_recurring_exclusion non era osservata), quindi né il sync-down
+    // dall'altro device né "Reset spesa" rigeneravano.
+    final emitted = await repo.watchPlanHash(listId: id).first;
+    final current = await repo.currentPlanHash(listId: id);
+    expect(emitted, current,
+        reason: 'lo stream deve calcolare lo STESSO insieme di righe');
+
+    await repo.excludeRecurring(id, 'olio');
+    final afterExclusion = await repo.watchPlanHash(listId: id).first;
+    expect(afterExclusion, isNot(emitted),
+        reason: "l'esclusione deve cambiare il fingerprint");
+    expect(afterExclusion, await repo.currentPlanHash(listId: id));
+  });
 }

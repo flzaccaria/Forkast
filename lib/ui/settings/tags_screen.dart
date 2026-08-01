@@ -16,12 +16,17 @@ class _TagsScreenState extends State<TagsScreen> {
   // Vedi day_screen.dart: `didChangeDependencies` può rigirare, e su un campo
   // `late final` la riassegnazione solleva `LateInitializationError`.
   late TagRepository _repo;
+  // Stream creato qui e non dentro build(): ricrearlo a ogni rebuild faceva
+  // ripartire lo StreamBuilder da hasData == false (classe di difetto
+  // documentata in CLAUDE.md, "Streams belong in didChangeDependencies").
+  late Stream<List<Tag>> _portateStream;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _repo = TagRepository(scope.database, scope.householdId);
+    _portateStream = _repo.watchByGroup(TagGroup.portata);
   }
 
   Future<void> _addTag() async {
@@ -92,7 +97,7 @@ class _TagsScreenState extends State<TagsScreen> {
             onAdd: _addTag,
           ),
           _TagList(
-            stream: _repo.watchByGroup(TagGroup.portata),
+            stream: _portateStream,
             onRename: _rename,
             onDelete: _delete,
             emptyHint: l.tagsEmptyHint,

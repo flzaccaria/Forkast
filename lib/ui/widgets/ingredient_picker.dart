@@ -149,54 +149,61 @@ class _IngredientPickerState extends State<IngredientPicker> {
     final locale = Localizations.localeOf(context).toString();
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
     final filtered = _filtered(locale);
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: SearchBar(
-              controller: _searchController,
-              hintText: l.ingredientsSearchHint,
-              leading: Icon(Icons.search, color: tokens.inkMuted),
-              autoFocus: true,
-              onChanged: (v) => setState(() => _query = v),
+    // viewInsets.bottom = tastiera: senza, il fondo della lista (e l'azione
+    // "Crea «…»") resta COPERTO dalla tastiera su iOS — la SearchBar ha
+    // l'autofocus, quindi la tastiera è su fin dall'apertura del foglio.
+    return Padding(
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: SearchBar(
+                controller: _searchController,
+                hintText: l.ingredientsSearchHint,
+                leading: Icon(Icons.search, color: tokens.inkMuted),
+                autoFocus: true,
+                onChanged: (v) => setState(() => _query = v),
+              ),
             ),
-          ),
-          Divider(height: 0.5, color: tokens.border),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.add),
-                  title: Text(l.dishEditorCreateIngredient),
-                  onTap: () => _createNew(context),
-                ),
-                Divider(height: 0.5, color: tokens.border),
-                if (filtered.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 24, horizontal: 16),
-                    child: Text(
-                      widget.ingredients.isEmpty
-                          ? l.dishEditorCatalogEmpty
-                          : l.ingredientsNoResults,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: tokens.inkMuted),
-                    ),
-                  )
-                else
-                  for (final ing in filtered)
-                    ListTile(
-                      title: Text(ingredientDisplayName(ing, locale)),
-                      subtitle: Text(ing.isQb ? l.quantoBasta : ing.unit),
-                      onTap: () => Navigator.of(context).pop(ing),
-                    ),
-              ],
+            Divider(height: 0.5, color: tokens.border),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.add),
+                    title: Text(l.dishEditorCreateIngredient),
+                    onTap: () => _createNew(context),
+                  ),
+                  Divider(height: 0.5, color: tokens.border),
+                  if (filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 24, horizontal: 16),
+                      child: Text(
+                        widget.ingredients.isEmpty
+                            ? l.dishEditorCatalogEmpty
+                            : l.ingredientsNoResults,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: tokens.inkMuted),
+                      ),
+                    )
+                  else
+                    for (final ing in filtered)
+                      ListTile(
+                        title: Text(ingredientDisplayName(ing, locale)),
+                        subtitle: Text(ing.isQb ? l.quantoBasta : ing.unit),
+                        onTap: () => Navigator.of(context).pop(ing),
+                      ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
