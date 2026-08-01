@@ -417,6 +417,7 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-271 | 🟡 | Piatto con sorgente "Ricetta di famiglia" → riaprilo nell'editor → Salva senza toccare nulla → filtri | La sorgente resta UNA (`famiglia`), un solo chip | il round-trip label→slug corrompeva la chiave in `ricetta-di-famiglia` e sdoppiava il filtro |
 | BT-272 | 🟡 | Settimana che inizia di domenica (Impostazioni) → guarda l'intestazione del Piano | L'intervallo di date corrisponde ai giorni mostrati nella griglia (settimana ISO lun→dom) | `_rangeLabel` passava `week_start_day` come weekday: header spostato fino a 6 giorni avanti |
 | BT-273 | ⚪ | "Sorprendimi" → rimuovi A MANO il piatto auto-assegnato dalla cena | Il bottone "Annulla" si spegne da solo | lo stream osservava solo `week_plan`, non `plan_day_dish` |
+| BT-274 | 🔴 | Impostazioni → "Inizio settimana" → domenica → torna al Piano (senza reload); poi cambialo dall'ALTRO device | La griglia si riordina SUBITO con domenica in testa, in entrambi i casi | `weekStartDay` letto one-shot in `didChangeDependencies`: col Piano dentro un IndexedStack lo State sopravvive alla navigazione e la lettura non si ripeteva mai — "l'impostazione non fa niente" fino a un reload. Ora è `watchWeekStartDay()` (stream sulla riga household) |
 
 ## iOS PWA — safe area e viewport (bug segnalato 01/08/2026)
 

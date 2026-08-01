@@ -93,6 +93,23 @@ class PlanRepository {
   Future<int> weekStartDay() async =>
       (await _householdOrNull())?.weekStartDay ?? 0;
 
+  /// Versione reattiva di [weekStartDay]: ri-emette quando la riga household
+  /// cambia — modifica locale da Impostazioni O sync-down dall'altro device.
+  ///
+  /// Serve perché il Piano vive in un `IndexedStack`: il suo State sopravvive
+  /// alla navigazione, e `didChangeDependencies` NON rigira tornando da
+  /// Impostazioni. Con la lettura one-shot il nuovo giorno di inizio veniva
+  /// scritto e sincronizzato ma la griglia restava su quello vecchio fino a
+  /// un reload — "l'impostazione non fa niente". Stessa regola delle altre
+  /// letture household: la riga può non esserci ancora (sync-down in corso),
+  /// si degrada sul default di schema invece di lanciare.
+  Stream<int> watchWeekStartDay() {
+    return (_db.select(_db.households)
+          ..where((h) => h.id.equals(_householdId)))
+        .watchSingleOrNull()
+        .map((h) => h?.weekStartDay ?? 0);
+  }
+
   /// All past week plans (year/week < current), ordered descending.
   Stream<List<WeekPlan>> watchPastWeekPlans() {
     final now = DateTime.now();

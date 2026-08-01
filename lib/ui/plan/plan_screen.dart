@@ -25,6 +25,7 @@ class _PlanScreenState extends State<PlanScreen> {
   late PlanRepository _repo;
   late Stream<WeekPlan?> _weekPlanStream;
   int _weekStartDay = DateTime.monday;
+  StreamSubscription<int>? _weekStartDaySub;
 
   Stream<Map<int, DayOverview>>? _overviewStream;
   String? _overviewWeekPlanId;
@@ -47,16 +48,26 @@ class _PlanScreenState extends State<PlanScreen> {
     _overviewWeekPlanId = null;
     _autoAssignedStream = null;
     _autoAssignedKey = null;
-    // `catchError` non è pro forma: senza, un errore qui diventa un'eccezione
-    // asincrona non catturata e l'unica traccia è un `pageerror` con lo stack
-    // minificato — è così che la lettura dell'household su una riga non ancora
-    // sincronizzata è rimasta "da identificare" per giorni. Il giorno di inizio
-    // settimana non vale una schermata rotta: si tiene il default.
-    _repo.weekStartDay().then((v) {
-      if (mounted) setState(() => _weekStartDay = v);
-    }).catchError((Object e, StackTrace st) {
-      debugPrint('PlanScreen.weekStartDay fallita, resto sul default: $e\n$st');
+    // In STREAM, non one-shot: il Piano vive in un IndexedStack, quindi il
+    // suo State sopravvive alla navigazione e `didChangeDependencies` non
+    // rigira tornando da Impostazioni — con la lettura singola, cambiare il
+    // giorno di inizio settimana non sortiva alcun effetto fino a un reload
+    // (e un cambio fatto dall'altro device non arrivava mai). L'`onError`
+    // non è pro forma: senza, un errore qui è un'eccezione asincrona non
+    // catturata, visibile solo come `pageerror` minificato. Il giorno di
+    // inizio settimana non vale una schermata rotta: si tiene il default.
+    _weekStartDaySub?.cancel();
+    _weekStartDaySub = _repo.watchWeekStartDay().listen((v) {
+      if (mounted && v != _weekStartDay) setState(() => _weekStartDay = v);
+    }, onError: (Object e, StackTrace st) {
+      debugPrint('PlanScreen.watchWeekStartDay fallita, resto sul default: $e');
     });
+  }
+
+  @override
+  void dispose() {
+    _weekStartDaySub?.cancel();
+    super.dispose();
   }
 
   Stream<Map<int, DayOverview>> _ensureOverviewStream(String weekPlanId) {

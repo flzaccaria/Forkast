@@ -313,6 +313,34 @@ void main() {
       expect(await repo.defaultGuests(), 4);
       expect(await repo.weekStartDay(), 0);
     });
+
+    test('watchWeekStartDay emette il default anche senza riga household',
+        () async {
+      final repo = PlanRepository(db, householdId);
+      expect(await repo.watchWeekStartDay().first, 0);
+    });
+  });
+
+  group('watchWeekStartDay (FR-20 reattivo)', () {
+    // Il Piano vive in un IndexedStack: il suo State sopravvive alla
+    // navigazione e didChangeDependencies non rigira tornando da
+    // Impostazioni. Con la lettura one-shot, cambiare il giorno di inizio
+    // settimana non sortiva alcun effetto fino a un reload — e un cambio
+    // fatto dall'altro device (sync-down) non arrivava mai.
+    test('ri-emette quando la riga household cambia', () async {
+      final repo = PlanRepository(db, householdId);
+      final emitted = <int>[];
+      final sub = repo.watchWeekStartDay().listen(emitted.add);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(emitted, [1]);
+
+      await (db.update(db.households)
+            ..where((h) => h.id.equals(householdId)))
+          .write(const HouseholdsCompanion(weekStartDay: Value(7)));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(emitted.last, 7);
+      await sub.cancel();
+    });
   });
 
   group('finestra di sync cross-device', () {
