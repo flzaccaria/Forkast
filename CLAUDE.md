@@ -238,6 +238,10 @@ Rule: hoist the stream to a field assigned in `didChangeDependencies` (or memoiz
 
 Related: a field assigned in `didChangeDependencies` must be `late`, **not `late final`**. That callback re-fires on every inherited-dependency change (theme, locale, household), and the second assignment to a `late final` throws `LateInitializationError` — leaving the widget half-built with nothing on screen to say why. Fixed in `day_screen`, `dish_editor_screen`, `dish_picker_screen`, `tags_screen`. One-shot work in that callback (like `DayScreen._ensureDay()`) also needs its own guard, or it re-runs and overwrites state the user just changed.
 
+## Tab mount order is a startup-latency invariant (app_shell)
+
+`AppShell` mounts the four `IndexedStack` tabs **progressively, one per frame**, in priority order **Piano → Lista → Ingredienti → Piatti** (`_mountOrder`); a tab tapped early mounts immediately. Don't "simplify" back to `children: _screens`: with all four born in the same frame, initial queries hit the serialized SQLite worker in children order (Ingredienti, Piatti first), so the landing tab queued behind the dish catalog — the heaviest read in the app with the FR-36 batch — and startup felt slow. Companion: the seed/import chain in `main.dart` starts after a ~3 s delay (its full-table reads + ~1.7 MB CSV parsing must not contend with the tabs' first queries); `migrateUnitsToEnum` now runs inside that chain as its first step. Regression: BT-275.
+
 ## Audit 01/08/2026 — invariants added by the bug hunt
 
 A multi-agent audit + manual verification pass fixed 16 confirmed defects. The non-obvious rules they left behind:

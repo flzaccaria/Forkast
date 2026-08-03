@@ -99,8 +99,6 @@ class _BootstrapGateState extends State<_BootstrapGate> {
 
     unawaited(powerSyncDb.connect(connector: SupabaseConnector()));
 
-    unawaited(IngredientRepository(db, householdId).migrateUnitsToEnum());
-
     // Seed the ingredient catalog first, then the dishes that reference it by
     // name. Chained so dish resolution always sees a populated catalog; the
     // whole chain is fire-and-forget so it never blocks startup.
@@ -118,6 +116,16 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     // sintomo era indistinguibile da "l'import non ha trovato niente da fare".
     // Ora un passo che fallisce si logga e la catena prosegue.
     unawaited(() async {
+      // Priorità alla UI: le quattro tab montano nei primissimi frame e le
+      // loro query iniziali devono entrare nella coda del worker SQLite PRIMA
+      // delle letture di questa catena (l'import FR-36 legge catalogo e
+      // piatti per intero a ogni avvio, e il parsing dei CSV ~1,7 MB è CPU
+      // sul main thread web). Su un avvio già seedato la catena è quasi
+      // tutta no-op ma le sue letture no; qualche secondo dopo il primo
+      // frame i dati delle tab sono già a schermo. Al primo avvio assoluto
+      // il ritardo è trascurabile rispetto ai ~134 s dell'import.
+      await Future<void>.delayed(const Duration(seconds: 3));
+
       // La catena può durare minuti (l'import FR-36 da solo ~2). In quel
       // tempo l'utente può abbinare il dispositivo a un altro household: da
       // lì in poi `householdId` punta all'household ABBANDONATO (cancellato
@@ -147,6 +155,8 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         }
       }
 
+      await step('migrateUnits',
+          () => IngredientRepository(db, householdId).migrateUnitsToEnum());
       await step('seedCatalog', () => seedCatalogIfNeeded(db, householdId));
       await step('backfillSeedKeys', () => backfillSeedKeys(db, householdId));
       await step(
