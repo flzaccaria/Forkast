@@ -86,16 +86,46 @@ class _BootstrapGateState extends State<_BootstrapGate> {
       );
     }
 
-    await Supabase.initialize(
-      url: AppConfig.supabaseUrl,
-      publishableKey: AppConfig.supabaseAnonKey,
-    );
+    // Tempi di boot: visibili con `debugPrint` in build debug/--profile (in
+    // release web NON arrivano alla console — vedi la nota su tool/gz_import
+    // in CLAUDE.md). Ogni riga è la durata del singolo passo; i tre passi
+    // paralleli partono insieme, quindi il percorso critico è il più lento
+    // dei tre, non la somma.
+    final bootWatch = Stopwatch()..start();
+    Future<T> timed<T>(String name, Future<T> future) async {
+      final sw = Stopwatch()..start();
+      try {
+        return await future;
+      } finally {
+        debugPrint('boot[$name] ${sw.elapsedMilliseconds}ms '
+            '(t=${bootWatch.elapsedMilliseconds}ms)');
+      }
+    }
 
-    final powerSyncDb = await openPowerSyncDatabase();
+    // Indipendenti tra loro: Supabase.initialize legge la sessione da
+    // localStorage (nessuna rete: setInitialSession; l'eventuale refresh del
+    // token scaduto avviene dopo, in background), l'apertura PowerSync
+    // istanzia worker + WASM SQLite, le traduzioni sono un asset da ~27 KB.
+    // In serie sommavano; in parallelo il percorso critico è il solo WASM.
+    // `Future.wait` (eagerError:false) attende tutti e rilancia il primo
+    // errore, senza lasciare rejection orfane se un passo fallisce.
+    final powerSyncFuture = timed('powersync.open', openPowerSyncDatabase());
+    await Future.wait([
+      timed(
+        'supabase.init',
+        Supabase.initialize(
+          url: AppConfig.supabaseUrl,
+          publishableKey: AppConfig.supabaseAnonKey,
+        ),
+      ),
+      powerSyncFuture,
+      timed('translations', SeedNameResolver.instance.load()),
+    ]);
+    final powerSyncDb = await powerSyncFuture;
     final db = AppDatabase(powerSyncDb);
 
-    final deviceId = await ensureAnonAuth();
-    final householdId = await ensureHousehold(db, deviceId);
+    final deviceId = await timed('auth', ensureAnonAuth());
+    final householdId = await timed('household', ensureHousehold(db, deviceId));
 
     unawaited(powerSyncDb.connect(connector: SupabaseConnector()));
 
@@ -116,7 +146,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     // sintomo era indistinguibile da "l'import non ha trovato niente da fare".
     // Ora un passo che fallisce si logga e la catena prosegue.
     unawaited(() async {
-      // Priorità alla UI: le quattro tab montano nei primissimi frame e le
+      // Priorità alla UI: Piano e Lista montano nei primissimi frame e le
       // loro query iniziali devono entrare nella coda del worker SQLite PRIMA
       // delle letture di questa catena (l'import FR-36 legge catalogo e
       // piatti per intero a ogni avvio, e il parsing dei CSV ~1,7 MB è CPU
@@ -124,6 +154,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
       // tutta no-op ma le sue letture no; qualche secondo dopo il primo
       // frame i dati delle tab sono già a schermo. Al primo avvio assoluto
       // il ritardo è trascurabile rispetto ai ~134 s dell'import.
+      // (Ingredienti/Piatti arrivano col warm-up di app_shell, ~5 s.)
       await Future<void>.delayed(const Duration(seconds: 3));
 
       // La catena può durare minuti (l'import FR-36 da solo ~2). In quel
@@ -168,8 +199,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
       }
     }());
 
-    await SeedNameResolver.instance.load();
-
+    debugPrint('boot pronto in ${bootWatch.elapsedMilliseconds}ms');
     return _Bootstrapped(db, householdId);
   }
 

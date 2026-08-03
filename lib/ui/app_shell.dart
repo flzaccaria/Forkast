@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../l10n/generated/app_localizations.dart';
@@ -27,33 +29,52 @@ class _AppShellState extends State<AppShell> {
     ListScreen(),
   ];
 
-  /// Montaggio progressivo delle tab, una per frame, in ordine di priorità
-  /// d'uso: Piano, Lista, Ingredienti, Piatti. Con l'`IndexedStack` tutte e
-  /// quattro nascevano nello stesso frame, quindi le query iniziali entravano
-  /// nella coda del worker SQLite nell'ordine dei children (Ingredienti,
-  /// Piatti, …): il Piano — la tab di atterraggio — aspettava dietro al
-  /// catalogo piatti, che col batch FR-36 (~2.800 ricette) è la lettura più
-  /// pesante dell'app. Il worker serializza, perciò l'ordine di emissione È
-  /// l'ordine in cui i dati compaiono. Una tab toccata prima del suo turno
-  /// monta subito; una volta montate, l'`IndexedStack` le tiene vive come
-  /// prima (lo State sopravvive al cambio tab, BT-274).
+  /// Montaggio progressivo delle tab in ordine di priorità d'uso: Piano
+  /// subito, Lista al frame dopo, Ingredienti e Piatti dopo [_warmupDelay].
+  ///
+  /// Con l'`IndexedStack` tutte e quattro nascevano nello stesso frame, quindi
+  /// le query iniziali entravano nella coda del worker SQLite nell'ordine dei
+  /// children (Ingredienti, Piatti, …): il Piano — la tab di atterraggio —
+  /// aspettava dietro al catalogo piatti, che col batch FR-36 (~2.800 ricette)
+  /// è la lettura più pesante dell'app. Il worker serializza, perciò l'ordine
+  /// di emissione È l'ordine in cui i dati compaiono.
+  ///
+  /// Il ritardo sulle ultime due non è cosmesi: montarle "un frame dopo"
+  /// metteva comunque catalogo piatti (3 query × ~2.8k righe) e usage
+  /// ingredienti (GROUP BY su ~27.6k righe di dish_ingredient) nei primi
+  /// ~100 ms, in concorrenza col burst del primo sync — l'avvio restava
+  /// affaticato anche con l'ordine giusto. Riscaldarle a app quieta le rende
+  /// comunque pronte-al-tocco per il resto della sessione; una tab toccata
+  /// prima del suo turno monta subito. Una volta montate, l'`IndexedStack`
+  /// le tiene vive come prima (lo State sopravvive al cambio tab, BT-274).
   static const _mountOrder = [2, 3, 0, 1];
+  static const _warmupDelay = Duration(seconds: 5);
   final Set<int> _mounted = {2};
   int _mountCursor = 1;
+  Timer? _warmupTimer;
 
   @override
   void initState() {
     super.initState();
-    _mountNextAfterFrame();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _mountNext(); // Lista: dal secondo frame
+      _warmupTimer = Timer(_warmupDelay, () {
+        _mountNext(); // Ingredienti
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _mountNext()); // Piatti
+      });
+    });
   }
 
-  void _mountNextAfterFrame() {
-    if (_mountCursor >= _mountOrder.length) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() => _mounted.add(_mountOrder[_mountCursor++]));
-      _mountNextAfterFrame();
-    });
+  void _mountNext() {
+    if (!mounted || _mountCursor >= _mountOrder.length) return;
+    setState(() => _mounted.add(_mountOrder[_mountCursor++]));
+  }
+
+  @override
+  void dispose() {
+    _warmupTimer?.cancel();
+    super.dispose();
   }
 
   @override
