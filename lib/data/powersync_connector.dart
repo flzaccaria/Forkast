@@ -5,6 +5,7 @@ import 'package:powersync/powersync.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
+import 'current_household.dart';
 
 /// Whether a PostgREST error should discard the operation rather than retry.
 ///
@@ -98,6 +99,16 @@ int _tableIndex(String table) {
   return i >= 0 ? i : _tableOrder.length;
 }
 
+/// True se [op] è un PUT che appartiene a un household diverso da [current].
+/// La tabella `household` non ha una colonna household_id: lì l'id di riga È
+/// l'household. Un PUT senza household_id nel payload non viene mai scartato.
+bool _isForeignHousehold(CrudEntry op, String current) {
+  if (op.op != UpdateType.put) return false;
+  if (op.table == 'household') return op.id != current;
+  final rowHousehold = op.opData?['household_id'];
+  return rowHousehold is String && rowHousehold != current;
+}
+
 // ---------------------------------------------------------------------------
 // Batch processing
 // ---------------------------------------------------------------------------
@@ -119,12 +130,26 @@ int _tableIndex(String table) {
 /// (raro) si rinuncia al bulk e si processa nell'ordine originale della coda,
 /// che è FK-valido per costruzione (era l'ordine delle scritture locali).
 @visibleForTesting
-Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink) async {
+Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink,
+    {String? currentHouseholdId}) async {
   final upserts = <String, List<CrudEntry>>{};
   final patches = <String, List<CrudEntry>>{};
   final deletes = <String, List<CrudEntry>>{};
 
+  var foreignSkipped = 0;
   for (final op in batch.crud) {
+    // Skip client-side, a costo zero, dei PUT destinati a un household che
+    // non è (più) quello del device — tipicamente il seed accodato per
+    // l'household di bootstrap che il redeem del pairing ha CANCELLATO dal
+    // server. Caricarli è inutile per costruzione: il server li respinge
+    // (FK/RLS) e il fallback per-riga li sconterebbe a ~una richiesta HTTP
+    // l'una (04/08/2026: ~30k richieste, ore di coda che bloccavano anche i
+    // download). Solo i PUT portano household_id nel payload; PATCH/DELETE di
+    // righe inesistenti server-side sono già no-op innocui via PostgREST.
+    if (currentHouseholdId != null && _isForeignHousehold(op, currentHouseholdId)) {
+      foreignSkipped++;
+      continue;
+    }
     switch (op.op) {
       case UpdateType.put:
         (upserts[op.table] ??= []).add(op);
@@ -133,6 +158,12 @@ Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink) async {
       case UpdateType.delete:
         (deletes[op.table] ??= []).add(op);
     }
+  }
+  if (foreignSkipped > 0) {
+    developer.log(
+      'Scartate $foreignSkipped op destinate a un household abbandonato',
+      name: 'SupabaseConnector',
+    );
   }
 
   final deletedIds =
@@ -339,6 +370,7 @@ class SupabaseConnector extends PowerSyncBackendConnector {
     // all'infinito, bloccava la prima sync per sempre (04/08/2026).
     final batch = await database.getCrudBatch(limit: 1000);
     if (batch == null) return;
-    await processCrudBatch(batch, SupabaseCrudSink());
+    await processCrudBatch(batch, SupabaseCrudSink(),
+        currentHouseholdId: CurrentHousehold.id);
   }
 }

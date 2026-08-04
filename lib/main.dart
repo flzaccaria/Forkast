@@ -13,6 +13,7 @@ import 'core/safe_area_insets.dart';
 import 'core/locale_provider.dart';
 import 'core/seed_name_resolver.dart';
 import 'data/bootstrap.dart';
+import 'data/current_household.dart';
 import 'data/database.dart';
 import 'data/open_database.dart';
 import 'data/powersync_connector.dart';
@@ -133,6 +134,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
 
     final deviceId = await timed('auth', ensureAnonAuth());
     final householdId = await timed('household', ensureHousehold(db, deviceId));
+    CurrentHousehold.id = householdId;
 
     unawaited(powerSyncDb.connect(connector: SupabaseConnector()));
     // Watchdog: se lo stream sync resta incantato (errore + niente checkpoint
@@ -267,8 +269,19 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         return AppScope(
           database: data.database,
           householdId: _householdOverride ?? data.householdId,
-          onHouseholdChanged: (id) =>
-              setState(() => _householdOverride = id),
+          onHouseholdChanged: (id) {
+            // Ordine deliberato: prima si aggiorna l'household visto dal
+            // connector (così un upload già in volo non considera più "suo"
+            // il vecchio), poi si scarta la coda accumulata per l'household
+            // abbandonato — il redeem l'ha CANCELLATO dal server, ogni op
+            // in coda è condannata (vedi discardUploadQueue). La catena di
+            // seed ancora in corsa può accodare qualche ritardatario dopo
+            // il purge: lo skip client-side del connector li scarta a
+            // costo zero.
+            CurrentHousehold.id = id;
+            unawaited(data.database.discardUploadQueue());
+            setState(() => _householdOverride = id);
+          },
           child: _materialApp(
             home: AppShell(pairingCode: _pairingCode),
           ),

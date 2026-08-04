@@ -63,6 +63,22 @@ class AppDatabase extends _$AppDatabase {
   /// Null in tests, where there is no sync.
   final PowerSyncDatabase? powerSync;
 
+  /// Svuota la coda di upload locale (ps_crud), scartando ogni scrittura non
+  /// ancora caricata.
+  ///
+  /// Da usare in UN solo caso: il cambio household dopo un pairing. Il redeem
+  /// ha CANCELLATO l'household di bootstrap dal server, quindi ogni op in coda
+  /// (seed del catalogo, import FR-36 interrotto) è condannata per costruzione
+  /// — il server la respingerebbe riga per riga (FK/RLS) e il sync-down
+  /// riporterebbe comunque lo stato del nuovo household. Scartarle qui evita
+  /// fino a ~30k richieste HTTP a vuoto (04/08/2026: ore di "Upload in corso"
+  /// che bloccavano anche l'applicazione dei download).
+  Future<void> discardUploadQueue() async {
+    final db = powerSync;
+    if (db == null) return;
+    await db.execute('DELETE FROM ps_crud');
+  }
+
   StreamSubscription<void>? _syncUpdatesSub;
   StreamSubscription<SyncStatus>? _syncStatusSub;
 

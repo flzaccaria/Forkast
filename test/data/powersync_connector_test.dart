@@ -455,4 +455,79 @@ void main() {
       expect(t.completed, true);
     });
   });
+
+  group('skip client-side degli household abbandonati', () {
+    // Dopo un pairing il redeem CANCELLA l'household di bootstrap dal server:
+    // ogni PUT in coda per quell'household è condannato (FK/RLS) e il
+    // fallback per-riga lo sconterebbe a ~una richiesta HTTP l'uno — con
+    // l'import FR-36 in coda, ~30k richieste a vuoto (04/08/2026). Il
+    // connector li scarta localmente, a costo zero.
+    const mine = 'hh-family';
+    const dead = 'hh-bootstrap-abbandonato';
+
+    test('i PUT del vecchio household non generano NESSUNA richiesta', () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final ops = [
+        for (var i = 0; i < 500; i++)
+          _put(i, 'dish', 'd-$i', {'name': 'x', 'household_id': dead}),
+        _put(999, 'dish', 'd-mio', {'name': 'ok', 'household_id': mine}),
+      ];
+
+      await processCrudBatch(_batch(ops, t: t), sink,
+          currentHouseholdId: mine);
+
+      // Una sola richiesta, col solo piatto dell'household corrente.
+      expect(sink.upsertCalls, hasLength(1));
+      expect(sink.upsertCalls.first.$2.map((r) => r['id']), ['d-mio']);
+      expect(t.completed, true); // la coda avanza comunque
+    });
+
+    test('anche il PUT della riga household del bootstrap viene scartato',
+        () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final ops = [
+        _put(1, 'household', dead, {'default_guests': 4}),
+        _put(2, 'household', mine, {'default_guests': 4}),
+      ];
+
+      await processCrudBatch(_batch(ops, t: t), sink,
+          currentHouseholdId: mine);
+
+      expect(sink.upsertCalls, hasLength(1));
+      expect(sink.upsertCalls.first.$2.map((r) => r['id']), [mine]);
+      expect(t.completed, true);
+    });
+
+    test('PATCH e DELETE non vengono filtrati (no-op innocui server-side)',
+        () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final ops = [
+        _patch(1, 'dish', 'd-old', {'name': 'y'}),
+        _del(2, 'dish', 'd-old2'),
+      ];
+
+      await processCrudBatch(_batch(ops, t: t), sink,
+          currentHouseholdId: mine);
+
+      expect(sink.patchCalls, hasLength(1));
+      expect(sink.deleteCalls, hasLength(1));
+      expect(t.completed, true);
+    });
+
+    test('senza household corrente (null) nessun filtro', () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final ops = [
+        _put(1, 'dish', 'd-1', {'name': 'x', 'household_id': dead}),
+      ];
+
+      await processCrudBatch(_batch(ops, t: t), sink);
+
+      expect(sink.upsertCalls, hasLength(1));
+      expect(t.completed, true);
+    });
+  });
 }
