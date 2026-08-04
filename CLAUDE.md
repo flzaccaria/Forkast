@@ -291,7 +291,7 @@ In-memory filtering is what `IngredientsScreen` has always done (and why *its* s
 
 This per-op approach is critical: without it, a single RLS-rejected stale write (e.g. a household row the device no longer owns) would jam the queue and block all subsequent operations.
 
-- **Upload batch size**: `uploadData` drains the queue with `getCrudBatch(limit: 1000)` (default 100). The ops are already grouped into per-table bulk upserts, so a bigger batch means the same requests per cycle with a larger payload — the FR-36 import (~30k rows) went from ~300 HTTP round-trips to ~30. Don't shrink it back "to be safe": the slow drain was what kept the SQLite worker busy for minutes after first launch.
+- **Upload batch size vs request size — two different knobs.** `uploadData` drains the queue with `getCrudBatch(limit: 1000)` (default 100) to cut queue cycles, but the single HTTP request is capped separately: `_maxRowsPerUpsert` (250 rows/POST) and `_maxIdsPerDelete` (100 ids/DELETE — the ids travel in the **URL**, 1000 UUIDs ≈ 37 KB of query string). The caps are load-bearing: a monolithic 1000-row POST (~0,5–1 MB) died with `ClientException: Failed to fetch` on a weak mobile network, PowerSync retried the SAME oversized request forever, and **first sync never completed** (live incident 04/08/2026 — the sync screen showed "Forbundet" + Upload stuck "in progress", last error on `POST /rest/v1/dish?columns=…`). A network error must not be reproducible-by-size, or retry can't save you. Regression: `powersync_connector_test`, group "chunking delle richieste HTTP".
 
 ### Sync rules — two buckets with priorities (menu-first sync, 04/08/2026)
 

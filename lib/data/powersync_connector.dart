@@ -192,45 +192,81 @@ Future<void> _processInOrder(CrudBatch batch, CrudUploadSink sink) async {
   await batch.complete();
 }
 
-/// Bulk upsert; on fatal error, falls back to per-row to isolate the bad row.
+/// Tetto di righe per SINGOLA richiesta HTTP di upsert. Il batch da coda può
+/// arrivare a 1000 op (`getCrudBatch(limit: 1000)`), ma spedirle in un'unica
+/// POST produce body da ~0,5–1 MB che una rete mobile debole non completa:
+/// il client vede `ClientException: Failed to fetch`, PowerSync ritenta la
+/// STESSA richiesta enorme all'infinito e la prima sync non finisce mai
+/// (incidente live 04/08/2026, upload dei piatti seed su Android). 250 righe
+/// ≈ 40–125 KB di body: passa anche su reti povere, e 30k righe restano
+/// ~120 richieste invece delle ~300 dei batch da 100.
+const _maxRowsPerUpsert = 250;
+
+/// Tetto di id per singola DELETE: gli id viaggiano nell'URL (`inFilter`), e
+/// 1000 UUID ≈ 37 KB di query string — oltre i limiti tipici (8–16 KB).
+/// 100 id ≈ 3,7 KB, sicuro ovunque.
+const _maxIdsPerDelete = 100;
+
+@visibleForTesting
+int get maxRowsPerUpsert => _maxRowsPerUpsert;
+
+@visibleForTesting
+int get maxIdsPerDelete => _maxIdsPerDelete;
+
+/// Bulk upsert in chunk; on fatal error, falls back to per-row to isolate the
+/// bad row (within the failing chunk only).
 Future<void> _upsertBatch(
     CrudUploadSink sink, String table, List<CrudEntry> entries) async {
-  final rows = entries.map(_entryToRow).toList();
-  try {
-    await sink.upsertRows(table, rows);
-  } on PostgrestException catch (e) {
-    if (!isFatalUploadError(e)) rethrow;
-    for (var i = 0; i < entries.length; i++) {
-      try {
-        await sink.upsertRows(table, [rows[i]]);
-      } on PostgrestException catch (rowErr) {
-        if (isFatalUploadError(rowErr)) {
-          _logSkipped(entries[i], rowErr);
-          continue;
+  for (var start = 0; start < entries.length; start += _maxRowsPerUpsert) {
+    final chunk = entries.sublist(
+        start,
+        start + _maxRowsPerUpsert > entries.length
+            ? entries.length
+            : start + _maxRowsPerUpsert);
+    final rows = chunk.map(_entryToRow).toList();
+    try {
+      await sink.upsertRows(table, rows);
+    } on PostgrestException catch (e) {
+      if (!isFatalUploadError(e)) rethrow;
+      for (var i = 0; i < chunk.length; i++) {
+        try {
+          await sink.upsertRows(table, [rows[i]]);
+        } on PostgrestException catch (rowErr) {
+          if (isFatalUploadError(rowErr)) {
+            _logSkipped(chunk[i], rowErr);
+            continue;
+          }
+          rethrow;
         }
-        rethrow;
       }
     }
   }
 }
 
-/// Bulk delete; same fallback strategy as upsert.
+/// Bulk delete in chunk; same fallback strategy as upsert.
 Future<void> _deleteBatch(
     CrudUploadSink sink, String table, List<CrudEntry> entries) async {
-  final ids = entries.map((e) => e.id).toList();
-  try {
-    await sink.deleteRows(table, ids);
-  } on PostgrestException catch (e) {
-    if (!isFatalUploadError(e)) rethrow;
-    for (final entry in entries) {
-      try {
-        await sink.deleteRows(table, [entry.id]);
-      } on PostgrestException catch (rowErr) {
-        if (isFatalUploadError(rowErr)) {
-          _logSkipped(entry, rowErr);
-          continue;
+  for (var start = 0; start < entries.length; start += _maxIdsPerDelete) {
+    final chunk = entries.sublist(
+        start,
+        start + _maxIdsPerDelete > entries.length
+            ? entries.length
+            : start + _maxIdsPerDelete);
+    final ids = chunk.map((e) => e.id).toList();
+    try {
+      await sink.deleteRows(table, ids);
+    } on PostgrestException catch (e) {
+      if (!isFatalUploadError(e)) rethrow;
+      for (final entry in chunk) {
+        try {
+          await sink.deleteRows(table, [entry.id]);
+        } on PostgrestException catch (rowErr) {
+          if (isFatalUploadError(rowErr)) {
+            _logSkipped(entry, rowErr);
+            continue;
+          }
+          rethrow;
         }
-        rethrow;
       }
     }
   }
@@ -296,9 +332,11 @@ class SupabaseConnector extends PowerSyncBackendConnector {
   @override
   Future<void> uploadData(PowerSyncDatabase database) async {
     // Default limit is 100 ops per call: draining the FR-36 import
-    // (~30k rows) took ~300 HTTP round-trips. The ops are already grouped
-    // into per-table bulk upserts, so a larger batch is the same number of
-    // requests per cycle with a bigger payload (~hundreds of KB at 1000).
+    // (~30k rows) took ~300 queue cycles. 1000 op per giro riduce i cicli;
+    // la dimensione della SINGOLA richiesta HTTP resta però limitata da
+    // _maxRowsPerUpsert/_maxIdsPerDelete — una POST monolitica da 1000 righe
+    // moriva "Failed to fetch" su rete mobile debole e, ritentata identica
+    // all'infinito, bloccava la prima sync per sempre (04/08/2026).
     final batch = await database.getCrudBatch(limit: 1000);
     if (batch == null) return;
     await processCrudBatch(batch, SupabaseCrudSink());

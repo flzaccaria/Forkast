@@ -394,4 +394,65 @@ void main() {
           reason: 'tabelle in _tableOrder che non esistono più nello schema');
     });
   });
+
+  group('chunking delle richieste HTTP', () {
+    // Un batch da coda può avere 1000 op (getCrudBatch(limit: 1000)), ma una
+    // POST monolitica da ~1 MB moriva "Failed to fetch" su rete mobile debole
+    // e, ritentata identica, bloccava la prima sync per sempre (04/08/2026).
+    // Gli id delle DELETE viaggiano nell'URL: 1000 UUID ≈ 37 KB, oltre i
+    // limiti tipici degli URL.
+    test('un upsert grande viene spezzato in richieste ≤ maxRowsPerUpsert',
+        () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final n = maxRowsPerUpsert * 2 + 50;
+      final ops = [for (var i = 0; i < n; i++) _put(i, 'dish', 'd-$i')];
+
+      await processCrudBatch(_batch(ops, t: t), sink);
+
+      expect(sink.upsertCalls, hasLength(3));
+      for (final call in sink.upsertCalls) {
+        expect(call.$2.length, lessThanOrEqualTo(maxRowsPerUpsert));
+      }
+      final total = sink.upsertCalls.fold<int>(0, (s, c) => s + c.$2.length);
+      expect(total, n);
+      expect(t.completed, true);
+    });
+
+    test('una delete grande viene spezzata in richieste ≤ maxIdsPerDelete',
+        () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final n = maxIdsPerDelete * 3 + 1;
+      final ops = [for (var i = 0; i < n; i++) _del(i, 'dish', 'd-$i')];
+
+      await processCrudBatch(_batch(ops, t: t), sink);
+
+      expect(sink.deleteCalls, hasLength(4));
+      for (final call in sink.deleteCalls) {
+        expect(call.$2.length, lessThanOrEqualTo(maxIdsPerDelete));
+      }
+      final total = sink.deleteCalls.fold<int>(0, (s, c) => s + c.$2.length);
+      expect(total, n);
+      expect(t.completed, true);
+    });
+
+    test('errore fatale in un chunk: fallback per-riga solo in quel chunk',
+        () async {
+      final badId = 'd-${maxRowsPerUpsert + 10}'; // vive nel secondo chunk
+      final sink = _MockSink(fatalIds: {badId});
+      final t = _Tracker();
+      final n = maxRowsPerUpsert * 2;
+      final ops = [for (var i = 0; i < n; i++) _put(i, 'dish', 'd-$i')];
+
+      await processCrudBatch(_batch(ops, t: t), sink);
+
+      // 1 bulk sano + 1 bulk fallito + maxRowsPerUpsert retry singoli.
+      expect(sink.upsertCalls, hasLength(2 + maxRowsPerUpsert));
+      final singles =
+          sink.upsertCalls.where((c) => c.$2.length == 1).length;
+      expect(singles, maxRowsPerUpsert);
+      expect(t.completed, true);
+    });
+  });
 }

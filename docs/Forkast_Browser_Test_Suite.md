@@ -427,7 +427,8 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 > Contesto: un re-pair col batch FR-36 (~30k righe) lasciava il telefono "in download" per minuti prima di mostrare
 > QUALSIASI cosa (segnalato 04/08/2026 su device Android reale). Le sync rules ora hanno **due bucket con priorità**
 > (menu-first: tutto tranne `dish_ingredient` a priorità 1) e il connector drena la coda di upload a blocchi da 1000
-> (prima 100). ⚠️ Il file nel repo è la **fonte di verità**: `powersync-deploy.yml` lo applica all'istanza Cloud a ogni
+> (prima 100), con la SINGOLA richiesta HTTP però limitata (250 righe/upsert, 100 id/delete): una POST monolitica da
+> 1000 righe moriva "Failed to fetch" su rete mobile debole e, ritentata identica, inchiodava la prima sync (04/08). ⚠️ Il file nel repo è la **fonte di verità**: `powersync-deploy.yml` lo applica all'istanza Cloud a ogni
 > push su `main` che tocca `powersync/**` (niente modifiche a mano in dashboard: verrebbero sovrascritte). Cambiare i
 > bucket fa ri-sincronizzare i bucket ridefiniti anche ai device esistenti (costo una-tantum).
 > Nota storage: dal SDK 2.2.0 i **nuovi** database web usano OPFS (veloce); un DB creato con SDK più vecchi resta su
