@@ -116,6 +116,11 @@ Two recovery actions, both born from a real debugging session where the app look
 
 ⚠️ **Neither can rescue the build that is already running** — a button shipped in build N+1 does not exist in build N. They are for the *next* time. When the running bundle is stale, the only way in is still the manual DevTools route (or reinstalling the PWA).
 
+### Self-healing (added 04/08/2026, after a full day lost to both failure modes)
+
+- **Silent auto-update at cold start** (`maybeAutoUpdate` in `app_update_*.dart`, web only): compares the compiled `AppConfig.buildId` (`--dart-define=APP_BUILD_ID=<github.sha>` in deploy.yml) with `/build_id.txt` published by the same deploy (fetch `no-store`); on mismatch runs `forceAppUpdate()` unattended. Decision logic is pure (`lib/core/auto_update_decision.dart`, tested): rejects non-sha responses (an HTML error page must never trigger an update) and has a sessionStorage **anti-loop** (a target already attempted is not retried — without it, an inconsistent edge cache would reload forever). Offline → no-op, the app starts locally as always. Product decision: silent, no banner. BT-255.
+- **`SyncWatchdog`** (`lib/data/sync_watchdog.dart`): after a PowerSync instance redeploy the open streams die (`Failed to fetch` on `/sync/stream`) and the SDK's growing backoff can leave a client "connected" but applying no checkpoints for tens of minutes — the only cure was a manual reload. The watchdog checks every 60 s + on app resume, and runs `disconnect()`+`connect()` when `shouldResetSync` says so (pure, tested in `sync_health_test`): error present (or disconnected) AND no checkpoint applied for >2 min, debounced 2 min, never during a healthy first sync or a slow handshake. Reconnecting also re-reads credentials (helps the >1h-background JWT expiry). BT-256.
+
 ---
 
 ## Dish deletion flow

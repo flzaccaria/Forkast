@@ -11,6 +11,10 @@ class AppConfig {
   static const powersyncUrl = String.fromEnvironment('POWERSYNC_URL');
   static const appUrl = String.fromEnvironment('APP_URL');
 
+  /// Sha del commit da cui è stata costruita la build (deploy.yml). Vuoto in
+  /// locale: l'auto-update silente (`maybeAutoUpdate`) si disattiva da solo.
+  static const buildId = String.fromEnvironment('APP_BUILD_ID');
+
   static bool get isConfigured =>
       supabaseUrl.isNotEmpty &&
       supabaseAnonKey.isNotEmpty &&

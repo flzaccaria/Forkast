@@ -4,3 +4,6 @@
 bool get canForceAppUpdate => false;
 
 Future<void> forceAppUpdate() async {}
+
+/// Solo web: su nativo non c'è service worker, quindi niente da aggiornare.
+Future<void> maybeAutoUpdate(String runningBuildId) async {}

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
+import 'core/app_update.dart';
 import 'core/clear_url_query.dart';
 import 'core/safe_area_insets.dart';
 import 'core/locale_provider.dart';
@@ -19,6 +20,7 @@ import 'data/import_recipes.dart';
 import 'data/repositories/ingredient_repository.dart';
 import 'data/seed_catalog.dart';
 import 'data/seed_dishes.dart';
+import 'data/sync_watchdog.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'ui/app_scope.dart';
 import 'ui/widgets/safe_area_media_query.dart';
@@ -27,6 +29,11 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Auto-update silente (web): se il deploy ha pubblicato una build diversa
+  // da quella in esecuzione, forceAppUpdate() ricarica l'app da solo. Fire
+  // and forget PRIMA del boot pesante: se scatta, tanto vale ricaricare
+  // subito; se fallisce (offline), l'app parte normalmente in locale.
+  unawaited(maybeAutoUpdate(AppConfig.buildId));
   final prefs = await SharedPreferences.getInstance();
   final localeNotifier = LocaleNotifier(prefs);
   runApp(ForkastApp(localeNotifier: localeNotifier));
@@ -128,6 +135,10 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     final householdId = await timed('household', ensureHousehold(db, deviceId));
 
     unawaited(powerSyncDb.connect(connector: SupabaseConnector()));
+    // Watchdog: se lo stream sync resta incantato (errore + niente checkpoint
+    // recenti — es. dopo un redeploy dell'istanza), disconnect+connect
+    // automatico invece del reload manuale. Vive quanto l'app: niente stop.
+    SyncWatchdog(powerSyncDb).start();
 
     // Seed the ingredient catalog first, then the dishes that reference it by
     // name. Chained so dish resolution always sees a populated catalog; the

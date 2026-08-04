@@ -39,7 +39,14 @@ jobs:
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
             --dart-define=POWERSYNC_URL=${{ secrets.POWERSYNC_URL }} \
-            --dart-define=APP_URL=${{ secrets.APP_URL }}
+            --dart-define=APP_URL=${{ secrets.APP_URL }} \
+            --dart-define=APP_BUILD_ID=${{ github.sha }}
+
+      # Auto-update silente: l'app confronta il proprio APP_BUILD_ID con questo
+      # file (fetch no-store a ogni cold start) e, se diversi, esegue da sola
+      # "Aggiorna l'app". I due valori DEVONO venire dallo stesso sha.
+      - name: Pubblica build_id.txt
+        run: printf '%s' "${{ github.sha }}" > build/web/build_id.txt
 
       - name: Deploy del Worker su Cloudflare
         uses: cloudflare/wrangler-action@v3
