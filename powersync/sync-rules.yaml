@@ -2,6 +2,12 @@
 # Each device receives only the data of its own household.
 # pairing_code / pairing_attempt are excluded: server-side only.
 #
+# revision: 2 (04/08/2026) — content-identical to revision 1. Redeployed on
+# purpose to force a full bucket reprocess: after the first deploy the
+# instance stopped serving week_plan/plan_day/plan_day_dish (snapshot AND
+# live changes) while every other table flowed — a fresh sync-rules version
+# rebuilds bucket storage and re-snapshots all tables from the publication.
+#
 # Two buckets, two priorities (menu-first sync):
 #  - by_household (priority 1): everything the UI needs to render the plan,
 #    catalog and shopping list — a few thousand rows, lands in seconds.
