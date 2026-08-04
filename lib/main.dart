@@ -199,6 +199,31 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         }
       }
 
+      // Gate sulla riga household locale (04/08/2026): `seeded_at` vive lì,
+      // e senza quella riga "seedato o no?" non è decidibile. Su un device
+      // APPENA APPAIATO la riga arriva col primo checkpoint (bucket priorità
+      // 1, secondi) e porta seeded_at GIÀ impostato; senza questo gate
+      // seedCatalogIfNeeded vedeva catalogo locale vuoto + seeded_at ignoto e
+      // RI-SEEDAVA l'household di famiglia da zero (catalogo → piatti →
+      // import FR-36, ~30k righe): il server le respingeva una a una
+      // (duplicati), la coda di upload non si svuotava mai, i download non si
+      // applicavano mai — e al riavvio successivo la riga mancava ancora,
+      // quindi si ri-seedava. Livelock completo (il "Upload in corso" infinito
+      // del 04/08). Se la rete manca la catena resta qui e riproverà al
+      // prossimo avvio: un seed rimandato è recuperabile, uno sbagliato no.
+      while (true) {
+        final hh = await (db.select(db.households)
+              ..where((h) => h.id.equals(householdId))
+              ..limit(1))
+            .getSingleOrNull();
+        if (hh != null) break;
+        if (!await stillCurrent()) {
+          debugPrint('startup[gate] household cambiato durante l\'attesa');
+          return;
+        }
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+
       await step('migrateUnits',
           () => IngredientRepository(db, householdId).migrateUnitsToEnum());
       await step('seedCatalog', () => seedCatalogIfNeeded(db, householdId));
