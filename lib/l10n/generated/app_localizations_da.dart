@@ -104,6 +104,19 @@ class AppLocalizationsDa extends AppLocalizations {
   String get settingsMaintenance => 'Vedligeholdelse';
 
   @override
+  String get settingsBuildVersion => 'Buildversion';
+
+  @override
+  String get settingsBuildUpToDate => 'Du har allerede den nyeste version';
+
+  @override
+  String get settingsBuildUpdating => 'Ny version fundet: opdaterer…';
+
+  @override
+  String get settingsBuildCheckFailed =>
+      'Kontrol mislykkedes: prøv igen, når du er online';
+
+  @override
   String get settingsUpdateApp => 'Opdater appen';
 
   @override

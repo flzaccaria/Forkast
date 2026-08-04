@@ -7,6 +7,22 @@
 /// 24.07 con sync "rotta": era solo il bundle stantio).
 library;
 
+/// Esito del controllo aggiornamenti MANUALE (riga "Versione build" in
+/// Impostazioni). A differenza dell'auto-update silente, il controllo manuale
+/// IGNORA l'anti-loop: un tap dell'utente è intento esplicito e ritenta
+/// sempre — è la scialuppa quando un tentativo automatico è stato soppresso.
+enum UpdateCheckResult {
+  /// La build in esecuzione è quella pubblicata.
+  upToDate,
+
+  /// Trovata una build nuova: l'aggiornamento è partito (l'app si ricarica).
+  updating,
+
+  /// Impossibile controllare (offline, risposta sospetta, o piattaforma
+  /// senza service worker).
+  unavailable,
+}
+
 enum AutoUpdateDecision {
   /// La build servita coincide con quella in esecuzione: pulire l'eventuale
   /// marcatore anti-loop e non fare nulla.

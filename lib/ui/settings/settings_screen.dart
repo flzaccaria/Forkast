@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../config.dart';
 import '../../core/app_update.dart';
 import '../../core/locale_provider.dart';
 import '../../core/week.dart';
@@ -25,6 +26,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late AppDatabase _db;
   late String _householdId;
   bool _reimporting = false;
+  bool _checkingUpdate = false;
 
   @override
   void didChangeDependencies() {
@@ -83,6 +85,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (ok == true) await forceAppUpdate();
+  }
+
+  /// Controllo intelligente dalla riga "Versione build": confronta con la
+  /// build pubblicata; se diversa aggiorna (la pagina si ricarica da sola),
+  /// se uguale lo dice e basta. A differenza di "Aggiorna l'app" non tocca
+  /// niente quando non serve, e ignora l'anti-loop dell'auto-update (il tap
+  /// è intento esplicito).
+  Future<void> _checkBuildVersion() async {
+    final l = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _checkingUpdate = true);
+    final result = await checkForUpdate(AppConfig.buildId);
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    final message = switch (result) {
+      UpdateCheckResult.upToDate => l.settingsBuildUpToDate,
+      UpdateCheckResult.updating => l.settingsBuildUpdating,
+      UpdateCheckResult.unavailable => l.settingsBuildCheckFailed,
+    };
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   String _weekdayName(int dow, String locale) {
@@ -194,16 +216,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               _SectionHeader(l.settingsMaintenance),
-              // Web-only: su native non esiste un service worker che possa
-              // servire un bundle vecchio, quindi la voce è nascosta invece che
-              // mostrata inattiva.
-              if (canForceAppUpdate)
-                ListTile(
-                  leading: const Icon(Icons.system_update_alt_outlined),
-                  title: Text(l.settingsUpdateApp),
-                  subtitle: Text(l.settingsUpdateAppSubtitle),
-                  onTap: _updateApp,
-                ),
+              // Versione visibile + controllo intelligente al tap (web).
+              // Su native il tap non fa nulla di utile (nessun service
+              // worker): la riga resta come informazione.
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: Text(l.settingsBuildVersion),
+                subtitle: Text(AppConfig.buildLabel),
+                trailing: _checkingUpdate
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+                onTap: canForceAppUpdate && !_checkingUpdate
+                    ? _checkBuildVersion
+                    : null,
+              ),
               ListTile(
                 leading: const Icon(Icons.restaurant_menu_outlined),
                 title: Text(l.settingsReimportRecipes),
@@ -217,6 +247,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : null,
                 onTap: _reimporting ? null : _reimportRecipes,
               ),
+              // Voce di riserva: pulizia bruta SW+cache. Con l'auto-update e
+              // il controllo dalla riga versione serve solo nei casi
+              // patologici (cache mista/corrotta a sha uguali). Web-only: su
+              // native non esiste un service worker, la voce è nascosta.
+              if (canForceAppUpdate)
+                ListTile(
+                  leading: const Icon(Icons.system_update_alt_outlined),
+                  title: Text(l.settingsUpdateApp),
+                  subtitle: Text(l.settingsUpdateAppSubtitle),
+                  onTap: _updateApp,
+                ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.language_outlined),

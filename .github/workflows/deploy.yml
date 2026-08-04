@@ -21,6 +21,10 @@ jobs:
       deployments: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Storia completa: serve a APP_BUILD_NUMBER (= numero di commit,
+          # monotono). Con il depth di default (1) il conteggio sarebbe 1.
+          fetch-depth: 0
 
       - uses: subosito/flutter-action@v2
         with:
@@ -33,6 +37,12 @@ jobs:
       - name: Genera i worker PowerSync per il web
         run: dart run powersync:setup_web
 
+      - name: Calcola la versione di build
+        id: buildver
+        run: |
+          echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +'%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
+
       - name: Build web
         run: |
           flutter build web --release \
@@ -40,7 +50,9 @@ jobs:
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
             --dart-define=POWERSYNC_URL=${{ secrets.POWERSYNC_URL }} \
             --dart-define=APP_URL=${{ secrets.APP_URL }} \
-            --dart-define=APP_BUILD_ID=${{ github.sha }}
+            --dart-define=APP_BUILD_ID=${{ github.sha }} \
+            --dart-define=APP_BUILD_NUMBER=${{ steps.buildver.outputs.number }} \
+            "--dart-define=APP_BUILD_DATE=${{ steps.buildver.outputs.date }}"
 
       # Auto-update silente: l'app confronta il proprio APP_BUILD_ID con questo
       # file (fetch no-store a ogni cold start) e, se diversi, esegue da sola

@@ -286,6 +286,30 @@ abstract class AppLocalizations {
   /// **'Manutenzione'**
   String get settingsMaintenance;
 
+  /// No description provided for @settingsBuildVersion.
+  ///
+  /// In it, this message translates to:
+  /// **'Versione build'**
+  String get settingsBuildVersion;
+
+  /// No description provided for @settingsBuildUpToDate.
+  ///
+  /// In it, this message translates to:
+  /// **'Sei già alla versione più recente'**
+  String get settingsBuildUpToDate;
+
+  /// No description provided for @settingsBuildUpdating.
+  ///
+  /// In it, this message translates to:
+  /// **'Nuova versione trovata: aggiornamento in corso…'**
+  String get settingsBuildUpdating;
+
+  /// No description provided for @settingsBuildCheckFailed.
+  ///
+  /// In it, this message translates to:
+  /// **'Controllo non riuscito: riprova quando sei online'**
+  String get settingsBuildCheckFailed;
+
   /// No description provided for @settingsUpdateApp.
   ///
   /// In it, this message translates to:

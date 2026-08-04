@@ -105,6 +105,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsMaintenance => 'Maintenance';
 
   @override
+  String get settingsBuildVersion => 'Build version';
+
+  @override
+  String get settingsBuildUpToDate => 'You\'re already on the latest version';
+
+  @override
+  String get settingsBuildUpdating => 'New version found: updating…';
+
+  @override
+  String get settingsBuildCheckFailed => 'Check failed: try again when online';
+
+  @override
   String get settingsUpdateApp => 'Update the app';
 
   @override

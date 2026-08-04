@@ -7,60 +7,6 @@ bool get canForceAppUpdate => true;
 
 const _kAttemptKey = 'forkast_autoupdate_target';
 
-/// Auto-update silente a cold start: confronta lo sha compilato nell'app con
-/// `/build_id.txt` pubblicato dal deploy e, se diversi, esegue
-/// [forceAppUpdate] da solo. La decisione (incluso l'anti-loop) è in
-/// [decideAutoUpdate], pura e testata; il marcatore del tentativo vive in
-/// sessionStorage, che sopravvive al reload dello stesso tab ma non tiene in
-/// ostaggio i lanci futuri.
-///
-/// Ogni errore (offline, timeout, risposta strana) esce in silenzio: è
-/// un'ottimizzazione, non un gate — l'app deve partire anche senza rete.
-Future<void> maybeAutoUpdate(String runningBuildId) async {
-  if (runningBuildId.isEmpty) return;
-
-  final navigator = globalContext['navigator'] as JSObject?;
-  final onLine = (navigator?['onLine'] as JSBoolean?)?.toDart ?? true;
-  if (!onLine) return;
-
-  String served;
-  try {
-    final opts = JSObject();
-    opts['cache'] = 'no-store'.toJS;
-    final resp = await (globalContext.callMethodVarArgs(
-            'fetch'.toJS, <JSAny?>['/build_id.txt'.toJS, opts])
-        as JSPromise<JSObject>)
-        .toDart;
-    if (!((resp['ok'] as JSBoolean?)?.toDart ?? false)) return;
-    served =
-        (await (resp.callMethod('text'.toJS) as JSPromise<JSString>).toDart)
-            .toDart
-            .trim();
-  } catch (_) {
-    return;
-  }
-
-  final storage = globalContext['sessionStorage'] as JSObject?;
-  final attempted = (storage?.callMethodVarArgs(
-          'getItem'.toJS, <JSAny?>[_kAttemptKey.toJS]) as JSString?)
-      ?.toDart;
-
-  switch (decideAutoUpdate(
-    running: runningBuildId,
-    served: served,
-    attemptedTarget: attempted,
-  )) {
-    case AutoUpdateDecision.upToDate:
-      storage?.callMethodVarArgs('removeItem'.toJS, <JSAny?>[_kAttemptKey.toJS]);
-    case AutoUpdateDecision.skip:
-      break;
-    case AutoUpdateDecision.update:
-      storage?.callMethodVarArgs(
-          'setItem'.toJS, <JSAny?>[_kAttemptKey.toJS, served.toJS]);
-      await forceAppUpdate();
-  }
-}
-
 /// Deregistra i service worker, svuota la CacheStorage e ricarica.
 ///
 /// I due passi servono entrambi e in quest'ordine: deregistrare il worker
@@ -106,4 +52,90 @@ Future<void> forceAppUpdate() async {
   }
 
   (globalContext['location'] as JSObject).callMethod('reload'.toJS);
+}
+
+/// Legge lo sha pubblicato dal deploy (`/build_id.txt`, no-store). Null su
+/// offline/errore/risposta non-ok: chi chiama tratta null come "non so".
+Future<String?> _fetchServedBuildId() async {
+  final navigator = globalContext['navigator'] as JSObject?;
+  final onLine = (navigator?['onLine'] as JSBoolean?)?.toDart ?? true;
+  if (!onLine) return null;
+  try {
+    final opts = JSObject();
+    opts['cache'] = 'no-store'.toJS;
+    final resp = await (globalContext.callMethodVarArgs(
+            'fetch'.toJS, <JSAny?>['/build_id.txt'.toJS, opts])
+        as JSPromise<JSObject>)
+        .toDart;
+    if (!((resp['ok'] as JSBoolean?)?.toDart ?? false)) return null;
+    return (await (resp.callMethod('text'.toJS) as JSPromise<JSString>).toDart)
+        .toDart
+        .trim();
+  } catch (_) {
+    return null;
+  }
+}
+
+JSObject? get _sessionStorage => globalContext['sessionStorage'] as JSObject?;
+
+String? _attemptedTarget() =>
+    (_sessionStorage?.callMethodVarArgs('getItem'.toJS, <JSAny?>[_kAttemptKey.toJS])
+            as JSString?)
+        ?.toDart;
+
+void _markAttempt(String target) => _sessionStorage?.callMethodVarArgs(
+    'setItem'.toJS, <JSAny?>[_kAttemptKey.toJS, target.toJS]);
+
+void _clearAttempt() => _sessionStorage
+    ?.callMethodVarArgs('removeItem'.toJS, <JSAny?>[_kAttemptKey.toJS]);
+
+/// Auto-update silente a cold start: confronta lo sha compilato nell'app con
+/// `/build_id.txt` pubblicato dal deploy e, se diversi, esegue
+/// [forceAppUpdate] da solo. La decisione (incluso l'anti-loop) è in
+/// [decideAutoUpdate], pura e testata; il marcatore del tentativo vive in
+/// sessionStorage, che sopravvive al reload dello stesso tab ma non tiene in
+/// ostaggio i lanci futuri.
+///
+/// Ogni errore (offline, timeout, risposta strana) esce in silenzio: è
+/// un'ottimizzazione, non un gate — l'app deve partire anche senza rete.
+Future<void> maybeAutoUpdate(String runningBuildId) async {
+  if (runningBuildId.isEmpty) return;
+  final served = await _fetchServedBuildId();
+  if (served == null) return;
+
+  switch (decideAutoUpdate(
+    running: runningBuildId,
+    served: served,
+    attemptedTarget: _attemptedTarget(),
+  )) {
+    case AutoUpdateDecision.upToDate:
+      _clearAttempt();
+    case AutoUpdateDecision.skip:
+      break;
+    case AutoUpdateDecision.update:
+      _markAttempt(served);
+      await forceAppUpdate();
+  }
+}
+
+/// Controllo manuale dalla riga "Versione build": come [maybeAutoUpdate] ma
+/// IGNORA l'anti-loop (l'intento esplicito dell'utente ritenta sempre) e
+/// riferisce l'esito invece di restare silenzioso.
+Future<UpdateCheckResult> checkForUpdate(String runningBuildId) async {
+  if (runningBuildId.isEmpty) return UpdateCheckResult.unavailable;
+  final served = await _fetchServedBuildId();
+  if (served == null) return UpdateCheckResult.unavailable;
+
+  switch (decideAutoUpdate(running: runningBuildId, served: served)) {
+    case AutoUpdateDecision.upToDate:
+      _clearAttempt();
+      return UpdateCheckResult.upToDate;
+    case AutoUpdateDecision.skip:
+      // Risposta sospetta (non è uno sha): mai agire su quella.
+      return UpdateCheckResult.unavailable;
+    case AutoUpdateDecision.update:
+      _markAttempt(served);
+      await forceAppUpdate();
+      return UpdateCheckResult.updating;
+  }
 }
