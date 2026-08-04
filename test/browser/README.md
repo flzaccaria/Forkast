@@ -18,6 +18,18 @@ Due file di test, in ordine di esecuzione (`workers: 1`, niente parallelismo):
   membership + marker `[QA]`: `scripts/cleanup_qa_households.sql` lo accetta
   (predicato "≤ 2 membership", alzato apposta).
 
+> **Stato al 04/08/2026**: **SM-15 verde** e stabile (~50 s, otto run
+> consecutivi). **SM-16 ancora rosso**: è la riproduzione di un problema
+> aperto — una modifica fatta su un device non compare sull'altro senza
+> ricaricare la pagina. Una causa è stata trovata e corretta (il throttle del
+> fallback in `database.dart` *scartava* le notifiche invece di rimandarle) e
+> una causa auto-inflitta è stata rimossa (`DELETE FROM ps_crud` al pairing,
+> che lascia il client PowerSync a non applicare più checkpoint), ma il caso
+> non è ancora verde: va rieseguito sulla build senza purge e, soprattutto,
+> **verificato su due telefoni veri** — dove non ci sono due import da 30k
+> righe che si contendono la macchina. Non silenziare il caso: è l'unica
+> copertura automatica di quel comportamento.
+
 ## Perché esiste
 
 Il protocollo della suite manuale dice "sempre in una finestra **incognito

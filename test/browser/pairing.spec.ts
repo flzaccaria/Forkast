@@ -5,7 +5,6 @@ import {
   openApp,
   enableSemantics,
   waitForFirstSync,
-  waitForRecipeImport,
   goToTab,
   fab,
   textField,
@@ -315,7 +314,11 @@ test.describe('PAIRING due dispositivi', () => {
     // la propagazione è di pochi secondi.
     test.setTimeout(900_000);
     await tornaAllaShell(a.page);
-    await waitForRecipeImport(a.page);
+    // NON si aspetta la fine dell'import ricette (`waitForRecipeImport`): in
+    // una run a due context ci sono DUE app che importano ~30k righe sulla
+    // stessa macchina e quel passo diventa fragile (fallito a 420 s il
+    // 04/08/2026) senza aggiungere garanzie. Il gate che serve davvero è la
+    // coda di upload vuota, che si legge direttamente qui sotto.
     await attendiCodaVuota(a.page);
     await attendiCodaVuota(b.page);
     // B resta sul catalogo con la ricerca attiva sul RUN_STAMP condiviso dai
