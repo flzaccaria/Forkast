@@ -64,21 +64,15 @@ class AppDatabase extends _$AppDatabase {
   /// Null in tests, where there is no sync.
   final PowerSyncDatabase? powerSync;
 
-  /// Svuota la coda di upload locale (ps_crud), scartando ogni scrittura non
-  /// ancora caricata.
-  ///
-  /// Da usare in UN solo caso: il cambio household dopo un pairing. Il redeem
-  /// ha CANCELLATO l'household di bootstrap dal server, quindi ogni op in coda
-  /// (seed del catalogo, import FR-36 interrotto) è condannata per costruzione
-  /// — il server la respingerebbe riga per riga (FK/RLS) e il sync-down
-  /// riporterebbe comunque lo stato del nuovo household. Scartarle qui evita
-  /// fino a ~30k richieste HTTP a vuoto (04/08/2026: ore di "Upload in corso"
-  /// che bloccavano anche l'applicazione dei download).
-  Future<void> discardUploadQueue() async {
-    final db = powerSync;
-    if (db == null) return;
-    await db.execute('DELETE FROM ps_crud');
-  }
+  // ⚠️ NIENTE `discardUploadQueue()` (`DELETE FROM ps_crud`) — provato e
+  // rimosso il 04/08/2026. Svuotare a mano la coda interna di PowerSync
+  // sembrava il modo ovvio di buttare le op destinate a un household
+  // abbandonato, ma manipolare lo stato del client fuori dalla sua API lo
+  // lascia in attesa di un write-checkpoint che non arriverà mai: il device
+  // resta "Connesso", non segnala errori e non applica più NESSUN checkpoint
+  // finché non si ricarica la pagina (riprodotto da SM-16). Le op condannate
+  // si scartano nel connector, che le salta senza richieste HTTP lasciando
+  // coerente lo stato del client — vedi `_isForeignHousehold`.
 
   StreamSubscription<void>? _syncUpdatesSub;
   StreamSubscription<SyncStatus>? _syncStatusSub;

@@ -109,6 +109,33 @@ test.describe('PAIRING due dispositivi', () => {
    * Senza questa distinzione ogni fallimento qui accusa "la sync", che oggi
    * (04/08/2026) è costato ore di diagnosi nella direzione sbagliata.
    */
+  /** Testo del pannello Impostazioni → Sincronizzazione (per la diagnosi). */
+  async function statoSync(page: Page): Promise<string> {
+    try {
+      await page.getByRole('button', { name: 'Impostazioni' }).first().click();
+      await page
+        .getByRole('button', { name: /^Sincronizzazione/ })
+        .first()
+        .click({ timeout: 20_000 });
+      const righe = await page.locator('flt-semantics').allTextContents();
+      await tornaAllaShell(page);
+      // Solo i nodi FOGLIA (i valori): i contenitori concatenano l'intera
+      // schermata e nascondono proprio il dato che serve, l'orario
+      // dell'ultima sincronizzazione.
+      const valori = righe
+        .map((t) => t.trim())
+        .filter((t) =>
+          /^(\d{2}\/\d{2} \d{2}:\d{2}|Mai|Inattivo|In corso…?|Connesso|Offline|Connessione…)$/.test(t),
+        );
+      const errore = righe.find((t) => /Exception|Errore|error/i.test(t));
+      return [...valori, errore ? `ERRORE: ${errore.slice(0, 120)}` : '']
+        .filter(Boolean)
+        .join(' | ');
+    } catch (e) {
+      return `(stato sync illeggibile: ${e})`;
+    }
+  }
+
   async function diagnosticaRiga(page: Page, nome: string, dove: string) {
     try {
       await expect(semAny(page, nome).first()).toBeVisible({ timeout: 60_000 });
@@ -116,6 +143,12 @@ test.describe('PAIRING due dispositivi', () => {
     } catch {
       // continua con la diagnosi
     }
+    // Stato della sync PRIMA del reload: distingue "UI stantia" (sync viva,
+    // ultima sincronizzazione recente) da "connessione morta in silenzio"
+    // (ultima sincronizzazione vecchia di minuti, nessun errore) — due guasti
+    // che dopo un reload sono indistinguibili, ed è il motivo per cui il
+    // 04/08/2026 la diagnosi ha oscillato.
+    const sync = await statoSync(page);
     await page.reload({ waitUntil: 'load', timeout: 90_000 });
     await enableSemantics(page);
     await cercaIngrediente(page, RUN_STAMP);
@@ -131,6 +164,7 @@ test.describe('PAIRING due dispositivi', () => {
     }
     throw new Error(
       `"${nome}" non è comparso ${dove} senza reload. ` +
+        `STATO SYNC AL FALLIMENTO: [${sync}]. ` +
         (dopoReload
           ? 'DOPO IL RELOAD C\'È: la scrittura era andata a buon fine, la UI era stantia → bug di REATTIVITÀ (stream che non ri-emette).'
           : 'DOPO IL RELOAD NON C\'È: la riga non è mai stata scritta o non è sincronizzata → bug di SCRITTURA/SYNC.'),

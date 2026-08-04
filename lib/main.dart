@@ -295,16 +295,19 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           database: data.database,
           householdId: _householdOverride ?? data.householdId,
           onHouseholdChanged: (id) {
-            // Ordine deliberato: prima si aggiorna l'household visto dal
-            // connector (così un upload già in volo non considera più "suo"
-            // il vecchio), poi si scarta la coda accumulata per l'household
-            // abbandonato — il redeem l'ha CANCELLATO dal server, ogni op
-            // in coda è condannata (vedi discardUploadQueue). La catena di
-            // seed ancora in corsa può accodare qualche ritardatario dopo
-            // il purge: lo skip client-side del connector li scarta a
-            // costo zero.
+            // Si aggiorna SOLO l'household visto dal connector: da qui in poi
+            // le op accodate per l'household abbandonato (cancellato dal
+            // redeem) vengono scartate senza nemmeno una richiesta HTTP.
+            //
+            // ⚠️ NON svuotare qui la coda di PowerSync (`DELETE FROM ps_crud`):
+            // è stato provato il 04/08/2026 e va evitato. Manipolare lo stato
+            // interno del client fuori dalla sua API lo lascia in attesa di un
+            // write-checkpoint che non arriverà mai: resta "Connesso", non
+            // segnala errori e SMETTE di applicare i checkpoint successivi —
+            // il device non riceve più nulla finché non si ricarica la pagina.
+            // Lo skip nel connector ottiene lo stesso risultato (zero HTTP)
+            // lasciando coerente lo stato del client.
             CurrentHousehold.id = id;
-            unawaited(data.database.discardUploadQueue());
             setState(() => _householdOverride = id);
           },
           child: _materialApp(
