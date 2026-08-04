@@ -101,4 +101,77 @@ void main() {
       expect(orderedWeekdays(9), [1, 2, 3, 4, 5, 6, 7]);
     });
   });
+
+  group('planWindow (FR-20 — finestra spostata)', () {
+    // Reference: Tuesday, 4 August 2026 (ISO week 32: Mon 3 – Sun 9 Aug).
+    final ref = DateTime(2026, 8, 4, 15, 45); // time part must be ignored
+
+    test('start Monday: the window IS the ISO week of the reference', () {
+      final w = planWindow(ref, DateTime.monday);
+      expect(w.map((d) => d.date).toList(), [
+        for (var day = 3; day <= 9; day++) DateTime(2026, 8, day),
+      ]);
+      expect(w.map((d) => d.dayOfWeek).toList(), [1, 2, 3, 4, 5, 6, 7]);
+      expect(w.every((d) => d.year == 2026 && d.week == 32), isTrue);
+    });
+
+    test(
+        'start Sunday: window is Sun 2 – Sat 8, straddling two ISO weeks '
+        'with per-day coordinates', () {
+      final w = planWindow(ref, DateTime.sunday);
+      expect(w.map((d) => d.date).toList(), [
+        for (var day = 2; day <= 8; day++) DateTime(2026, 8, day),
+      ]);
+      // Sunday Aug 2 belongs to ISO week 31; Mon–Sat to week 32.
+      expect(w.first.dayOfWeek, DateTime.sunday);
+      expect(w.first.week, 31);
+      expect(w.skip(1).every((d) => d.week == 32), isTrue);
+      expect(w.every((d) => d.dayOfWeek == d.date.weekday), isTrue);
+    });
+
+    test('dates always ascend, whatever the start day', () {
+      for (var start = 1; start <= 7; start++) {
+        final w = planWindow(ref, start);
+        expect(w.first.dayOfWeek, start);
+        for (var i = 1; i < w.length; i++) {
+          expect(w[i].date.difference(w[i - 1].date).inDays, 1,
+              reason: 'start=$start, index $i');
+        }
+      }
+    });
+
+    test('the window always contains the reference date', () {
+      for (var start = 1; start <= 7; start++) {
+        final w = planWindow(ref, start);
+        expect(
+          w.any((d) => d.date == DateTime(2026, 8, 4)),
+          isTrue,
+          reason: 'start=$start',
+        );
+      }
+    });
+
+    test('reference ON the start day: the window begins today', () {
+      final sunday = DateTime(2026, 8, 9);
+      final w = planWindow(sunday, DateTime.sunday);
+      expect(w.first.date, sunday);
+      expect(w.last.date, DateTime(2026, 8, 15));
+    });
+
+    test('out-of-range start (schema default 0) falls back to Monday', () {
+      expect(planWindow(ref, 0).first.date, DateTime(2026, 8, 3));
+      expect(planWindow(ref, 9).first.date, DateTime(2026, 8, 3));
+    });
+
+    test('month and ISO-year boundaries carry correct coordinates', () {
+      // Thursday, 1 January 2026 — ISO week 1 of 2026 (Mon 29 Dec 2025).
+      final w = planWindow(DateTime(2026, 1, 1), DateTime.sunday);
+      expect(w.first.date, DateTime(2025, 12, 28)); // Sunday of ISO week 52/2025
+      expect(w.first.week, 52);
+      expect(w.first.year, 2025);
+      expect(w.last.date, DateTime(2026, 1, 3));
+      expect(w.last.week, 1);
+      expect(w.last.year, 2026);
+    });
+  });
 }

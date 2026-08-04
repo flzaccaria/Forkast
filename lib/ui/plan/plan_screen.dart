@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 
 import '../../core/display_name.dart';
 import '../../core/week.dart';
-import '../../data/database.dart';
 import '../../data/repositories/plan_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
@@ -23,29 +22,33 @@ class PlanScreen extends StatefulWidget {
 
 class _PlanScreenState extends State<PlanScreen> {
   late PlanRepository _repo;
-  late Stream<WeekPlan?> _weekPlanStream;
   int _weekStartDay = DateTime.monday;
   StreamSubscription<int>? _weekStartDaySub;
 
-  Stream<Map<int, DayOverview>>? _overviewStream;
-  String? _overviewWeekPlanId;
+  Stream<Map<PlanDayKey, DayOverview>>? _overviewStream;
+  String? _overviewKey;
   Stream<bool>? _autoAssignedStream;
-  int? _autoAssignedKey;
+  String? _autoAssignedKey;
 
   DateTime _reference = DateTime.now();
 
-  int get _year => isoWeekYear(_reference);
-  int get _week => isoWeekNumber(_reference);
+  /// La finestra di 7 date consecutive mostrata dalla griglia (FR-20): parte
+  /// da `week_start_day` e con inizio ≠ lunedì attraversa due settimane ISO.
+  /// Le date sono sempre crescenti; ogni giorno porta le sue coordinate ISO.
+  List<PlanWindowDay> get _window => planWindow(_reference, _weekStartDay);
+
+  /// Chiave di memoizzazione degli stream: identifica la finestra (la prima
+  /// data determina le altre sei).
+  String get _windowKey => _window.first.date.toIso8601String();
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _repo = PlanRepository(scope.database, scope.householdId);
-    _weekPlanStream = _repo.watchWeekPlan(_year, _week);
-    _convergeCurrentWeek();
+    _convergeWindow();
     _overviewStream = null;
-    _overviewWeekPlanId = null;
+    _overviewKey = null;
     _autoAssignedStream = null;
     _autoAssignedKey = null;
     // In STREAM, non one-shot: il Piano vive in un IndexedStack, quindi il
@@ -58,7 +61,11 @@ class _PlanScreenState extends State<PlanScreen> {
     // inizio settimana non vale una schermata rotta: si tiene il default.
     _weekStartDaySub?.cancel();
     _weekStartDaySub = _repo.watchWeekStartDay().listen((v) {
-      if (mounted && v != _weekStartDay) setState(() => _weekStartDay = v);
+      final start = (v >= 1 && v <= 7) ? v : DateTime.monday;
+      if (mounted && start != _weekStartDay) {
+        setState(() => _weekStartDay = start);
+        _convergeWindow();
+      }
     }, onError: (Object e, StackTrace st) {
       debugPrint('PlanScreen.watchWeekStartDay fallita, resto sul default: $e');
     });
@@ -70,48 +77,49 @@ class _PlanScreenState extends State<PlanScreen> {
     super.dispose();
   }
 
-  Stream<Map<int, DayOverview>> _ensureOverviewStream(String weekPlanId) {
-    if (_overviewWeekPlanId != weekPlanId) {
-      _overviewWeekPlanId = weekPlanId;
-      _overviewStream = _repo.watchWeekOverview(weekPlanId);
+  /// Memoizzato per finestra: creato dentro build() veniva ricreato a ogni
+  /// rebuild e la griglia lampeggiava (StreamBuilder su uno stream nuovo
+  /// riparte da hasData == false).
+  Stream<Map<PlanDayKey, DayOverview>> _ensureOverviewStream() {
+    final key = _windowKey;
+    if (_overviewKey != key) {
+      _overviewKey = key;
+      _overviewStream = _repo.watchWindowOverview(_window);
     }
     return _overviewStream!;
   }
 
-  /// Memoizzato per (year, week), come [_ensureOverviewStream]: creato dentro
-  /// build() veniva ricreato a ogni rebuild e il bottone "Annulla" lampeggiava
-  /// (StreamBuilder su uno stream nuovo riparte da hasData == false).
+  /// Memoizzato per finestra, come [_ensureOverviewStream]: il bottone
+  /// "Annulla" lampeggiava con lo stream ricreato a ogni rebuild.
   Stream<bool> _ensureAutoAssignedStream() {
-    final key = _year * 100 + _week;
+    final key = _windowKey;
     if (_autoAssignedKey != key) {
       _autoAssignedKey = key;
-      _autoAssignedStream = _repo.watchHasAutoAssigned(_year, _week);
+      _autoAssignedStream = _repo.watchHasAutoAssignedWindow(_window);
     }
     return _autoAssignedStream!;
-  }
-
-  void _refreshWeekStream() {
-    _weekPlanStream = _repo.watchWeekPlan(_year, _week);
-    _convergeCurrentWeek();
   }
 
   /// Best-effort cleanup of duplicate week plans created by a cross-device race
   /// (see [PlanRepository.watchWeekPlan]); a no-op when there is nothing to
   /// merge. Fire-and-forget: the streams already read the canonical row, so a
   /// failure here just leaves the physical cleanup for the next open/edit.
-  void _convergeCurrentWeek() {
-    unawaited(_repo.convergeWeek(_year, _week).catchError((_) {}));
+  void _convergeWindow() {
+    final weeks = <(int, int)>{for (final d in _window) (d.year, d.week)};
+    for (final w in weeks) {
+      unawaited(_repo.convergeWeek(w.$1, w.$2).catchError((_) {}));
+    }
   }
 
   void _shiftWeek(int deltaWeeks) {
     _reference = _reference.add(Duration(days: 7 * deltaWeeks));
-    _refreshWeekStream();
+    _convergeWindow();
     setState(() {});
   }
 
   void _goToday() {
     _reference = DateTime.now();
-    _refreshWeekStream();
+    _convergeWindow();
     setState(() {});
   }
 
@@ -128,11 +136,15 @@ class _PlanScreenState extends State<PlanScreen> {
 
   Future<void> _copyPreviousWeek() async {
     final l = AppLocalizations.of(context);
-    final prev = _reference.subtract(const Duration(days: 7));
-    final fromYear = isoWeekYear(prev);
-    final fromWeek = isoWeekNumber(prev);
+    // La finestra precedente: stessa forma della visibile, 7 giorni indietro
+    // (stessi weekday, allineati per indice — è ciò che copyWindow accoppia).
+    final from = planWindow(
+      _reference.subtract(const Duration(days: 7)),
+      _weekStartDay,
+    );
+    final to = _window;
 
-    if (!await _repo.hasPlannedDishes(fromYear, fromWeek)) {
+    if (!await _repo.hasPlannedDishesWindow(from)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l.planPrevWeekEmpty)),
@@ -142,7 +154,7 @@ class _PlanScreenState extends State<PlanScreen> {
     }
 
     var replace = false;
-    if (await _repo.hasPlannedDishes(_year, _week)) {
+    if (await _repo.hasPlannedDishesWindow(to)) {
       if (!mounted) return;
       final choice = await showDialog<String>(
         context: context,
@@ -169,13 +181,7 @@ class _PlanScreenState extends State<PlanScreen> {
       replace = choice == 'replace';
     }
 
-    await _repo.copyWeek(
-      fromYear: fromYear,
-      fromWeek: fromWeek,
-      toYear: _year,
-      toWeek: _week,
-      replace: replace,
-    );
+    await _repo.copyWindow(from: from, to: to, replace: replace);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l.planWeekCopied)),
@@ -185,7 +191,7 @@ class _PlanScreenState extends State<PlanScreen> {
 
   Future<void> _surpriseMe() async {
     final l = AppLocalizations.of(context);
-    final result = await _repo.surpriseMe(_year, _week);
+    final result = await _repo.surpriseMeWindow(_window);
     if (!mounted) return;
     if (result.filledCount == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -205,34 +211,35 @@ class _PlanScreenState extends State<PlanScreen> {
   }
 
   Future<void> _undoSurpriseMe() async {
-    await _repo.undoSurpriseMe(_year, _week);
+    await _repo.undoSurpriseMeWindow(_window);
   }
 
-  Future<void> _openDay(int dayOfWeek) async {
-    final date = dateOfIsoWeek(_year, _week, dayOfWeek);
+  Future<void> _openDay(PlanWindowDay day) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => DayScreen(
-          year: _year,
-          week: _week,
-          dayOfWeek: dayOfWeek,
-          date: date,
+          year: day.year,
+          week: day.week,
+          dayOfWeek: day.dayOfWeek,
+          date: day.date,
         ),
       ),
     );
   }
 
-  /// Intervallo di date della settimana ISO — SEMPRE lunedì→domenica.
-  ///
-  /// Non passare `_weekStartDay` come weekday a [dateOfIsoWeek]: con inizio
-  /// settimana = domenica restituirebbe la domenica DI CHIUSURA della
-  /// settimana ISO, e l'intestazione mostrerebbe un intervallo spostato in
-  /// avanti di quasi una settimana rispetto alle date reali della griglia.
-  /// `week_start_day` riordina solo la VISTA (orderedWeekdays); l'unità dati
-  /// resta la settimana ISO, e l'etichetta deve dire la verità su quella.
+  /// La settimana ISO che dà il NOME alla finestra: quella del suo lunedì.
+  /// Una finestra contiene sempre esattamente un lunedì; con inizio = lunedì
+  /// coincide con la settimana mostrata, altrimenti è la settimana ISO di 6
+  /// dei 7 giorni. L'unità dati resta la settimana ISO: l'etichetta deve
+  /// nominare una settimana vera, non inventarne una spostata.
+  PlanWindowDay get _labelWeek =>
+      _window.firstWhere((d) => d.dayOfWeek == DateTime.monday);
+
+  /// Intervallo di date della finestra mostrata (prima → ultima), sempre
+  /// coerente con le righe della griglia.
   String _rangeLabel() {
-    final first = dateOfIsoWeek(_year, _week, DateTime.monday);
-    final last = first.add(const Duration(days: 6));
+    final first = _window.first.date;
+    final last = _window.last.date;
     return '${first.day} ${_shortMonthName(first)} – '
         '${last.day} ${_shortMonthName(last)}';
   }
@@ -240,13 +247,13 @@ class _PlanScreenState extends State<PlanScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final weekdays = orderedWeekdays(_weekStartDay);
+    final window = _window;
     return Scaffold(
       appBar: forkastAppBar(context),
       body: Column(
         children: [
           _WeekHeader(
-            label: l.planWeekLabel(_week, _year),
+            label: l.planWeekLabel(_labelWeek.week, _labelWeek.year),
             range: _rangeLabel(),
             onPrev: () => _shiftWeek(-1),
             onNext: () => _shiftWeek(1),
@@ -260,23 +267,13 @@ class _PlanScreenState extends State<PlanScreen> {
             color: Theme.of(context).extension<ForkastTokens>()!.border,
           ),
           Expanded(
-            child: StreamBuilder<WeekPlan?>(
-              stream: _weekPlanStream,
-              builder: (context, planSnap) {
-                final weekPlan = planSnap.data;
-                if (weekPlan == null) {
-                  return _buildDayList(weekdays, const {}, weekEmpty: true);
-                }
-                return StreamBuilder<Map<int, DayOverview>>(
-                  stream: _ensureOverviewStream(weekPlan.id),
-                  builder: (context, overviewSnap) {
-                    final overview = overviewSnap.data ?? const {};
-                    final isEmpty = overview.values
-                        .every((ov) => ov.dishCount == 0);
-                    return _buildDayList(weekdays, overview,
-                        weekEmpty: isEmpty);
-                  },
-                );
+            child: StreamBuilder<Map<PlanDayKey, DayOverview>>(
+              stream: _ensureOverviewStream(),
+              builder: (context, overviewSnap) {
+                final overview = overviewSnap.data ?? const {};
+                final isEmpty =
+                    overview.values.every((ov) => ov.dishCount == 0);
+                return _buildDayList(window, overview, weekEmpty: isEmpty);
               },
             ),
           ),
@@ -286,8 +283,8 @@ class _PlanScreenState extends State<PlanScreen> {
   }
 
   Widget _buildDayList(
-    List<int> weekdays,
-    Map<int, DayOverview> overview, {
+    List<PlanWindowDay> window,
+    Map<PlanDayKey, DayOverview> overview, {
     required bool weekEmpty,
   }) {
     final l = AppLocalizations.of(context);
@@ -314,7 +311,7 @@ class _PlanScreenState extends State<PlanScreen> {
           ),
         Expanded(
           child: ListView.separated(
-            itemCount: weekdays.length,
+            itemCount: window.length,
             separatorBuilder: (_, __) => Divider(
               height: 0.5,
               indent: 20,
@@ -322,19 +319,22 @@ class _PlanScreenState extends State<PlanScreen> {
               color: tokens.border,
             ),
             itemBuilder: (context, i) {
-              final dow = weekdays[i];
-              final date = dateOfIsoWeek(_year, _week, dow);
-              final ov = overview[dow];
-              final isToday = date.year == today.year &&
-                  date.month == today.month &&
-                  date.day == today.day;
+              final day = window[i];
+              final ov = overview[(
+                year: day.year,
+                week: day.week,
+                dayOfWeek: day.dayOfWeek,
+              )];
+              final isToday = day.date.year == today.year &&
+                  day.date.month == today.month &&
+                  day.date.day == today.day;
               return _DayRow(
-                dayName: _shortDayName(dow),
-                dayNumber: date.day,
+                dayName: _shortDayName(day.dayOfWeek),
+                dayNumber: day.date.day,
                 isToday: isToday,
                 dishes: ov?.dishes ?? const [],
                 guests: ov?.guests,
-                onTap: () => _openDay(dow),
+                onTap: () => _openDay(day),
               );
             },
           ),

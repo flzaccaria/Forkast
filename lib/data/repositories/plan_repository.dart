@@ -50,11 +50,22 @@ class PlanDishEntry {
   final bool nameModified;
 }
 
+/// Chiave di un giorno pianificato nel modello dati: coordinate ISO complete.
+/// La vista del Piano è una FINESTRA di 7 date consecutive (FR-20) che con
+/// inizio settimana ≠ lunedì attraversa due settimane ISO — il solo
+/// `dayOfWeek` non basta a indicizzare un giorno.
+typedef PlanDayKey = ({int year, int week, int dayOfWeek});
+
 /// Weekly planning (FR-7/8/9). All filtered by household (ADR-005),
 /// client-side UUIDs (ADR-003), local-first writes.
 ///
 /// `week_plan` and `plan_day` are created lazily: an empty week or evening
 /// does not generate rows until the user assigns guests or dishes.
+///
+/// Le primitive di lettura/scrittura di gruppo lavorano su una finestra di
+/// [PlanWindowDay] (vedi `planWindow` in core/week.dart); le varianti
+/// per settimana ISO (`copyWeek`, `surpriseMe`, …) delegano alla finestra
+/// lun→dom di quella settimana.
 class PlanRepository {
   PlanRepository(this._db, this._householdId);
 
@@ -178,6 +189,104 @@ class PlanRepository {
         final dow = row.read<int>('day_of_week');
         final accum = map.putIfAbsent(
           dow,
+          () => _OverviewAccum(
+            planDayId: row.read<String>('id'),
+            guests: row.read<int>('guests'),
+          ),
+        );
+        final dishName = row.readNullable<String>('dish_name');
+        if (dishName != null) {
+          accum.dishes.add(DishSeedInfo(
+            name: dishName,
+            seedKey: row.readNullable<String>('dish_seed_key'),
+            nameModified:
+                (row.readNullable<int>('dish_name_modified') ?? 0) == 1,
+          ));
+        }
+      }
+      return {
+        for (final e in map.entries)
+          e.key: DayOverview(
+            planDayId: e.value.planDayId,
+            guests: e.value.guests,
+            dishes: e.value.dishes,
+          ),
+      };
+    });
+  }
+
+  /// Finestra lun→dom della settimana ISO (year, week): il caso particolare
+  /// su cui delegano le API per-settimana.
+  List<PlanWindowDay> _isoWeekWindow(int year, int week) => [
+        for (var dow = DateTime.monday; dow <= DateTime.sunday; dow++)
+          PlanWindowDay(
+            date: dateOfIsoWeek(year, week, dow),
+            year: year,
+            week: week,
+            dayOfWeek: dow,
+          ),
+      ];
+
+  /// Predicato SQL che seleziona ESATTAMENTE i giorni della finestra:
+  /// per ogni settimana ISO coinvolta, solo i suoi weekday. Non basta filtrare
+  /// per (year, week): della settimana a cavallo la finestra contiene solo
+  /// alcuni giorni, e un filtro largo farebbe reagire "Annulla"/"vuota" a
+  /// cene fuori finestra. Interpolazione diretta: sono tutti interi.
+  String _windowPredicate(List<PlanWindowDay> days) {
+    assert(days.isNotEmpty);
+    final byWeek = <(int, int), List<int>>{};
+    for (final d in days) {
+      byWeek.putIfAbsent((d.year, d.week), () => []).add(d.dayOfWeek);
+    }
+    return byWeek.entries
+        .map((e) => '(wp.year = ${e.key.$1} AND wp.week = ${e.key.$2} '
+            'AND pd.day_of_week IN (${e.value.join(',')}))')
+        .join(' OR ');
+  }
+
+  /// Per-day summary of a plan-view window, keyed by full ISO coordinates.
+  ///
+  /// Un'unica customSelect su tutte e quattro le tabelle (con `readsFrom`
+  /// esplicito) invece di combinare `watchWeekPlan`+`watchWeekOverview` per
+  /// ciascuna delle (fino a) due settimane ISO della finestra: uno stream
+  /// solo, niente combineLatest a mano. L'ORDER BY su `created_at, id`
+  /// replica la convenzione "vince il più vecchio" di [watchWeekPlan] per i
+  /// week_plan duplicati transitori: il primo accumulatore per una chiave
+  /// viene dal piano canonico, i piatti degli eventuali duplicati si
+  /// accodano (come li fonderebbe [_mergeWeekPlans]).
+  Stream<Map<PlanDayKey, DayOverview>> watchWindowOverview(
+      List<PlanWindowDay> days) {
+    return _db
+        .customSelect(
+          'SELECT wp.year AS year, wp.week AS week, '
+          'pd.id AS id, pd.day_of_week AS day_of_week, pd.guests AS guests, '
+          'd.name AS dish_name, d.seed_key AS dish_seed_key, '
+          'd.name_modified AS dish_name_modified '
+          'FROM week_plan wp '
+          'JOIN plan_day pd ON pd.week_plan_id = wp.id '
+          'LEFT JOIN plan_day_dish pdd ON pdd.plan_day_id = pd.id '
+          'LEFT JOIN dish d ON d.id = pdd.dish_id '
+          'WHERE wp.household_id = ? AND (${_windowPredicate(days)}) '
+          'ORDER BY wp.created_at, wp.id, pd.day_of_week, pdd.sort_order',
+          variables: [Variable.withString(_householdId)],
+          readsFrom: {
+            _db.weekPlans,
+            _db.planDays,
+            _db.planDayDishes,
+            _db.dishes,
+          },
+        )
+        .watch()
+        .map((rows) {
+      final map = <PlanDayKey, _OverviewAccum>{};
+      for (final row in rows) {
+        final key = (
+          year: row.read<int>('year'),
+          week: row.read<int>('week'),
+          dayOfWeek: row.read<int>('day_of_week'),
+        );
+        final accum = map.putIfAbsent(
+          key,
           () => _OverviewAccum(
             planDayId: row.read<String>('id'),
             guests: row.read<int>('guests'),
@@ -439,21 +548,23 @@ class PlanRepository {
   }
 
   /// True if the week has at least one planned evening (with dishes).
-  Future<bool> hasPlannedDishes(int year, int week) async {
-    // Count across every week_plan row for the period: a transient cross-device
-    // duplicate (see [watchWeekPlan]) must not hide planned dishes, and reading
-    // all rows also avoids getSingleOrNull throwing on a duplicate.
-    final plans = await _weekPlanRows(year, week);
-    if (plans.isEmpty) return false;
-    final count = _db.planDayDishes.id.count();
-    final query = _db.selectOnly(_db.planDays).join([
-      innerJoin(_db.planDayDishes,
-          _db.planDayDishes.planDayId.equalsExp(_db.planDays.id)),
-    ])
-      ..addColumns([count])
-      ..where(_db.planDays.weekPlanId.isIn(plans.map((p) => p.id).toList()));
-    final row = await query.getSingle();
-    return (row.read(count) ?? 0) > 0;
+  Future<bool> hasPlannedDishes(int year, int week) =>
+      hasPlannedDishesWindow(_isoWeekWindow(year, week));
+
+  /// True if any day of the window has at least one planned dish. The join
+  /// spans every `week_plan` row of the involved periods: a transient
+  /// cross-device duplicate (see [watchWeekPlan]) must not hide planned
+  /// dishes.
+  Future<bool> hasPlannedDishesWindow(List<PlanWindowDay> days) async {
+    final rows = await _db.customSelect(
+      'SELECT COUNT(*) AS n '
+      'FROM plan_day_dish pdd '
+      'JOIN plan_day pd ON pd.id = pdd.plan_day_id '
+      'JOIN week_plan wp ON wp.id = pd.week_plan_id '
+      'WHERE wp.household_id = ? AND (${_windowPredicate(days)})',
+      variables: [Variable.withString(_householdId)],
+    ).get();
+    return rows.isNotEmpty && rows.first.read<int>('n') > 0;
   }
 
   /// Copies dishes and guests from week `from` into week `to` (FR-19). The
@@ -469,32 +580,62 @@ class PlanRepository {
     required int toYear,
     required int toWeek,
     required bool replace,
+  }) =>
+      copyWindow(
+        from: _isoWeekWindow(fromYear, fromWeek),
+        to: _isoWeekWindow(toYear, toWeek),
+        replace: replace,
+      );
+
+  /// Copies dishes and guests day-by-day from the [from] window into the [to]
+  /// window, pairing the days by index (the caller passes two aligned windows,
+  /// typically the visible one and the same window shifted back 7 days — same
+  /// weekday order in both). Days with no dishes in the source are skipped.
+  Future<void> copyWindow({
+    required List<PlanWindowDay> from,
+    required List<PlanWindowDay> to,
+    required bool replace,
   }) async {
-    // Heal any cross-device duplicate week plans (see [watchWeekPlan]) on both
-    // ends first, so the copy reads/writes a single canonical plan per period.
-    await convergeWeek(fromYear, fromWeek);
-    await convergeWeek(toYear, toWeek);
-    final sourcePlans = await _weekPlanRows(fromYear, fromWeek);
-    if (sourcePlans.isEmpty) return;
-    final sourcePlan = sourcePlans.first;
-    final sourceDays = await (_db.select(_db.planDays)
-          ..where((d) => d.weekPlanId.equals(sourcePlan.id)))
-        .get();
-    if (sourceDays.isEmpty) return;
+    assert(from.length == to.length);
+    // Heal any cross-device duplicate week plans (see [watchWeekPlan]) in
+    // every involved period first, so the copy reads/writes a single
+    // canonical plan per period.
+    final weeks = <(int, int)>{
+      for (final d in from) (d.year, d.week),
+      for (final d in to) (d.year, d.week),
+    };
+    for (final w in weeks) {
+      await convergeWeek(w.$1, w.$2);
+    }
 
     // Single transaction: the multi-day copy must be all-or-nothing, and a
     // single commit-time notification avoids the UI catching an
     // intermediate (partially-copied) state on its first re-query.
     await _db.transaction(() async {
-      for (final day in sourceDays) {
+      for (var i = 0; i < from.length; i++) {
+        final src = from[i];
+        final dst = to[i];
+        final sourcePlans = await _weekPlanRows(src.year, src.week);
+        if (sourcePlans.isEmpty) continue;
+        final srcDay = await (_db.select(_db.planDays)
+              ..where((d) =>
+                  d.weekPlanId.equals(sourcePlans.first.id) &
+                  d.dayOfWeek.equals(src.dayOfWeek))
+              ..orderBy([
+                (d) => OrderingTerm.asc(d.createdAt),
+                (d) => OrderingTerm.asc(d.id),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+        if (srcDay == null) continue;
         final dishes = await (_db.select(_db.planDayDishes)
-              ..where((p) => p.planDayId.equals(day.id))
+              ..where((p) => p.planDayId.equals(srcDay.id))
               ..orderBy([(p) => OrderingTerm(expression: p.sortOrder)]))
             .get();
         if (dishes.isEmpty) continue;
 
-        final target = await ensurePlanDay(toYear, toWeek, day.dayOfWeek);
-        await setGuests(target.id, day.guests);
+        final target = await ensurePlanDay(dst.year, dst.week, dst.dayOfWeek);
+        await setGuests(target.id, srcDay.guests);
         if (replace) {
           await (_db.delete(_db.planDayDishes)
                 ..where((p) => p.planDayId.equals(target.id)))
@@ -508,29 +649,41 @@ class PlanRepository {
 
   /// Fills empty days of the week with dishes (FR-26). Returns the result
   /// with fill counts. Uses the "least recently planned" heuristic (P13).
-  Future<SurpriseMeResult> surpriseMe(int year, int week) async {
-    final weekPlanId = await _ensureWeekPlan(year, week);
-    final allDays = await (_db.select(_db.planDays)
-          ..where((d) => d.weekPlanId.equals(weekPlanId)))
-        .get();
-    final dayMap = {for (final d in allDays) d.dayOfWeek: d};
+  Future<SurpriseMeResult> surpriseMe(int year, int week) =>
+      surpriseMeWindow(_isoWeekWindow(year, week));
 
-    final allDishes = await (_db.select(_db.planDayDishes)
-          ..where((p) => p.planDayId
-              .isIn(allDays.map((d) => d.id).toList())))
-        .get();
-    final dishesPerDay = <int, List<String>>{};
-    for (final pdd in allDishes) {
-      final day = allDays.firstWhere((d) => d.id == pdd.planDayId);
-      (dishesPerDay[day.dayOfWeek] ??= []).add(pdd.dishId);
+  /// Fills the empty days of the window (FR-26), in window (= chronological)
+  /// order, so the earliest dinners get the least-recently-planned picks
+  /// first. Days outside the window are never touched.
+  Future<SurpriseMeResult> surpriseMeWindow(List<PlanWindowDay> days) async {
+    // Piatti già assegnati nei giorni della finestra: tutte le righe, anche
+    // quelle di eventuali week_plan duplicati transitori — un duplicato non
+    // deve far sembrare vuota una cena piena.
+    final rows = await _db.customSelect(
+      'SELECT pd.day_of_week AS day_of_week, pdd.dish_id AS dish_id '
+      'FROM week_plan wp '
+      'JOIN plan_day pd ON pd.week_plan_id = wp.id '
+      'LEFT JOIN plan_day_dish pdd ON pdd.plan_day_id = pd.id '
+      'WHERE wp.household_id = ? AND (${_windowPredicate(days)})',
+      variables: [Variable.withString(_householdId)],
+    ).get();
+    // I weekday della finestra sono unici (7 giorni consecutivi), quindi il
+    // solo day_of_week basta come chiave qui; il predicato garantisce che
+    // ogni riga appartenga alla settimana ISO giusta.
+    final dishesPerDow = <int, List<String>>{};
+    for (final r in rows) {
+      final dishId = r.readNullable<String>('dish_id');
+      if (dishId != null) {
+        (dishesPerDow[r.read<int>('day_of_week')] ??= []).add(dishId);
+      }
     }
 
     final emptyDays = <int>[];
     final assigned = <String>{};
-    for (var dow = DateTime.monday; dow <= DateTime.sunday; dow++) {
-      final dishes = dishesPerDay[dow] ?? [];
+    for (final d in days) {
+      final dishes = dishesPerDow[d.dayOfWeek] ?? const [];
       if (dishes.isEmpty) {
-        emptyDays.add(dow);
+        emptyDays.add(d.dayOfWeek);
       } else {
         assigned.addAll(dishes);
       }
@@ -541,6 +694,25 @@ class PlanRepository {
           assignments: {}, requestedCount: 0, filledCount: 0);
     }
 
+    final result = selectSurpriseDishes(
+      emptyDays: emptyDays,
+      alreadyAssignedThisWeek: assigned,
+      candidates: await _surpriseCandidates(),
+    );
+
+    final byDow = {for (final d in days) d.dayOfWeek: d};
+    for (final entry in result.assignments.entries) {
+      final d = byDow[entry.key]!;
+      final day = await ensurePlanDay(d.year, d.week, d.dayOfWeek);
+      await addDishes(day.id, [entry.value], autoAssigned: true);
+    }
+
+    return result;
+  }
+
+  /// Catalog dishes as Sorprendimi candidates, with their last-planned date
+  /// (past/current ISO weeks only, P13).
+  Future<List<SurpriseMeCandidate>> _surpriseCandidates() async {
     final now = DateTime.now();
     final cy = isoWeekYear(now);
     final cw = isoWeekNumber(now);
@@ -571,7 +743,7 @@ class PlanRepository {
           dateOfIsoWeek(yw ~/ 100, yw % 100, DateTime.monday);
     }
 
-    final candidates = catalog
+    return catalog
         .map((d) => SurpriseMeCandidate(
               dishId: d.id,
               difficulty: d.difficulty,
@@ -579,59 +751,52 @@ class PlanRepository {
               lastPlannedDate: lastPlanned[d.id],
             ))
         .toList();
-
-    final result = selectSurpriseDishes(
-      emptyDays: emptyDays,
-      alreadyAssignedThisWeek: assigned,
-      candidates: candidates,
-    );
-
-    for (final entry in result.assignments.entries) {
-      final day =
-          dayMap[entry.key] ?? await ensurePlanDay(year, week, entry.key);
-      await addDishes(day.id, [entry.value], autoAssigned: true);
-    }
-
-    return result;
   }
 
   /// Removes all auto-assigned dishes from the week (FR-27 "Annulla").
-  Future<void> undoSurpriseMe(int year, int week) async {
-    final plans = await _weekPlanRows(year, week);
-    if (plans.isEmpty) return;
-    final days = await (_db.select(_db.planDays)
-          ..where(
-              (d) => d.weekPlanId.isIn(plans.map((p) => p.id).toList())))
-        .get();
-    if (days.isEmpty) return;
+  Future<void> undoSurpriseMe(int year, int week) =>
+      undoSurpriseMeWindow(_isoWeekWindow(year, week));
+
+  /// Removes the auto-assigned dishes of the window's days only: an
+  /// auto-assigned dinner outside the visible window (e.g. an earlier day of
+  /// the straddled ISO week) must survive the undo.
+  Future<void> undoSurpriseMeWindow(List<PlanWindowDay> days) async {
+    final rows = await _db.customSelect(
+      'SELECT pd.id AS id '
+      'FROM week_plan wp '
+      'JOIN plan_day pd ON pd.week_plan_id = wp.id '
+      'WHERE wp.household_id = ? AND (${_windowPredicate(days)})',
+      variables: [Variable.withString(_householdId)],
+    ).get();
+    if (rows.isEmpty) return;
     await (_db.delete(_db.planDayDishes)
           ..where((p) =>
-              p.planDayId.isIn(days.map((d) => d.id).toList()) &
+              p.planDayId.isIn(rows.map((r) => r.read<String>('id')).toList()) &
               p.autoAssigned.equals(true)))
         .go();
   }
 
   /// Whether the week has auto-assigned dishes (for showing undo UI).
+  Stream<bool> watchHasAutoAssigned(int year, int week) =>
+      watchHasAutoAssignedWindow(_isoWeekWindow(year, week));
+
+  /// Whether any day of the window has auto-assigned dishes.
   ///
   /// customSelect con `readsFrom` esplicito su tutte e tre le tabelle: la
   /// versione precedente (`watchWeekPlan(...).asyncMap(...)`) ri-emetteva solo
   /// quando cambiava `week_plan` — rimuovere a mano un piatto auto-assegnato
   /// non faceva mai sparire il bottone "Annulla", perché le query interne su
   /// `plan_day`/`plan_day_dish` non erano osservate.
-  Stream<bool> watchHasAutoAssigned(int year, int week) {
+  Stream<bool> watchHasAutoAssignedWindow(List<PlanWindowDay> days) {
     return _db
         .customSelect(
           'SELECT COUNT(*) AS n '
           'FROM plan_day_dish pdd '
           'JOIN plan_day pd ON pd.id = pdd.plan_day_id '
           'JOIN week_plan wp ON wp.id = pd.week_plan_id '
-          'WHERE wp.household_id = ? AND wp.year = ? AND wp.week = ? '
-          'AND pdd.auto_assigned = 1',
-          variables: [
-            Variable.withString(_householdId),
-            Variable.withInt(year),
-            Variable.withInt(week),
-          ],
+          'WHERE wp.household_id = ? AND pdd.auto_assigned = 1 '
+          'AND (${_windowPredicate(days)})',
+          variables: [Variable.withString(_householdId)],
           readsFrom: {_db.weekPlans, _db.planDays, _db.planDayDishes},
         )
         .watch()

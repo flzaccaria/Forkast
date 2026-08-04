@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forkast/core/week.dart';
 import 'package:forkast/data/database.dart';
 import 'package:forkast/data/repositories/plan_repository.dart';
 
@@ -367,6 +368,123 @@ void main() {
       // errore. Ora: convergenza deterministica sulla riga più vecchia.
       final resolved = await repo.ensurePlanDay(2026, 31, DateTime.monday);
       expect(resolved.id, day.id);
+    });
+  });
+
+  group('finestra spostata (FR-20 v2 — inizio settimana ≠ lunedì)', () {
+    // Finestra con inizio = domenica intorno a martedì 4/8/2026:
+    // dom 2/8 (ISO 2026-w31, dow 7) + lun 3 … sab 8 (ISO 2026-w32, dow 1..6).
+    // La settimana ISO resta l'unità dati: la finestra ne attraversa due.
+    final window = planWindow(DateTime(2026, 8, 4), DateTime.sunday);
+
+    test('watchWindowOverview attraversa due settimane ISO e ignora i giorni '
+        'fuori finestra', () async {
+      final repo = PlanRepository(db, householdId);
+      final pasta = await seedDish('Pasta');
+      final riso = await seedDish('Riso');
+      final polpette = await seedDish('Polpette');
+
+      // Dentro la finestra: la domenica a cavallo (w31) e il lunedì (w32).
+      final sun = await repo.ensurePlanDay(2026, 31, DateTime.sunday);
+      await repo.addDishes(sun.id, [pasta]);
+      final mon = await repo.ensurePlanDay(2026, 32, DateTime.monday);
+      await repo.addDishes(mon.id, [riso]);
+      // Fuori finestra: la domenica DI CHIUSURA della w32 (9/8).
+      final outside = await repo.ensurePlanDay(2026, 32, DateTime.sunday);
+      await repo.addDishes(outside.id, [polpette]);
+
+      final overview = await repo.watchWindowOverview(window).first;
+      expect(
+        overview[(year: 2026, week: 31, dayOfWeek: DateTime.sunday)]!
+            .dishes
+            .map((d) => d.name),
+        ['Pasta'],
+      );
+      expect(
+        overview[(year: 2026, week: 32, dayOfWeek: DateTime.monday)]!
+            .dishes
+            .map((d) => d.name),
+        ['Riso'],
+      );
+      expect(
+        overview.containsKey(
+            (year: 2026, week: 32, dayOfWeek: DateTime.sunday)),
+        isFalse,
+        reason: 'la cena fuori finestra non deve comparire',
+      );
+    });
+
+    test('hasPlannedDishesWindow vede solo i giorni della finestra', () async {
+      final repo = PlanRepository(db, householdId);
+      final pasta = await seedDish('Pasta');
+      // Solo la domenica di chiusura della w32 (fuori finestra) ha una cena.
+      final outside = await repo.ensurePlanDay(2026, 32, DateTime.sunday);
+      await repo.addDishes(outside.id, [pasta]);
+      expect(await repo.hasPlannedDishesWindow(window), isFalse);
+
+      // La domenica a cavallo (w31, dentro la finestra) invece conta.
+      final sun = await repo.ensurePlanDay(2026, 31, DateTime.sunday);
+      await repo.addDishes(sun.id, [pasta]);
+      expect(await repo.hasPlannedDishesWindow(window), isTrue);
+    });
+
+    test('surpriseMeWindow riempie il primo giorno vuoto nella SUA settimana '
+        'ISO (la domenica a cavallo)', () async {
+      final repo = PlanRepository(db, householdId);
+      await seedDish('Pasta'); // un solo candidato → riempie un solo giorno
+      final result = await repo.surpriseMeWindow(window);
+      expect(result.filledCount, 1);
+
+      // Il primo giorno della finestra è la domenica del 2/8: la cena deve
+      // stare sotto week_plan (2026, 31) con dow 7 — non sotto la w32.
+      final wp = await (db.select(db.weekPlans)
+            ..where((w) => w.year.equals(2026) & w.week.equals(31)))
+          .getSingle();
+      final overview = await repo.watchWeekOverview(wp.id).first;
+      expect(overview[DateTime.sunday]!.dishCount, 1);
+    });
+
+    test('undoSurpriseMeWindow non tocca gli auto-assegnati fuori finestra',
+        () async {
+      final repo = PlanRepository(db, householdId);
+      final pasta = await seedDish('Pasta');
+      final riso = await seedDish('Riso');
+      // Auto-assegnato DENTRO (domenica a cavallo, w31)…
+      final sun = await repo.ensurePlanDay(2026, 31, DateTime.sunday);
+      await repo.addDishes(sun.id, [pasta], autoAssigned: true);
+      // …e FUORI finestra (domenica di chiusura, w32).
+      final outside = await repo.ensurePlanDay(2026, 32, DateTime.sunday);
+      await repo.addDishes(outside.id, [riso], autoAssigned: true);
+
+      expect(await repo.watchHasAutoAssignedWindow(window).first, isTrue);
+      await repo.undoSurpriseMeWindow(window);
+      expect(await repo.watchHasAutoAssignedWindow(window).first, isFalse,
+          reason: 'dentro la finestra non resta nulla di auto-assegnato');
+      expect(await repo.watchDayDishes(sun.id).first, isEmpty);
+      expect(await repo.watchDayDishes(outside.id).first, hasLength(1),
+          reason: 'la cena fuori finestra deve sopravvivere all\'undo');
+    });
+
+    test('copyWindow copia giorno-per-giorno attraverso il confine ISO',
+        () async {
+      final repo = PlanRepository(db, householdId);
+      final pasta = await seedDish('Pasta');
+      // Finestra precedente: dom 26/7 (ISO w30, dow 7) … sab 1/8 (w31).
+      final from = planWindow(DateTime(2026, 7, 28), DateTime.sunday);
+      expect(from.first.week, 30); // sanity della fixture
+
+      final srcSun = await repo.ensurePlanDay(2026, 30, DateTime.sunday);
+      await repo.setGuests(srcSun.id, 6);
+      await repo.addDishes(srcSun.id, [pasta]);
+
+      await repo.copyWindow(from: from, to: window, replace: false);
+
+      // La domenica sorgente (w30) atterra sulla domenica della finestra
+      // di destinazione: 2/8, cioè (2026, w31, dow 7).
+      final dst = await repo.ensurePlanDay(2026, 31, DateTime.sunday);
+      expect(dst.guests, 6);
+      final entries = await repo.watchDayDishes(dst.id).first;
+      expect(entries.map((e) => e.dishName), ['Pasta']);
     });
   });
 

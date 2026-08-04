@@ -46,3 +46,55 @@ List<int> orderedWeekdays(int weekStartDay) {
   final start = (weekStartDay >= 1 && weekStartDay <= 7) ? weekStartDay : 1;
   return List.generate(7, (i) => ((start - 1 + i) % 7) + 1);
 }
+
+/// A day of the plan-view window (FR-20): its calendar date plus the ISO
+/// coordinates (year, week, weekday 1..7) it is keyed by in the data model.
+/// With week start ≠ Monday the window spans two ISO weeks, so every day
+/// carries its own coordinates — never assume the window is one `week_plan`.
+class PlanWindowDay {
+  const PlanWindowDay({
+    required this.date,
+    required this.year,
+    required this.week,
+    required this.dayOfWeek,
+  });
+
+  /// Local calendar date (midnight).
+  final DateTime date;
+
+  /// ISO week-year of [date].
+  final int year;
+
+  /// ISO week number of [date].
+  final int week;
+
+  /// `DateTime.weekday` of [date] (1 = Monday … 7 = Sunday).
+  final int dayOfWeek;
+}
+
+/// The 7 consecutive dates of the plan-view window containing [reference],
+/// starting on [weekStartDay] (1 = Monday … 7 = Sunday; out-of-range values —
+/// including the schema default 0 — fall back to Monday).
+///
+/// With start = Monday the window IS the ISO week of [reference]. With any
+/// other start it is the true calendar week (e.g. Sunday start: the Sunday on
+/// or before [reference] through the following Saturday), which straddles two
+/// ISO weeks. Dates always ascend, so the view stays chronological — the bug
+/// this replaces reordered the ISO week's 7 days instead, showing the CLOSING
+/// Sunday first ("Sun 9" above "Mon 3").
+List<PlanWindowDay> planWindow(DateTime reference, int weekStartDay) {
+  final start =
+      (weekStartDay >= 1 && weekStartDay <= 7) ? weekStartDay : DateTime.monday;
+  // UTC arithmetic to avoid daylight-saving offsets (same as dateOfIsoWeek).
+  final ref = DateTime.utc(reference.year, reference.month, reference.day);
+  final first = ref.subtract(Duration(days: (ref.weekday - start) % 7));
+  return List.generate(7, (i) {
+    final d = first.add(Duration(days: i));
+    return PlanWindowDay(
+      date: DateTime(d.year, d.month, d.day),
+      year: isoWeekYear(d),
+      week: isoWeekNumber(d),
+      dayOfWeek: d.weekday,
+    );
+  });
+}
