@@ -1,8 +1,22 @@
 # Smoke set automatizzato
 
-Automazione dei casi **SM-1 … SM-14** di `docs/Forkast_Browser_Test_Suite.md`.
+Automazione dei casi **SM-1 … SM-16** di `docs/Forkast_Browser_Test_Suite.md`.
 La checklist manuale resta la fonte di verità: qui c'è la parte che conviene far
 girare da sola a ogni deploy.
+
+Due file di test, in ordine di esecuzione (`workers: 1`, niente parallelismo):
+
+- **`smoke.spec.ts`** — SM-1…SM-14 + BT-06/07/08, una sessione singola.
+- **`pairing.spec.ts`** — SM-15/SM-16 (04/08/2026): **due browser context**
+  nella stessa run = due device veri. A fa bootstrap e genera il codice, B lo
+  redime via deep-link `?code=`, poi si verifica la propagazione dei dati nei
+  due sensi **senza mai ricaricare la pagina** (il reload maschererebbe il
+  bridge PowerSync→drift muto — il "devo refreshare per vederlo"). Automatizza
+  BT-53/53b/53c/53d/53e/54, cioè l'intera classe dell'incidente del 04/08:
+  pairing rotto dal v0.7.1, coda avvelenata post-pairing, livelock del
+  ri-seed, reattività cross-device. L'household appaiato che lascia ha 2
+  membership + marker `[QA]`: `scripts/cleanup_qa_households.sql` lo accetta
+  (predicato "≤ 2 membership", alzato apposta).
 
 ## Perché esiste
 

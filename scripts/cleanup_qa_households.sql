@@ -12,8 +12,12 @@
 -- COME RICONOSCE UN HOUSEHOLD DI QA (tutte e tre le condizioni)
 --   1. contiene un ingrediente O un piatto il cui nome inizia per '[QA]'
 --      (li crea `qaName()` in test/browser/fixtures/forkast.ts);
---   2. ha AL MASSIMO UNA membership — un household di famiglia appaiato ne ha
---      due o più, quindi questo esclude per costruzione il caso reale;
+--   2. ha AL MASSIMO DUE membership — era "al massimo una", alzato il
+--      04/08/2026 per la suite di pairing a due dispositivi
+--      (test/browser/pairing.spec.ts): il suo household appaiato ha DUE
+--      membership per costruzione. Il discriminante vero resta il marker
+--      '[QA]' della condizione 1; una famiglia reale con dati chiamati
+--      '[QA] …' non esiste per costruzione (la vostra ne è priva);
 --   3. è più vecchio di :min_age_hours — non tocca un run in corso.
 --
 -- ⚠️ LIMITE NOTO: un run che muore PRIMA di SM-5 non crea nessun marcatore
@@ -108,7 +112,8 @@ BEGIN
       INTO v_targets
       FROM household h
      WHERE h.created_at < now() - v_min_age
-       AND (SELECT count(*) FROM membership m WHERE m.household_id = h.id) <= 1
+       -- ≤ 2: la suite di pairing (pairing.spec.ts) appaia due profili QA.
+       AND (SELECT count(*) FROM membership m WHERE m.household_id = h.id) <= 2
        AND ( EXISTS (SELECT 1 FROM ingredient i
                       WHERE i.household_id = h.id AND i.name LIKE '[QA]%')
           OR EXISTS (SELECT 1 FROM dish d

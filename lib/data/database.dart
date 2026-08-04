@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_sqlite_async/drift_sqlite_async.dart';
 import 'package:powersync/powersync.dart' show PowerSyncDatabase, SyncStatus;
 
+import 'sync_notify_policy.dart';
 import 'tables/household.dart';
 import 'tables/membership.dart';
 import 'tables/ingredient.dart';
@@ -151,26 +152,55 @@ class AppDatabase extends _$AppDatabase {
   /// gli stream aperti prima del primo checkpoint); i successivi sono solo
   /// belt-and-braces contro una notifica per-tabella persa, e possono
   /// aspettare: al massimo una volta ogni [_statusFallbackMinGap].
+  /// ⚠️ Il throttle RIMANDA, non scarta — e si applica SOLO mentre la coda di
+  /// upload drena. Fino al 04/08/2026 faceva l'opposto: `lastSyncedAt` veniva
+  /// aggiornato prima del controllo e la notifica throttlata spariva, quindi
+  /// su un device fermo (nessun checkpoint successivo) la modifica arrivata
+  /// dall'altro telefono restava invisibile finché non si ricaricava la
+  /// pagina. Riprodotto da SM-16 (`test/browser/pairing.spec.ts`), politica
+  /// pura in `sync_notify_policy.dart`, regressione in
+  /// `sync_notify_policy_test.dart`.
   static const _statusFallbackMinGap = Duration(seconds: 30);
+
+  Timer? _pendingFallback;
 
   StreamSubscription<SyncStatus> _listenPowerSyncStatus(PowerSyncDatabase db) {
     final allUpdates =
         allTables.map((t) => TableUpdate(t.actualTableName)).toSet();
     DateTime? lastSyncedAt = db.currentStatus.lastSyncedAt;
     DateTime? lastNotified;
+
+    void fire() {
+      _pendingFallback?.cancel();
+      _pendingFallback = null;
+      lastNotified = DateTime.now();
+      notifyUpdates(allUpdates);
+    }
+
     return db.statusStream.listen((status) {
       final syncedAt = status.lastSyncedAt;
       if (syncedAt == null || syncedAt == lastSyncedAt) return;
       final isFirstSync = lastSyncedAt == null;
       lastSyncedAt = syncedAt;
       final now = DateTime.now();
-      if (!isFirstSync &&
-          lastNotified != null &&
-          now.difference(lastNotified!) < _statusFallbackMinGap) {
-        return;
+      final action = decideFallbackNotify(
+        isFirstSync: isFirstSync,
+        uploading: status.uploading,
+        now: now,
+        lastNotified: lastNotified,
+        minGap: _statusFallbackMinGap,
+      );
+      switch (action) {
+        case FallbackAction.notifyNow:
+          fire();
+        case FallbackAction.defer:
+          // Una sola notifica in coda: quando scatta copre tutti i
+          // checkpoint accumulati (notifica TUTTE le tabelle).
+          _pendingFallback ??= Timer(
+            _statusFallbackMinGap - now.difference(lastNotified!),
+            fire,
+          );
       }
-      lastNotified = now;
-      notifyUpdates(allUpdates);
     });
   }
 
@@ -187,6 +217,7 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   Future<void> close() async {
+    _pendingFallback?.cancel();
     await _syncUpdatesSub?.cancel();
     await _syncStatusSub?.cancel();
     await super.close();
