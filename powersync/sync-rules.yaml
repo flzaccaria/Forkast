@@ -1,9 +1,21 @@
 # PowerSync Sync Rules / Sync Streams — bucket per household
 # Each device receives only the data of its own household.
-# pairing_code is excluded: handled server-side via an edge function.
+# pairing_code / pairing_attempt are excluded: server-side only.
+#
+# Two buckets, two priorities (menu-first sync):
+#  - by_household (priority 1): everything the UI needs to render the plan,
+#    catalog and shopping list — a few thousand rows, lands in seconds.
+#  - by_household_bulk (priority 3, the default): dish_ingredient only,
+#    ~90% of the row volume (~27.6k rows with the FR-36 batch). It is needed
+#    only for list generation and the dish editor, so it streams in behind
+#    the first checkpoint instead of blocking it.
+# Consistency note: a dish can exist locally before its dish_ingredient rows
+# arrive. That is accepted by design — the generated list's fingerprint
+# diverges when the rows land and the silent regeneration (FR-21) self-heals.
 
 bucket_definitions:
   by_household:
+    priority: 1
     parameters: SELECT household_id FROM membership WHERE device_id = token_parameters.user_id
 
     data:
@@ -13,7 +25,6 @@ bucket_definitions:
       - SELECT * FROM tag WHERE household_id = bucket.household_id
       - SELECT * FROM dish WHERE household_id = bucket.household_id
       - SELECT * FROM dish_tag WHERE household_id = bucket.household_id
-      - SELECT * FROM dish_ingredient WHERE household_id = bucket.household_id
       - SELECT * FROM week_plan WHERE household_id = bucket.household_id
       - SELECT * FROM plan_day WHERE household_id = bucket.household_id
       - SELECT * FROM plan_day_dish WHERE household_id = bucket.household_id
@@ -22,3 +33,12 @@ bucket_definitions:
       - SELECT * FROM list_override WHERE household_id = bucket.household_id
       - SELECT * FROM list_manual_item WHERE household_id = bucket.household_id
       - SELECT * FROM list_check WHERE household_id = bucket.household_id
+      - SELECT * FROM list_recurring_exclusion WHERE household_id = bucket.household_id
+      - SELECT * FROM list_event WHERE household_id = bucket.household_id
+
+  by_household_bulk:
+    priority: 3
+    parameters: SELECT household_id FROM membership WHERE device_id = token_parameters.user_id
+
+    data:
+      - SELECT * FROM dish_ingredient WHERE household_id = bucket.household_id

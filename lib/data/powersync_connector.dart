@@ -295,7 +295,11 @@ class SupabaseConnector extends PowerSyncBackendConnector {
 
   @override
   Future<void> uploadData(PowerSyncDatabase database) async {
-    final batch = await database.getCrudBatch();
+    // Default limit is 100 ops per call: draining the FR-36 import
+    // (~30k rows) took ~300 HTTP round-trips. The ops are already grouped
+    // into per-table bulk upserts, so a larger batch is the same number of
+    // requests per cycle with a bigger payload (~hundreds of KB at 1000).
+    final batch = await database.getCrudBatch(limit: 1000);
     if (batch == null) return;
     await processCrudBatch(batch, SupabaseCrudSink());
   }
