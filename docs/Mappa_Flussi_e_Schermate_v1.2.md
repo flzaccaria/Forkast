@@ -54,11 +54,12 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 
 ### Piano
 
-- Piano settimanale → Cena del giorno (tocca un giorno).
+- La griglia mostra la **finestra di calendario** di 7 date consecutive che parte dal giorno di «Inizio settimana» (FR-20 v0.8.2): con inizio ≠ lunedì è a cavallo di due settimane ISO, le date sono sempre crescenti. Intestazione = intervallo della finestra + numero della settimana ISO del suo lunedì.
+- Piano settimanale → Cena del giorno (tocca un giorno; la cena appartiene alla SUA settimana ISO, anche quando la finestra ne attraversa due).
 - Cena del giorno → Selezione piatto («+ aggiungi piatto»), che riusa il Catalogo piatti in modalità a scelta multipla.
-- «Copia la settimana precedente» dal Piano — in evidenza quando la settimana è vuota; a settimana non vuota l'utente sceglie **sostituisci** o **aggiungi** (FR-19).
-- «Sorprendimi» riempie i giorni vuoti della settimana con un piatto ciascuno (FR-26/27); «Annulla» rimuove i piatti auto-assegnati.
-- Icona storico nell'intestazione settimana → Storico settimane (sola lettura, FR-30).
+- «Copia la settimana precedente» dal Piano — in evidenza quando la finestra mostrata è vuota; a finestra non vuota l'utente sceglie **sostituisci** o **aggiungi** (FR-19). Copia la finestra precedente (7 giorni indietro) su quella mostrata, giorno per giorno.
+- «Sorprendimi» riempie i giorni vuoti della **finestra mostrata** con un piatto ciascuno (FR-26/27); «Annulla» rimuove i piatti auto-assegnati dai soli giorni mostrati.
+- Icona storico nell'intestazione settimana → Storico settimane (sola lettura, FR-30; per settimane ISO lun→dom, indipendente dall'inizio settimana).
 
 ### Lista
 

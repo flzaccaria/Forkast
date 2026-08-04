@@ -1,8 +1,8 @@
 # App Menu Settimanale & Lista della Spesa (Forkast) — Requisiti Funzionali
 
-*Versione 0.8.1 (consolidata) • Fonte di verità unica.*
+*Versione 0.8.2 (consolidata) • Fonte di verità unica.*
 
-> **Cos'è.** Consolida e sostituisce Requisiti v0.6, Addendum v0.7 (FR-24…FR-31), Revisione v0.7.1 (lista globale + aggiunte dal catalogo), Addendum tab Lista (FR-32…FR-34) e **Addendum import ricette (FR-35, FR-36)**, foldando anche decisioni prima sparse (campo Ricetta URL, ordine dei tab, rimozione dell'opzione di rigenerazione).
+> **Cos'è.** Consolida e sostituisce Requisiti v0.6, Addendum v0.7 (FR-24…FR-31), Revisione v0.7.1 (lista globale + aggiunte dal catalogo), Addendum tab Lista (FR-32…FR-34) e **Addendum import ricette (FR-35, FR-36)**, foldando anche decisioni prima sparse (campo Ricetta URL, ordine dei tab, rimozione dell'opzione di rigenerazione). La **0.8.2** (04/08/2026) ridefinisce **FR-20**: l'inizio settimana sposta la **finestra di calendario** mostrata dal Piano, non riordina più i 7 giorni della settimana ISO (che mostrava date fuori sequenza).
 >
 > **Puntatore.** ✅ Fatto: `CLAUDE.md` punta a `docs/Requisiti Funzionali v0.8.md` (aggiornato dal riferimento precedente a v0.7). I documenti precedenti — incluso `Requisiti - Addendum Import Ricette.md` — sono superati da questa versione consolidata.
 >
@@ -62,7 +62,7 @@ Uso privato e familiare, simultaneo da più dispositivi (sync tra telefoni e acc
 | **FR-8** | I **commensali** hanno un default globale configurabile, proposto a ogni cena e sovrascrivibile per la serata. |
 | **FR-9** | Lo stesso piatto su giorni diversi con commensali diversi. |
 | **FR-19** | Copia di piatti e commensali della settimana precedente; su settimana non vuota, **sostituisci** o **aggiungi**. La lista non si copia (si rigenera). |
-| **FR-20** | Inizio settimana (lunedì/domenica) configurabile. |
+| **FR-20** | **Inizio settimana configurabile** (convenzione `DateTime.weekday`, 1=lunedì…7=domenica). Il Piano mostra la **finestra di calendario** di 7 date consecutive che parte dal giorno scelto (es. inizio domenica: dom 2 → sab 8), con **date sempre crescenti**. L'unità dati resta la **settimana ISO** (lun→dom): con inizio ≠ lunedì la finestra ne attraversa due, e ogni giorno mantiene le proprie coordinate ISO. L'intestazione mostra l'intervallo della finestra e il numero della settimana ISO del suo lunedì. Le azioni del Piano (FR-19, FR-26/27) operano sulla **finestra mostrata**: la "settimana precedente" di FR-19 è la finestra spostata indietro di 7 giorni, i "giorni vuoti" di FR-26 sono i 7 giorni visibili. Lo storico (FR-30) resta per settimane ISO. *(v0.8.2: sostituisce il riordino della vista dei 7 giorni ISO, che metteva la domenica di chiusura in testa e le date fuori sequenza.)* |
 | **FR-26** | **"Sorprendimi"** propone piatti per i **giorni di cena vuoti** della settimana corrente, senza sovrascrivere i decisi; risultato editabile (rigenera/annulla). |
 | **FR-27** | La proposta rispetta i **filtri** difficoltà/tempo, evita ripetizioni, **preferisce i "meno recenti"** (FR-24), usa i commensali predefiniti; se non bastano, riempie il possibile e lo segnala. |
 | **FR-30** | Lo **storico dei piani** passati è conservato e consultabile (piatti + commensali). Abilita FR-24. Le liste generate non si archiviano (derivabili, ADR-004). |
