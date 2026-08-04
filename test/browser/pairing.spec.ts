@@ -207,16 +207,22 @@ test.describe('PAIRING due dispositivi', () => {
       .getByRole('button', { name: /^Sincronizzazione/ })
       .first()
       .click({ timeout: 20_000 });
+    // `allTextContents()` invece di `first().textContent()`: la riga Upload
+    // può essere esposta come nodo unico ("Upload Inattivo") o come titolo e
+    // valore separati, e in quel secondo caso leggere solo il primo nodo
+    // restituisce "Upload" per sempre. (Nota: qui mancava un `await` sul
+    // `.count()` — una Promise è sempre truthy, quindi il ramo di fallback non
+    // veniva mai preso: trovato da `tsc --noEmit`, che vale la pena lanciare
+    // su questa suite.)
     await expect
       .poll(
-        async () =>
-          page.locator('flt-semantics').filter({ hasText: /^Upload/ }).count()
-            ? (await page
-                .locator('flt-semantics')
-                .filter({ hasText: /^Upload/ })
-                .first()
-                .textContent()) ?? ''
-            : '',
+        async () => {
+          const testi = await page
+            .locator('flt-semantics')
+            .filter({ hasText: /Upload/ })
+            .allTextContents();
+          return testi.join(' ');
+        },
         {
           message: 'la coda di upload non si è svuotata',
           timeout,
