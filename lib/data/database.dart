@@ -146,8 +146,16 @@ class AppDatabase extends _$AppDatabase {
   /// gli stream aperti prima del primo checkpoint); i successivi sono solo
   /// belt-and-braces contro una notifica per-tabella persa, e possono
   /// aspettare: al massimo una volta ogni [_statusFallbackMinGap].
-  /// ⚠️ Il throttle RIMANDA, non scarta — e si applica SOLO mentre la coda di
-  /// upload drena. Fino al 04/08/2026 faceva l'opposto: `lastSyncedAt` veniva
+  /// ⚠️ Il throttle RIMANDA, non scarta — e si applica SOLO mentre il device è
+  /// occupato, cioè upload **o** download: il bucket bulk di un device appena
+  /// abbinato scorre per minuti con `uploading` a false.
+  /// ⚠️ Il segnale di "sono arrivati dati" è `newestCheckpoint`, NON
+  /// `lastSyncedAt` da solo: quest'ultimo avanza solo a sync completo su TUTTE
+  /// le priorità, quindi con le due bucket restava fermo per minuti e il
+  /// fallback non scattava mai — il "devo refreshare per vederlo" isolato da
+  /// SM-16 il 05/08/2026, con A a coda ferma e la riga presente su B solo dopo
+  /// un reload.
+  /// Fino al 04/08/2026 il throttle faceva l'opposto: `lastSyncedAt` veniva
   /// aggiornato prima del controllo e la notifica throttlata spariva, quindi
   /// su un device fermo (nessun checkpoint successivo) la modifica arrivata
   /// dall'altro telefono restava invisibile finché non si ricaricava la
@@ -161,7 +169,16 @@ class AppDatabase extends _$AppDatabase {
   StreamSubscription<SyncStatus> _listenPowerSyncStatus(PowerSyncDatabase db) {
     final allUpdates =
         allTables.map((t) => TableUpdate(t.actualTableName)).toSet();
-    DateTime? lastSyncedAt = db.currentStatus.lastSyncedAt;
+    // Checkpoint più recente fra quello COMPLETO e quelli per priorità: con le
+    // due bucket (04/08/2026) su un device appena abbinato il sync completo non
+    // si chiude per minuti, e `lastSyncedAt` da solo tiene il fallback spento
+    // proprio quando serve. Vedi `newestCheckpoint`.
+    DateTime? checkpointOf(SyncStatus s) => newestCheckpoint(
+          s.lastSyncedAt,
+          s.priorityStatusEntries.map((e) => e.lastSyncedAt),
+        );
+
+    DateTime? lastSyncedAt = checkpointOf(db.currentStatus);
     DateTime? lastNotified;
 
     void fire() {
@@ -172,14 +189,23 @@ class AppDatabase extends _$AppDatabase {
     }
 
     return db.statusStream.listen((status) {
-      final syncedAt = status.lastSyncedAt;
-      if (syncedAt == null || syncedAt == lastSyncedAt) return;
-      final isFirstSync = lastSyncedAt == null;
+      final syncedAt = checkpointOf(status);
+      if (syncedAt == null) return;
+      // `isAfter` e non `!=`: il massimo sui parziali potrebbe momentaneamente
+      // regredire (entry di priorità diverse in ordine diverso) e un `!=`
+      // rifarebbe scattare il fallback all'indietro. Qui il segnale resta
+      // monotono.
+      final last = lastSyncedAt;
+      if (last != null && !syncedAt.isAfter(last)) return;
+      final isFirstSync = last == null;
       lastSyncedAt = syncedAt;
       final now = DateTime.now();
       final action = decideFallbackNotify(
         isFirstSync: isFirstSync,
-        uploading: status.uploading,
+        // Upload E download: durante il bucket bulk `uploading` è false, e
+        // senza il download qui ogni checkpoint parziale notificherebbe tutte
+        // le tabelle per l'intera durata dello stream.
+        busy: status.uploading || status.downloading,
         now: now,
         lastNotified: lastNotified,
         minGap: _statusFallbackMinGap,

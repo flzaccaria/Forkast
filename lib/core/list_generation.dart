@@ -94,6 +94,58 @@ List<GeneratedListRow> aggregateList(List<ListLineInput> lines) {
   return rows;
 }
 
+/// Ingredienti la cui **spunta / rimozione manuale non descrive più il
+/// fabbisogno corrente**, e che quindi va azzerata alla rigenerazione (FR-21,
+/// rivisto 08/08/2026).
+///
+/// Serve perché dalla v0.7.1 la lista generata è **globale e scorrevole**: le
+/// righe entrano ed escono da sole man mano che l'orizzonte (`date ≥ today`)
+/// avanza. `list_check` e `list_override`, invece, sono chiavi permanenti su
+/// `(lista, ingrediente)` — nate quando la lista era per settimana, dove una
+/// spunta non poteva sopravvivere alla propria settimana. Oggi sopravvive per
+/// sempre, e il sintomo è muto: pianifichi di nuovo la pizza, il fabbisogno di
+/// farina raddoppia correttamente, ma la riga resta spuntata e l'imbuto
+/// "nascondi spuntati" (default) la fa **sparire e basta**.
+///
+/// Una riga è "nuova" per l'utente — e va quindi ricomprata — quando:
+/// - **compare** ora e prima non c'era (rientro dopo che la cena era passata);
+/// - il fabbisogno **cresce** rispetto allo snapshot precedente;
+/// - **esce** dalla lista (qui la spunta diventa orfana: si pulisce subito,
+///   così un eventuale rientro non la ritrova).
+///
+/// Non è stale quando la quantità resta uguale o cala, né quando l'ingrediente
+/// diventa q.b. (nessun fabbisogno numerico da ricomprare): lì FR-21 vale
+/// ancora e la spunta persiste tra le rigenerazioni.
+///
+/// [previousQty]: ingrediente → quantità dello snapshot precedente (null = q.b.).
+Set<String> staleManualIngredientIds({
+  required Map<String, double?> previousQty,
+  required List<GeneratedListRow> current,
+}) {
+  final currentById = {for (final r in current) r.ingredientId: r};
+  final stale = <String>{};
+
+  for (final id in previousQty.keys) {
+    if (!currentById.containsKey(id)) stale.add(id); // uscita dall'orizzonte
+  }
+
+  for (final row in current) {
+    if (!previousQty.containsKey(row.ingredientId)) {
+      stale.add(row.ingredientId); // comparsa (o rientro)
+      continue;
+    }
+    final before = previousQty[row.ingredientId];
+    final now = row.qty;
+    if (now == null) continue; // diventato q.b.: nessun fabbisogno in più
+    // Confronto con tolleranza: le quantità passano da roundForUnit, ma il
+    // drift binario resta possibile e un falso "è cresciuto" azzererebbe una
+    // spunta valida a ogni rigenerazione (stesso motivo del ceil fuzzy).
+    if (before == null || now > before + 1e-9) stale.add(row.ingredientId);
+  }
+
+  return stale;
+}
+
 /// Deterministic fingerprint of the source plan (CLAUDE.md, FR-21). Reflects
 /// everything that affects the generated list — evenings, guests and dish
 /// content — so that the list is considered "divergent" when, and only when,

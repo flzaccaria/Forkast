@@ -29,6 +29,60 @@ Due file di test, in ordine di esecuzione (`workers: 1`, niente parallelismo):
 > **verificato su due telefoni veri** — dove non ci sono due import da 30k
 > righe che si contendono la macchina. Non silenziare il caso: è l'unica
 > copertura automatica di quel comportamento.
+>
+> **Aggiornamento 05/08/2026**: il rosso della sera del 04/08 ("Curcuma mai
+> arrivata, dopo il reload non c'è → bug di SCRITTURA/SYNC") era un **verdetto
+> falso del test, non un bug dell'app**: il gate `attendiCodaVuota`
+> false-passava e l'ingrediente era semplicemente in coda dietro ~30k righe
+> dell'import FR-36. Ci sono voluti **due giri** per toglierlo di mezzo, e
+> valgono entrambi come lezione:
+>
+> 1. Il gate filtrava i nodi con `hasText: /Upload/` e faceva
+>    `.toContain('Inattivo')` sul join. I contenitori `flt-semantics`
+>    concatenano l'intera schermata, quindi il match scattava sull'"Inattivo"
+>    della riga **Download** con l'upload ancora "In corso…". Nello stesso run
+>    `statoSync` tornava sempre `[]`, perché cercava foglie `^Inattivo$` che
+>    non esistono: le ListTile fondono titolo e valore in un nodo unico
+>    ("Upload\nInattivo"). Corretti entrambi — ma il caso è restato rosso.
+> 2. Letta **correttamente**, la riga Upload lampeggia comunque su "Inattivo"
+>    tra un batch HTTP e l'altro: il gate passava nella pausa, e una riconferma
+>    a 4 s non bastava a vederlo. La diagnosi arricchita (stato sync del
+>    **mittente**, non solo di chi legge) l'ha fotografato: al fallimento A
+>    aveva Upload **In corso…** e B Upload Inattivo — cioè chi legge stava
+>    benissimo e chi scrive non aveva ancora spedito.
+>
+> **Il flag `uploading` dell'SDK descrive il singolo batch, non la coda**: come
+> oracolo di "ho finito di caricare" non è affidabile, e il pannello
+> Sincronizzazione non va usato come gate. Oggi `attendiCodaVuota` misura la
+> **rete** — nessuna scrittura REST (`POST`/`PATCH`/`DELETE` su `/rest/v1/`)
+> per 30 s consecutivi, letta dalle response che il fixture già registra per
+> context. Il pannello resta solo come diagnostica nel messaggio d'errore.
+>
+> 3. E anche così **non basta da solo**: il silenzio di rete è ambiguo — vuol
+>    dire "ho finito di caricare" *oppure* "non ho ancora cominciato". Il primo
+>    avvio ha **due fasi** e il gate sulla coda copre solo la seconda: durante
+>    i ~134 s in cui l'import FR-36 scrive in locale le scritture REST sono
+>    poche, il gate passa in 30 s e consegna al test un'app col worker SQLite
+>    saturo. Sintomo nel run successivo: il form ingrediente aperto, il nome
+>    già digitato **e visibile nello snapshot**, e il salvataggio che non
+>    completa in 15 s. Per questo `waitForRecipeImport` — tolto il 04/08 come
+>    "fragile e senza garanzie aggiunte" — **è stato rimesso, prima** del gate
+>    sulla coda: prova che l'import ha finito di SCRIVERE, mentre
+>    `attendiCodaVuota` prova che la coda ha finito di CARICARE. Servono
+>    entrambi, in quest'ordine.
+> 4. Ma il gate sull'import va messo **solo su A**. Su B l'import non avviene
+>    proprio: dopo il redeem la membership di B punta all'household di A,
+>    quindi `stillCurrent()` in `main.dart` è falso e l'intera catena
+>    seed/import viene saltata (riparte al prossimo avvio). Le ricette
+>    arrivano a B **solo in sync-down**, cioè dopo che A ha importato *e*
+>    caricato ~30k righe: aspettarle su B significa aspettare la catena più
+>    lenta del sistema, ed è **circolare** col gate sulla coda che segue. È
+>    così che il passo è morto a 600 s (05/08) e a 420 s il 04/08 — ed è il
+>    motivo per cui allora era stato tolto del tutto invece che ristretto ad A.
+>
+> Ordine finale: `waitForRecipeImport(A)` → coda di A vuota (finché è piena
+> PowerSync non applica checkpoint e B non può ricevere nulla) → coda di B
+> vuota.
 
 ## Perché esiste
 
@@ -200,6 +254,7 @@ diventa rossa:
 | Righe del dish picker | `role="checkbox"` | non sono bottoni |
 | Piatto dentro una cena, righe della Lista | nome esposto come `aria-label`, non come testo | `getByText`/`hasText` non li vedono → helper `semAny()` |
 | Snackbar | live region **fuori** dall'albero `flt-semantics` | si trova con `getByText`, non con un locator su `flt-semantics` |
+| Riga di una ListTile con valore (es. Impostazioni → Sincronizzazione) | titolo e valore **fusi in un nodo unico** ("Upload Inattivo"), oppure foglie separate | i contenitori concatenano l'**intera schermata**: `filter({ hasText })` aggancia anche gli antenati, quindi un `.toContain(valore)` può passare grazie al valore di **un'altra riga** (il falso-verde di `attendiCodaVuota`, 04/08) e un match ancorato `^valore$` non aggancia mai niente (lo `statoSync` sempre `[]`). Leggere il nodo **più corto** che contiene il titolo |
 | Conferma del dish picker | il nome contiene il conteggio: `Aggiungi (1)` | è il vero punto di sincronizzazione: esiste solo quando la selezione è arrivata al framework |
 
 Per ispezionare l'albero a mano, con l'app ferma sulla schermata giusta:

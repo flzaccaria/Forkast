@@ -36,12 +36,12 @@ Pizza,Base per pizza,4
 Pizza,Mozzarella a strisce,400
 Pasta al ragu',Pasta fusilli,500
 Pasta al ragu',Carne macinata di manzo,400
-Pasta al ragu',Carote,2
+Pasta al ragu',Carote,160
 Pasta al ragu',Sedano,2
 Pasta al ragu',Cipolle,2
-Lasagne,Lasagne,500
+Lasagne,Lasagne,2
 Lasagne,Carne macinata di manzo,400
-Lasagne,Carote,2
+Lasagne,Carote,160
 Lasagne,Sedano,2
 Lasagne,Cipolle,2
 Lasagne,Besciamella,500
@@ -67,7 +67,7 @@ Riso con gamberi e verdure,Aglio,1
 Riso con gamberi e verdure,Prezzemolo,
 Risotto alla zucca,Riso carnaroli,500
 Risotto alla zucca,Cipolle,1
-Risotto alla zucca,Zucca,1
+Risotto alla zucca,Zucca,500
 Salmone al forno,Salmone,500
 Salmone al forno,Patate,500
 Salmone al forno,Verdure miste surgelate,500
@@ -98,8 +98,8 @@ Okonomiyaki,Cipollotto,7
 Okonomiyaki,Creme Fraiche,100
 Barbeque,Carne da grill,1000
 Barbeque,Patate,500
-Barbeque,Peperoni,250
-Barbeque,Zucchine,250
-Barbeque,Melanzane,250
+Barbeque,Peperoni,1
+Barbeque,Zucchine,1
+Barbeque,Melanzane,1
 Barbeque,Funghi champignon,250
 Barbeque,Pane all'aglio,1

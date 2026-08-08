@@ -382,6 +382,11 @@ class ListRepository {
   /// manual layer (overrides, manual items, checks, exclusions) remains
   /// (FR-21). Recurring ingredients (FR-28) and catalog-referenced manual
   /// items (FR-13) are folded in and aggregated with plan-derived quantities.
+  ///
+  /// **Eccezione a "il livello manuale persiste"**: la spunta e la rimozione
+  /// di un ingrediente il cui fabbisogno è cresciuto — o che è appena
+  /// (ri)comparso in lista — vengono azzerate, perché descrivevano una spesa
+  /// diversa da quella attuale. Vedi [staleManualIngredientIds] per il perché.
   Future<String> generate({DateTime? asOf}) async {
     final existing = await _getList();
     final listId = existing?.id ?? _uuid.v4();
@@ -413,6 +418,16 @@ class ListRepository {
         ));
       }
 
+      // Snapshot precedente, letto PRIMA della delete: è il termine di
+      // paragone per capire quali spunte/rimozioni non descrivono più il
+      // fabbisogno corrente.
+      final previous = await (_db.select(_db.listGeneratedRows)
+            ..where((g) => g.shoppingListId.equals(listId)))
+          .get();
+      final previousQty = {
+        for (final p in previous) p.ingredientId: p.isQb ? null : p.qty,
+      };
+
       await (_db.delete(_db.listGeneratedRows)
             ..where((g) => g.shoppingListId.equals(listId)))
           .go();
@@ -437,9 +452,49 @@ class ListRepository {
               ),
             );
       }
+
+      await _clearStaleManualState(listId, previousQty, rows);
     });
 
     return listId;
+  }
+
+  /// Azzera spunte e rimozioni che non descrivono più il fabbisogno corrente
+  /// (vedi [staleManualIngredientIds]).
+  ///
+  /// Gli **override di quantità** sopravvivono di proposito: sono un valore
+  /// digitato dall'utente ("di farina ne compro comunque 2 kg"), non una
+  /// constatazione sullo stato della spesa, e la riga resta visibile con
+  /// l'etichetta "modificato" — quindi il fabbisogno cresciuto è comunque
+  /// sotto gli occhi, e "Ripristina calcolato" è a un tap. Si cancella solo
+  /// l'override di **rimozione**, che invece nasconderebbe la riga.
+  ///
+  /// Cross-device è best-effort (ADR §6): ogni dispositivo confronta il
+  /// proprio snapshot locale, quindi in una finestra di sync può azzerare una
+  /// spunta in anticipo. Errare per eccesso di visibilità è il verso giusto —
+  /// il guasto che questo corregge era una riga che spariva in silenzio.
+  Future<void> _clearStaleManualState(
+    String listId,
+    Map<String, double?> previousQty,
+    List<GeneratedListRow> rows,
+  ) async {
+    final stale = staleManualIngredientIds(
+      previousQty: previousQty,
+      current: rows,
+    );
+    if (stale.isEmpty) return;
+    final ids = stale.toList();
+
+    await (_db.delete(_db.listChecks)
+          ..where((c) =>
+              c.shoppingListId.equals(listId) & c.ingredientId.isIn(ids)))
+        .go();
+    await (_db.delete(_db.listOverrides)
+          ..where((o) =>
+              o.shoppingListId.equals(listId) &
+              o.ingredientId.isIn(ids) &
+              o.removed.equals(true)))
+        .go();
   }
 
   // --- Combined reading of the two layers -----------------------------------

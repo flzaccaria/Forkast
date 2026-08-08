@@ -9,6 +9,7 @@ import {
   fab,
   textField,
   typeInto,
+  waitForRecipeImport,
   semAny,
   qaName,
   RUN_STAMP,
@@ -89,10 +90,13 @@ test.describe('PAIRING due dispositivi', () => {
     // Il foglio si chiude solo se il salvataggio è andato: assert esplicito,
     // altrimenti un nome finito nel campo sbagliato si manifesta più tardi
     // come "la riga non compare", che accusa la sync invece del form.
+    // 30 s e non 15: il salvataggio passa dal worker SQLite, che su questo
+    // device può ancora avere del lavoro di fondo. Resta un oracolo vero (il
+    // foglio si chiude SOLO se il salvataggio è andato), solo più paziente.
     await expect(
       page.getByRole('searchbox'),
       'il form ingrediente non si è chiuso: salvataggio rifiutato (nome vuoto?)',
-    ).toHaveCount(1, { timeout: 15_000 });
+    ).toHaveCount(1, { timeout: 30_000 });
     // La riga nuova può essere fuori viewport (catalogo ~330 voci,
     // ListView virtualizzata): la ricerca è l'unico modo di vederla.
     await cercaIngrediente(page, RUN_STAMP);
@@ -116,18 +120,34 @@ test.describe('PAIRING due dispositivi', () => {
         .getByRole('button', { name: /^Sincronizzazione/ })
         .first()
         .click({ timeout: 20_000 });
-      const righe = await page.locator('flt-semantics').allTextContents();
+      // Il pannello è montato quando la riga Upload è nell'albero: senza
+      // quest'attesa `allTextContents` legge la transizione di route e torna
+      // vuoto — è lo "STATO SYNC AL FALLIMENTO: []" dei run del 04-05/08.
+      await expect(
+        page.locator('flt-semantics').filter({ hasText: /Upload/ }).first(),
+      ).toBeVisible({ timeout: 15_000 });
+      // Gli spazi vanno normalizzati: la ListTile fonde titolo e valore in un
+      // nodo unico separandoli con un a capo ("Upload\nInattivo"), e il
+      // messaggio d'errore finisce spezzato su più righe proprio dove serve
+      // leggerlo d'un fiato.
+      const righe = (await page.locator('flt-semantics').allTextContents()).map(
+        (t) => t.replace(/\s+/g, ' ').trim(),
+      );
       await tornaAllaShell(page);
-      // Solo i nodi FOGLIA (i valori): i contenitori concatenano l'intera
-      // schermata e nascondono proprio il dato che serve, l'orario
-      // dell'ultima sincronizzazione.
-      const valori = righe
-        .map((t) => t.trim())
-        .filter((t) =>
-          /^(\d{2}\/\d{2} \d{2}:\d{2}|Mai|Inattivo|In corso…?|Connesso|Offline|Connessione…)$/.test(t),
-        );
+      // Niente ancore ^valore$: le ListTile FONDONO titolo e valore in un nodo
+      // unico ("Upload Inattivo", "Ultima sincronizzazione 05/08 10:23"),
+      // quindi nessuna foglia è mai esattamente "Inattivo" e il filtro
+      // ancorato tornava [] su ogni run. Si tengono i nodi CORTI che
+      // contengono un token di stato: i contenitori concatenano l'intera
+      // schermata e superano il tetto di lunghezza.
+      const valori = righe.filter(
+        (t) =>
+          t.length > 0 &&
+          t.length <= 60 &&
+          /(Connesso|Offline|Connessione|Inattivo|In corso|Mai|\d{2}\/\d{2} \d{2}:\d{2})/.test(t),
+      );
       const errore = righe.find((t) => /Exception|Errore|error/i.test(t));
-      return [...valori, errore ? `ERRORE: ${errore.slice(0, 120)}` : '']
+      return [...new Set(valori), errore ? `ERRORE: ${errore.slice(0, 120)}` : '']
         .filter(Boolean)
         .join(' | ');
     } catch (e) {
@@ -135,7 +155,12 @@ test.describe('PAIRING due dispositivi', () => {
     }
   }
 
-  async function diagnosticaRiga(page: Page, nome: string, dove: string) {
+  async function diagnosticaRiga(
+    page: Page,
+    nome: string,
+    dove: string,
+    mittente?: Page,
+  ) {
     try {
       await expect(semAny(page, nome).first()).toBeVisible({ timeout: 60_000 });
       return;
@@ -147,7 +172,12 @@ test.describe('PAIRING due dispositivi', () => {
     // (ultima sincronizzazione vecchia di minuti, nessun errore) — due guasti
     // che dopo un reload sono indistinguibili, ed è il motivo per cui il
     // 04/08/2026 la diagnosi ha oscillato.
+    // Per gli assert cross-device si legge anche lo stato del MITTENTE: un
+    // verdetto "SCRITTURA/SYNC" senza sapere se chi ha scritto stava ancora
+    // caricando è quello che il 04/08 ha fatto cercare il bug dal lato
+    // sbagliato (la riga era solo in coda dietro l'upload dell'import FR-36).
     const sync = await statoSync(page);
+    const syncMittente = mittente ? await statoSync(mittente) : null;
     await page.reload({ waitUntil: 'load', timeout: 90_000 });
     await enableSemantics(page);
     await cercaIngrediente(page, RUN_STAMP);
@@ -163,10 +193,13 @@ test.describe('PAIRING due dispositivi', () => {
     }
     throw new Error(
       `"${nome}" non è comparso ${dove} senza reload. ` +
-        `STATO SYNC AL FALLIMENTO: [${sync}]. ` +
+        `STATO SYNC DI CHI LEGGE: [${sync}]. ` +
+        (syncMittente !== null
+          ? `STATO SYNC DI CHI HA SCRITTO: [${syncMittente}]. `
+          : '') +
         (dopoReload
           ? 'DOPO IL RELOAD C\'È: la scrittura era andata a buon fine, la UI era stantia → bug di REATTIVITÀ (stream che non ri-emette).'
-          : 'DOPO IL RELOAD NON C\'È: la riga non è mai stata scritta o non è sincronizzata → bug di SCRITTURA/SYNC.'),
+          : 'DOPO IL RELOAD NON C\'È: la riga non è arrivata al server (upload del mittente in coda/bloccato) o chi legge non applica checkpoint → bug di SCRITTURA/SYNC, da giudicare con i due stati qui sopra.'),
     );
   }
 
@@ -189,48 +222,77 @@ test.describe('PAIRING due dispositivi', () => {
   }
 
   /**
-   * Attende che la coda di upload del device sia VUOTA, leggendola dalla
-   * schermata Impostazioni → Sincronizzazione (riga "Upload" = "Inattivo").
+   * Attende che il device abbia FINITO di spingere righe verso Supabase,
+   * misurandolo sulla RETE: nessuna scrittura REST (POST/PATCH/DELETE su
+   * `/rest/v1/`) per `quiete` ms consecutivi.
    *
-   * ⚠️ Serve perché `waitForRecipeImport` prova solo che l'import ha finito di
-   * SCRIVERE in locale: la coda di upload continua a drenare ~30.000 righe per
-   * minuti dopo. E PowerSync non applica un checkpoint finché la coda locale
-   * non è vuota (deve prima ritrovarci dentro le proprie scritture), quindi
-   * fino ad allora nessuna modifica di questo device può comparire sull'altro.
-   * Senza questo punto di sincronizzazione SM-16 accusa la reattività per un
-   * problema di volume che nell'uso reale non esiste (coda vuota → pochi
-   * secondi).
+   * ⚠️ Serve perché un profilo vergine — cioè A, per costruzione — importa il
+   * batch FR-36 (~30.000 righe) e poi le carica per minuti. PowerSync non
+   * applica un checkpoint finché la coda locale non è vuota (deve prima
+   * ritrovarci dentro le proprie scritture), quindi fino ad allora nessuna
+   * modifica di questo device può comparire sull'altro. Senza questo punto di
+   * sincronizzazione SM-16 accusa la reattività per un problema di volume che
+   * nell'uso reale non esiste (coda vuota → pochi secondi).
+   *
+   * ⚠️ Da solo NON basta, e va usato SEMPRE dopo `waitForRecipeImport`: il
+   * silenzio di rete è ambiguo — significa "ho finito di caricare" *oppure*
+   * "non ho ancora cominciato". Durante la prima fase dell'import FR-36 (~134 s
+   * di sole scritture locali, worker SQLite saturo) le scritture REST sono
+   * poche o nulle, quindi questo gate passa in 30 s e consegna al test
+   * un'app impallata: il run del 05/08 è morto proprio lì, con il form
+   * ingrediente aperto e il nome già digitato che non riusciva a salvare in
+   * 15 s. Prima si prova che l'import ha finito di SCRIVERE, poi che la coda
+   * ha finito di CARICARE.
+   *
+   * ⚠️⚠️ NON leggere questo stato dal pannello Impostazioni → Sincronizzazione:
+   * due run consecutivi (04 e 05/08/2026) ci hanno lasciato un FALSO VERDE.
+   * Prima perché `filter({ hasText: /Upload/ })` aggancia anche i contenitori,
+   * che concatenano l'intera schermata, e `.toContain('Inattivo')` matchava
+   * l'"Inattivo" della riga DOWNLOAD con l'upload ancora in corso. Poi perché,
+   * letta correttamente, la riga Upload lampeggia comunque su "Inattivo" tra
+   * un batch HTTP e l'altro: il gate passava nella pausa e una riconferma a
+   * 4 s non bastava a vederlo (prova dai tempi: SM-16 fallito in 3,6 min, di
+   * cui ~140 s di sola diagnosi — i due gate erano durati una manciata di
+   * secondi mentre l'import di A, che da solo scrive per ~134 s, era in pieno
+   * svolgimento). Il flag `uploading` dell'SDK descrive il singolo batch, non
+   * la coda: come oracolo di "ho finito" non è affidabile. La rete sì.
    */
-  async function attendiCodaVuota(page: Page, timeout = 420_000) {
-    await page.getByRole('button', { name: 'Impostazioni' }).first().click();
-    await page
-      .getByRole('button', { name: /^Sincronizzazione/ })
-      .first()
-      .click({ timeout: 20_000 });
-    // `allTextContents()` invece di `first().textContent()`: la riga Upload
-    // può essere esposta come nodo unico ("Upload Inattivo") o come titolo e
-    // valore separati, e in quel secondo caso leggere solo il primo nodo
-    // restituisce "Upload" per sempre. (Nota: qui mancava un `await` sul
-    // `.count()` — una Promise è sempre truthy, quindi il ramo di fallback non
-    // veniva mai preso: trovato da `tsc --noEmit`, che vale la pena lanciare
-    // su questa suite.)
-    await expect
-      .poll(
-        async () => {
-          const testi = await page
-            .locator('flt-semantics')
-            .filter({ hasText: /Upload/ })
-            .allTextContents();
-          return testi.join(' ');
-        },
-        {
-          message: 'la coda di upload non si è svuotata',
-          timeout,
-          intervals: [2000, 5000, 10_000],
-        },
-      )
-      .toContain('Inattivo');
-    await tornaAllaShell(page);
+  // 480 s per device: due gate in sequenza devono stare DENTRO il timeout del
+  // caso (1500 s) lasciando spazio a creazione + diagnosi, altrimenti scade
+  // prima Playwright e il messaggio esplicito qui sotto non viene mai stampato
+  // — si perde esattamente l'informazione per cui il gate esiste.
+  async function attendiCodaVuota(
+    s: Session,
+    quiete = 30_000,
+    timeout = 480_000,
+  ) {
+    const scritture = () =>
+      s.responses.filter(
+        (r) =>
+          r.url.includes('/rest/v1/') &&
+          !r.url.includes('/rpc/') &&
+          r.method !== 'GET',
+      ).length;
+
+    const scadenza = Date.now() + timeout;
+    let ultimo = scritture();
+    let fermoDa = Date.now();
+    while (Date.now() < scadenza) {
+      await s.page.waitForTimeout(2000);
+      const ora = scritture();
+      if (ora !== ultimo) {
+        ultimo = ora;
+        fermoDa = Date.now();
+        continue;
+      }
+      if (Date.now() - fermoDa >= quiete) return;
+    }
+    throw new Error(
+      `la coda di upload non si è fermata entro ${timeout / 1000}s ` +
+        `(${ultimo} scritture REST osservate, ultima ${Math.round(
+          (Date.now() - fermoDa) / 1000,
+        )}s fa)`,
+    );
   }
 
   /** Cerca nel catalogo ingredienti (la riga può essere fuori viewport). */
@@ -318,15 +380,39 @@ test.describe('PAIRING due dispositivi', () => {
     // cross-device può arrivare — e un fallimento qui accuserebbe la
     // reattività per un problema di volume. Nell'uso reale la coda è vuota e
     // la propagazione è di pochi secondi.
-    test.setTimeout(900_000);
+    // 1800 s: ora che i gate misurano DAVVERO le due fasi, l'import (~134 s a
+    // device, con due app sulla stessa macchina) e il drenaggio di ~30k righe
+    // via HTTP occupano da soli diversi minuti. I 900 s originali bastavano
+    // solo finché il gate falso-passava in pochi secondi.
+    test.setTimeout(1_800_000);
     await tornaAllaShell(a.page);
-    // NON si aspetta la fine dell'import ricette (`waitForRecipeImport`): in
-    // una run a due context ci sono DUE app che importano ~30k righe sulla
-    // stessa macchina e quel passo diventa fragile (fallito a 420 s il
-    // 04/08/2026) senza aggiungere garanzie. Il gate che serve davvero è la
-    // coda di upload vuota, che si legge direttamente qui sotto.
-    await attendiCodaVuota(a.page);
-    await attendiCodaVuota(b.page);
+    // DUE gate in sequenza, per le due fasi distinte del carico di primo
+    // avvio — servono entrambi, ed è la lezione dei run del 04-05/08:
+    //  1. `waitForRecipeImport` prova che l'import ha finito di SCRIVERE in
+    //     locale. Era stato tolto il 04/08 ("fragile, senza aggiungere
+    //     garanzie") lasciando solo il gate sulla coda: sbagliato, perché
+    //     durante quella fase le scritture REST sono poche e il gate sulla
+    //     coda passa nel silenzio di rete, consegnando al test un'app col
+    //     worker SQLite saturo (il 05/08 il form ingrediente non è riuscito a
+    //     salvare in 15 s, col nome già digitato a schermo).
+    //  2. `attendiCodaVuota` prova che la coda ha finito di CARICARE — finché
+    //     è piena PowerSync non applica checkpoint, quindi nessun ping
+    //     cross-device può arrivare.
+    // ⚠️ L'import si aspetta SOLO su A, e non è un'ottimizzazione: su B non
+    // avviene proprio. Dopo il redeem la membership di B punta all'household
+    // di A, quindi `stillCurrent()` in main.dart è falso e l'INTERA catena
+    // seed/import viene saltata ("l'import per il NUOVO household parte al
+    // prossimo avvio"). Le ricette arrivano a B solo in sync-down, cioè dopo
+    // che A ha importato *e* caricato ~30k righe: metterci un gate sopra
+    // significa aspettare la catena più lenta del sistema, ed è CIRCOLARE col
+    // gate sulla coda che viene subito dopo. È così che questo passo è morto a
+    // 600 s (05/08) — e a 420 s il 04/08, che è il motivo per cui era stato
+    // tolto del tutto invece che ristretto ad A.
+    await waitForRecipeImport(a.page, 600_000);
+    // Ordine obbligato: prima si svuota la coda di A (finché è piena PowerSync
+    // non applica checkpoint e B non può ricevere nulla), poi quella di B.
+    await attendiCodaVuota(a);
+    await attendiCodaVuota(b);
     // B resta sul catalogo con la ricerca attiva sul RUN_STAMP condiviso dai
     // nomi QA: la riga nuova deve COMPARIRE da sola.
     await cercaIngrediente(b.page, RUN_STAMP);
@@ -334,11 +420,11 @@ test.describe('PAIRING due dispositivi', () => {
     // A → B (BT-54 andata; il caso "devo refreshare la pagina" del 04/08
     // fallirebbe QUI, non in SM-15).
     await creaIngrediente(a.page, ing2);
-    await diagnosticaRiga(b.page, ing2, "sull'altro device (A→B)");
+    await diagnosticaRiga(b.page, ing2, "sull'altro device (A→B)", a.page);
 
     // B → A (ritorno): l'upload di B e la reattività di A.
     await creaIngrediente(b.page, ing3);
     await cercaIngrediente(a.page, RUN_STAMP);
-    await diagnosticaRiga(a.page, ing3, "sull'altro device (B→A)");
+    await diagnosticaRiga(a.page, ing3, "sull'altro device (B→A)", b.page);
   });
 });

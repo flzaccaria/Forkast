@@ -140,4 +140,51 @@ void main() {
       expect(h, matches(RegExp(r'^[0-9a-f]{16}$')));
     });
   });
+
+  group('staleManualIngredientIds', () {
+    GeneratedListRow row(String id, double? qty, {bool isQb = false}) =>
+        GeneratedListRow(
+            ingredientId: id, unit: 'g', isQb: isQb, qty: qty);
+
+    Set<String> stale(Map<String, double?> before, List<GeneratedListRow> now) =>
+        staleManualIngredientIds(previousQty: before, current: now);
+
+    test('quantità invariata: nulla da azzerare (FR-21 vale ancora)', () {
+      expect(stale({'a': 500}, [row('a', 500)]), isEmpty);
+    });
+
+    test('fabbisogno cresciuto: la spunta non descrive più la spesa', () {
+      expect(stale({'a': 500}, [row('a', 1000)]), {'a'});
+    });
+
+    test('fabbisogno calato: la spunta resta valida', () {
+      expect(stale({'a': 1000}, [row('a', 500)]), isEmpty);
+    });
+
+    test('ingrediente comparso ora: nasce non spuntato', () {
+      expect(stale({}, [row('a', 500)]), {'a'});
+    });
+
+    test('ingrediente uscito dalla lista: la spunta orfana si pulisce', () {
+      expect(stale({'a': 500}, const []), {'a'});
+    });
+
+    test('diventato q.b.: nessun fabbisogno numerico in più', () {
+      expect(stale({'a': 500}, [row('a', null, isQb: true)]), isEmpty);
+    });
+
+    test('era q.b. e ora ha una quantità: va ricomprato', () {
+      expect(stale({'a': null}, [row('a', 300)]), {'a'});
+    });
+
+    test('resta q.b.: invariato', () {
+      expect(stale({'a': null}, [row('a', null, isQb: true)]), isEmpty);
+    });
+
+    test('drift binario non conta come crescita', () {
+      // Stesso motivo del ceil fuzzy di roundForUnit: senza tolleranza una
+      // rigenerazione qualunque azzererebbe una spunta valida.
+      expect(stale({'a': 0.3}, [row('a', 0.1 + 0.2)]), isEmpty);
+    });
+  });
 }

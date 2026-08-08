@@ -123,6 +123,64 @@ void main() {
     });
   });
 
+  // Difetto segnalato l'08/08/2026: il piatto "Barbeque" portava
+  // `Peperoni,250` — 250 **grammi** scritti addosso a un ingrediente che il
+  // catalogo conta a **pezzi**. Nulla lo intercettava: unità e ingrediente
+  // erano entrambi validi, e il numero è plausibile finché non lo si legge
+  // insieme all'unità. In lista diventava "250 pz di peperoni", e la stessa
+  // svista era su Zucchine, Melanzane e Lasagne.
+  //
+  // La sentinella guarda solo il verso `pz`, ed è deliberata: nell'altro verso
+  // (una quantità piccola su un ingrediente in grammi — `Carote,2` per dire
+  // "2 carote") nessuna soglia separa l'errore dal legittimo, perché 2 g di
+  // zenzero grattugiato è una quantità vera. Quei casi si trovano a occhio;
+  // questo no, e infatti è sopravvissuto.
+  group('seed integrity — quantità coerenti con l\'unità', () {
+    final unitByName = {for (final r in ingredients) r.name: r.unit};
+
+    // Soglia volutamente LARGA: separa l'errore di unità (250, 500) dal
+    // conteggio grande ma vero. Margine misurato sugli asset committati — il
+    // massimo legittimo è 8 nel seed piatti e 40 nel batch FR-36 (40 fiori di
+    // zucca). Non è un limite di ricetta: se un batch futuro ne supera 50 per
+    // davvero, si alza la soglia dopo aver *guardato* la riga.
+    const maxPezzi = 50;
+
+    List<String> troppiPezzi(
+      Iterable<({String dish, String ingredient, String qty})> rows,
+    ) {
+      final bad = <String>[];
+      for (final r in rows) {
+        if (unitByName[r.ingredient] != Unit.pezzo.dbValue) continue;
+        final q = double.tryParse(r.qty);
+        if (q != null && q > maxPezzi) {
+          bad.add('${r.dish} -> ${r.ingredient}: ${r.qty} pz');
+        }
+      }
+      return bad;
+    }
+
+    test('seed piatti: nessuna quantità in grammi su un ingrediente a pezzi', () {
+      final bad = troppiPezzi(mapping.map(
+          (m) => (dish: m.dish, ingredient: m.ingredient, qty: m.qty)));
+      expect(bad, isEmpty,
+          reason: 'quantità incompatibili con unità "pz" '
+              '(probabilmente grammi): $bad');
+    });
+
+    test('batch FR-36: nessuna quantità in grammi su un ingrediente a pezzi', () {
+      // `quantita_origine` è nelle dosi della ricetta, non in base 4: il
+      // riscalo divide per `dosi_per`, quindi il grezzo è il valore più alto
+      // possibile e il controllo qui è il più severo dei due.
+      final rows = parseRecipeImportIngredientsCsv(
+          _read('assets/import_ricette_ingredienti.csv'));
+      final bad = troppiPezzi(rows.map((r) =>
+          (dish: r.recipeSeedKey, ingredient: r.ingredient, qty: r.rawQty)));
+      expect(bad, isEmpty,
+          reason: 'quantità incompatibili con unità "pz" '
+              '(rivedi piece_weights in tool/gz_mapping.json): $bad');
+    });
+  });
+
   // FR-36: the curated recipe-import batch (a *separate* asset pair from the
   // run-once seed above) must be valid before it can reach a device. The
   // importer's own validator is the oracle, so this group can never drift from
@@ -219,16 +277,20 @@ List<_Dish> _parseDishes(String csv) {
 }
 
 class _Mapping {
-  _Mapping(this.dish, this.ingredient);
+  _Mapping(this.dish, this.ingredient, this.qty);
   final String dish;
   final String ingredient;
+
+  /// Quantità grezza (vuota = q.b.), tenuta com'è per poterla citare nell'errore.
+  final String qty;
 }
 
 List<_Mapping> _parseMapping(String csv) {
   final rows = _dataRows(csv);
   return [
     for (final parts in rows)
-      if (parts.length >= 2) _Mapping(parts[0], parts[1]),
+      if (parts.length >= 2)
+        _Mapping(parts[0], parts[1], parts.length >= 3 ? parts[2] : ''),
   ];
 }
 
