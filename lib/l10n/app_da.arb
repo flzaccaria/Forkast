@@ -194,6 +194,7 @@
   "syncInProgress": "I gang…",
   "syncIdle": "Inaktiv",
   "syncLastError": "Sidste fejl",
+  "syncDiagnostics": "Reaktivitetsdiagnostik",
   "syncOfflineNote": "Appen virker også offline: ændringer forbliver på enheden og synkroniseres, når netværket er tilbage.",
 
   "deleteDishTitle": "Slet denne ret?",

@@ -642,6 +642,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get syncLastError => 'Ultimo errore';
 
   @override
+  String get syncDiagnostics => 'Diagnostica reattività';
+
+  @override
   String get syncOfflineNote =>
       'L\'app funziona anche offline: le modifiche restano sul dispositivo e si sincronizzano appena torna la rete.';
 

@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_sqlite_async/drift_sqlite_async.dart';
 import 'package:powersync/powersync.dart' show PowerSyncDatabase, SyncStatus;
 
+import 'sync_diagnostics.dart';
 import 'sync_notify_policy.dart';
 import 'tables/household.dart';
 import 'tables/membership.dart';
@@ -89,6 +90,11 @@ class AppDatabase extends _$AppDatabase {
     return db.updates.listen((event) {
       final updates = mapPowerSyncTables(event.tables, knownTables);
       if (updates.isNotEmpty) {
+        // Diagnostica (volatile, visibile in Impostazioni → Sincronizzazione):
+        // serve a sapere SE l'evento è arrivato, prima di chiedersi perché lo
+        // schermo non si aggiorna. Vedi `SyncDiagnostics`.
+        SyncDiagnostics.instance
+            .recordBridge(updates.map((u) => u.table));
         notifyUpdates(updates);
       }
     });
@@ -185,6 +191,7 @@ class AppDatabase extends _$AppDatabase {
       _pendingFallback?.cancel();
       _pendingFallback = null;
       lastNotified = DateTime.now();
+      SyncDiagnostics.instance.recordFallback();
       notifyUpdates(allUpdates);
     }
 

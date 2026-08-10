@@ -194,6 +194,7 @@
   "syncInProgress": "In progress…",
   "syncIdle": "Idle",
   "syncLastError": "Last error",
+  "syncDiagnostics": "Reactivity diagnostics",
   "syncOfflineNote": "The app works offline too: changes stay on the device and sync when the network is back.",
 
   "deleteDishTitle": "Delete this dish?",

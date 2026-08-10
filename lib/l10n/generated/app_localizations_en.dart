@@ -634,6 +634,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncLastError => 'Last error';
 
   @override
+  String get syncDiagnostics => 'Reactivity diagnostics';
+
+  @override
   String get syncOfflineNote =>
       'The app works offline too: changes stay on the device and sync when the network is back.';
 

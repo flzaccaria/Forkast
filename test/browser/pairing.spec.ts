@@ -135,7 +135,19 @@ test.describe('PAIRING due dispositivi', () => {
           /(Connesso|Offline|Connessione|Inattivo|In corso|Mai|\d{2}\/\d{2} \d{2}:\d{2})/.test(t),
       );
       const errore = righe.find((t) => /Exception|Errore|error/i.test(t));
-      return [...new Set(valori), errore ? `ERRORE: ${errore.slice(0, 120)}` : '']
+      // La riga di diagnostica reattività si prende A PARTE: è più lunga del
+      // tetto di 60 caratteri qui sopra e non contiene nessun token di stato,
+      // quindi il filtro la scarterebbe proprio nel run in cui serve. Si
+      // sceglie il nodo PIÙ CORTO che la contiene, per la stessa ragione degli
+      // altri: i contenitori concatenano l'intera schermata.
+      const diagnostica = righe
+        .filter((t) => /Bridge \d+/.test(t))
+        .sort((a, b) => a.length - b.length)[0];
+      return [
+        ...new Set(valori),
+        diagnostica ? `DIAGNOSTICA: ${diagnostica.slice(0, 220)}` : '',
+        errore ? `ERRORE: ${errore.slice(0, 120)}` : '',
+      ]
         .filter(Boolean)
         .join(' | ');
     } catch (e) {

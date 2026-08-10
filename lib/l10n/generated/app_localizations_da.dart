@@ -637,6 +637,9 @@ class AppLocalizationsDa extends AppLocalizations {
   String get syncLastError => 'Sidste fejl';
 
   @override
+  String get syncDiagnostics => 'Reaktivitetsdiagnostik';
+
+  @override
   String get syncOfflineNote =>
       'Appen virker også offline: ændringer forbliver på enheden og synkroniseres, når netværket er tilbage.';
 

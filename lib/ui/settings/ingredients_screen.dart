@@ -7,6 +7,7 @@ import '../../core/reparto.dart';
 import '../../core/unit.dart';
 import '../../data/database.dart';
 import '../../data/repositories/ingredient_repository.dart';
+import '../../data/sync_diagnostics.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 import '../theme.dart';
@@ -62,7 +63,14 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _repo = IngredientRepository(scope.database, scope.householdId);
-    _stream = _repo.watchAllWithUsage();
+    // Il conteggio sta nello STREAM, non nel `builder`: quest'ultimo rigira a
+    // ogni rebuild (ricerca, filtri, tema) e il numero direbbe quante volte si
+    // è ridisegnato, non quante volte la query ha ri-emesso — cioè proprio la
+    // cosa che stiamo cercando di stabilire. Vedi `SyncDiagnostics`.
+    _stream = _repo.watchAllWithUsage().map((rows) {
+      SyncDiagnostics.instance.recordIngredientEmission(rows.length);
+      return rows;
+    });
   }
 
   @override

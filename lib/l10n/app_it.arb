@@ -206,6 +206,7 @@
   "syncInProgress": "In corso…",
   "syncIdle": "Inattivo",
   "syncLastError": "Ultimo errore",
+  "syncDiagnostics": "Diagnostica reattività",
   "syncOfflineNote": "L'app funziona anche offline: le modifiche restano sul dispositivo e si sincronizzano appena torna la rete.",
 
   "deleteDishTitle": "Eliminare il piatto?",

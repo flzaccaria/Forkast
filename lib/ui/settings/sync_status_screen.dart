@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:powersync/powersync.dart';
 
+import '../../data/sync_diagnostics.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 
@@ -103,6 +104,17 @@ class _StatusView extends StatelessWidget {
             subtitle: Text(error.toString()),
           ),
         ],
+        const Divider(height: 1),
+        // Catena scrittura → notifica → ri-query → schermo, in una riga.
+        // Sta QUI e non nei log perché `debugPrint` è muto in una build web
+        // release, e perché `diagnosticaRiga` (SM-16) stampa questo pannello
+        // nel messaggio di fallimento: così i numeri arrivano da soli nel
+        // prossimo run rosso. Vedi `SyncDiagnostics`.
+        ListTile(
+          leading: const Icon(Icons.monitor_heart_outlined),
+          title: Text(l.syncDiagnostics),
+          subtitle: Text(SyncDiagnostics.instance.summary),
+        ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(

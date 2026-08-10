@@ -1162,6 +1162,12 @@ abstract class AppLocalizations {
   /// **'Ultimo errore'**
   String get syncLastError;
 
+  /// No description provided for @syncDiagnostics.
+  ///
+  /// In it, this message translates to:
+  /// **'Diagnostica reattività'**
+  String get syncDiagnostics;
+
   /// No description provided for @syncOfflineNote.
   ///
   /// In it, this message translates to:
