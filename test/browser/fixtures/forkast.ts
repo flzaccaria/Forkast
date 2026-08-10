@@ -254,6 +254,77 @@ export function textField(page: Page, index = 0): Locator {
   return page.locator('flt-semantics > input').nth(index);
 }
 
+/**
+ * Scrive il nome nel form ingrediente e salva, con **un solo** nuovo tentativo.
+ *
+ * ⚠️ **`toHaveValue` non è un oracolo valido qui, e per mesi è stato usato come
+ * tale.** Legge il valore dell'`<input>` nel DOM, non il `TextEditingController`
+ * di Flutter: quando l'input connection non è agganciata, i tasti finiscono nel
+ * DOM e il framework non li vede mai — DOM pieno, controller vuoto. È il caso
+ * che ha fatto fallire SM-16 l'08/08/2026: lo snapshot mostrava
+ * `textbox "Nome": "[QA] Curcuma 115455"` e nello stesso istante il validatore
+ * del form (`v.trim().isEmpty → required`) rifiutava il salvataggio. La guardia
+ * `toHaveValue` era passata, perché non poteva fare altro.
+ *
+ * L'unico oracolo che parla dello stato del FRAMEWORK è la chiusura del foglio:
+ * si chiude **solo** se il validatore ha letto un nome non vuoto. Quindi è
+ * quello che si aspetta, ed è quello che decide se ritentare.
+ *
+ * ⚠️ Il retry è deliberatamente **uno**, e rumoroso. Un aggancio mancato
+ * dell'input è un difetto plausibile dell'app sotto il carico di primo avvio
+ * (import FR-36 + drenaggio coda), non solo del test: se lo si nasconde in
+ * silenzio, si perde il segnale. Perciò il retry viene stampato nel log del run
+ * — e un secondo fallimento resta un FAIL, con un messaggio che dice quale dei
+ * due mondi ha il testo, invece di tirare a indovinare "nome vuoto?".
+ *
+ * [salvaLabel] e [ricercaTornata]: il foglio si chiude quando la schermata
+ * sotto — un catalogo, che ha la sua SearchBar — rientra nell'albero semantico.
+ */
+export async function scriviNomeESalva(
+  page: Page,
+  campo: Locator,
+  nome: string,
+  { attesaChiusura = 45_000 }: { attesaChiusura?: number } = {},
+): Promise<void> {
+  for (let tentativo = 1; tentativo <= 2; tentativo++) {
+    await campo.click();
+    await campo.press('ControlOrMeta+a').catch(() => {});
+    await campo.pressSequentially(nome, { delay: 20 });
+    await page.getByRole('button', { name: 'Salva' }).first().click();
+
+    const chiuso = await page
+      .getByRole('searchbox')
+      .first()
+      .waitFor({ state: 'attached', timeout: attesaChiusura })
+      .then(() => true, () => false);
+    if (chiuso) {
+      if (tentativo > 1) {
+        console.log(
+          `⚠️  scriviNomeESalva: "${nome}" salvato solo al tentativo ${tentativo}. ` +
+            'Il primo giro di tasti non è arrivato al framework (input connection ' +
+            'non agganciata): è il sintomo da tenere d\'occhio, non normalità.',
+        );
+      }
+      return;
+    }
+
+    if (tentativo === 1) {
+      console.log(
+        `⚠️  scriviNomeESalva: il foglio non si è chiuso in ${attesaChiusura} ms. ` +
+          'Ridigito il nome e riprovo una volta sola.',
+      );
+    }
+  }
+
+  const nelDom = await campo.inputValue().catch(() => '(campo non leggibile)');
+  throw new Error(
+    `il form ingrediente non si è chiuso dopo due tentativi: il validatore ` +
+      `considera il nome vuoto, mentre nel DOM il campo contiene "${nelDom}". ` +
+      'Testo nel DOM ma non nel framework = input connection Flutter non ' +
+      'agganciata (NON è un problema di sync né di scrittura).',
+  );
+}
+
 /** Escape di un nome QA (contiene `[` e `]`) per usarlo in una RegExp. */
 export function reEscape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

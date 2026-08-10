@@ -10,6 +10,7 @@ import {
   textField,
   typeInto,
   waitForRecipeImport,
+  scriviNomeESalva,
   semAny,
   qaName,
   RUN_STAMP,
@@ -77,26 +78,13 @@ test.describe('PAIRING due dispositivi', () => {
     // il foglio) — cliccarlo chiude il foglio o scrive nel posto sbagliato.
     // La searchbox ha ruolo `searchbox`, quindi `textbox` qui è il campo nome.
     const campoNome = page.getByRole('textbox').first();
-    await campoNome.click();
-    await campoNome.press('ControlOrMeta+a');
-    await campoNome.pressSequentially(nome, { delay: 20 });
-    // Prova che il testo è arrivato AL CAMPO GIUSTO: senza, un nome finito
-    // altrove si manifesta come "la riga non compare" e accusa la sync.
-    await expect(
-      campoNome,
-      'il nome non è finito nel campo del form',
-    ).toHaveValue(nome, { timeout: 10_000 });
-    await page.getByRole('button', { name: 'Salva' }).first().click();
-    // Il foglio si chiude solo se il salvataggio è andato: assert esplicito,
-    // altrimenti un nome finito nel campo sbagliato si manifesta più tardi
-    // come "la riga non compare", che accusa la sync invece del form.
-    // 30 s e non 15: il salvataggio passa dal worker SQLite, che su questo
-    // device può ancora avere del lavoro di fondo. Resta un oracolo vero (il
-    // foglio si chiude SOLO se il salvataggio è andato), solo più paziente.
-    await expect(
-      page.getByRole('searchbox'),
-      'il form ingrediente non si è chiuso: salvataggio rifiutato (nome vuoto?)',
-    ).toHaveCount(1, { timeout: 30_000 });
+    // Digitazione + salvataggio con un solo retry, e con la CHIUSURA DEL
+    // FOGLIO come oracolo (l'unico che parli dello stato del framework: il
+    // `toHaveValue` che stava qui leggeva il DOM e passava anche quando il
+    // controller di Flutter era vuoto — vedi scriviNomeESalva).
+    // 45 s e non 30: il salvataggio passa dal worker SQLite, che su questo
+    // device può ancora avere del lavoro di fondo.
+    await scriviNomeESalva(page, campoNome, nome);
     // La riga nuova può essere fuori viewport (catalogo ~330 voci,
     // ListView virtualizzata): la ricerca è l'unico modo di vederla.
     await cercaIngrediente(page, RUN_STAMP);

@@ -16,6 +16,7 @@ import {
   typeInto,
   fab,
   textField,
+  scriviNomeESalva,
   waitForRecipeImport,
 } from './fixtures/forkast';
 
@@ -186,19 +187,33 @@ test.describe('SMOKE SET', () => {
   // ─────────────────────────────────────────────────────── scrittura e upload
 
   test('SM-5 — un ingrediente creato arriva su Supabase (coda non bloccata)', async () => {
+    // Il tetto vale per TUTTO il caso, non solo per la poll in fondo: al primo
+    // avvio ogni passo qui paga il carico dell'import FR-36.
+    test.setTimeout(420_000);
     await goToTab(s.page, 'Ingredienti');
 
     const primaDelle = s.responses.length;
 
     await fab(s.page).click();
     await attendiFoglio(s.page);
-    await typeInto(textField(s.page), ingrediente);
-    await s.page.getByRole('button', { name: 'Salva' }).first().click();
+    // Stesso helper di pairing.spec.ts: i due file avevano preso strade
+    // diverse (là indurito, qui no) e il difetto che colpisce l'uno non era
+    // coperto nell'altro.
+    await scriviNomeESalva(s.page, textField(s.page), ingrediente);
 
     await cerca(s.page, RUN_STAMP);
-    await expect(s.page.getByRole('button', { name: reIngrediente }).first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // ⚠️ 90 s, e sono un TETTO, non una previsione — stessa logica della poll
+    // qui sotto. I 15 s di prima erano tarati SOTTO la latenza che il progetto
+    // stesso ha misurato e scritto in CLAUDE.md ("a newly created dish takes
+    // ~15 s to surface in the catalog while that queue runs"): su un runner CI
+    // freddo il caso falliva per costruzione, e lo ha fatto l'08/08/2026 —
+    // dove il trace mostra il salvataggio andato a buon fine 24 s prima, quindi
+    // il FAIL non riguardava né la scrittura né la coda, cioè l'invariante che
+    // questo caso esiste per proteggere.
+    await expect(
+      s.page.getByRole('button', { name: reIngrediente }).first(),
+      'la riga non è comparsa nel catalogo locale: reattività dello stream, non sync',
+    ).toBeVisible({ timeout: 90_000 });
 
     // La checklist manuale dice "guarda la tabella Supabase". Qui l'oracolo
     // equivalente e osservabile senza credenziali service-role è la POST di
@@ -213,7 +228,8 @@ test.describe('SMOKE SET', () => {
     // che nessuna operazione fatale l'ha inchiodata. Se questa attesa scade
     // davvero, il sospetto giusto resta quello originale: una scrittura
     // respinta in modo permanente che blocca tutte le successive.
-    test.setTimeout(420_000);
+    // (Il `test.setTimeout(420_000)` corrispondente è in cima al caso: serve
+    // anche ai passi precedenti, che al primo avvio pagano lo stesso carico.)
     await expect
       .poll(
         () =>

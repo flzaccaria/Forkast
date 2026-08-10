@@ -53,6 +53,11 @@ Prima di dare colpa al codice, conferma che il browser serve la build nuova:
 
 Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima di testare le feature.
 
+⚠️ **Tarature: due lezioni del run #25 (08/08/2026, 8 PASS · 2 FAIL · 9 SKIP).** Nessuno dei due FAIL era il bug che il messaggio d'errore indicava, e in `mode: 'serial'` sono bastati a lasciare 9 casi **non eseguiti** — non verdi, ignoti.
+
+- **Un'attesa non può stare sotto un costo già misurato.** SM-5 verificava in 15 s la comparsa della riga nel catalogo, mentre CLAUDE.md documenta ~15 s di latenza proprio mentre la coda di primo avvio drena: falliva per costruzione su un runner freddo. Il trace lo dimostra — il salvataggio era andato **24 s prima** (il click sulla searchbox, che esiste solo a foglio chiuso, ha atteso 24,3 s), quindi né la scrittura né la coda — cioè l'invariante che SM-5 protegge — erano in discussione. Ora è un tetto di 90 s, come già fa la poll sull'upload nello stesso caso.
+- **`toHaveValue` non prova che Flutter abbia ricevuto il testo.** SM-16 aveva una guardia esplicita sul valore del campo: è passata, e subito dopo il salvataggio è stato rifiutato per "nome vuoto" con lo snapshot che mostrava il nome scritto. Legge il DOM, non il `TextEditingController`: quando l'input connection non si aggancia i due divergono. L'unico oracolo sullo stato del framework è la **conseguenza** (il foglio si chiude solo se il validatore ha letto un nome). Vedi `scriviNomeESalva()` in `fixtures/forkast.ts`, ora condiviso fra `smoke.spec.ts` e `pairing.spec.ts` — i due file avevano preso strade diverse e l'indurimento era finito in uno solo.
+
 ### Versione automatizzata dello smoke set
 
 Lo SMOKE SET esiste anche come suite Playwright in **[`test/browser/`](../test/browser/)** — stessi 14 ID nei
