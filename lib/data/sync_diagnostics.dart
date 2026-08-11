@@ -76,18 +76,27 @@ class SyncDiagnostics {
     lastIngredientRowCount = rowCount;
   }
 
-  static String _hms(DateTime? t) {
+  /// "quanto tempo fa", non l'ora del muro.
+  ///
+  /// ⚠️ Deliberato: un `hh:mm:ss` obbliga chi legge — umano o test — a
+  /// confrontarlo con un altro orologio, e i due non coincidono (l'app formatta
+  /// in ora locale, il runner CI gira in UTC). Al primo run con la diagnostica
+  /// (10/08/2026) è servito esattamente questo dato — "lo stream ha ri-emesso
+  /// **1 s fa**" — per stabilire che la UI era viva; con l'ora assoluta la
+  /// deduzione dipendeva da un fuso che nessuno aveva verificato.
+  static String _ago(DateTime? t) {
     if (t == null) return 'mai';
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+    return '${DateTime.now().difference(t).inSeconds}s fa';
   }
 
   /// Riga unica, compatta, pensata per essere letta d'un fiato in un messaggio
   /// di fallimento. L'ordine segue la catena: bridge → fallback → schermo.
+  /// Il formato è anche PARSATO da `diagnosticaRiga` (SM-16) per emettere un
+  /// verdetto: cambiandolo, aggiorna anche la regexp lì.
   String get summary =>
-      'Bridge $bridgeEvents (ing $bridgeIngredientEvents, ult ${_hms(lastBridgeIngredientAt)}'
+      'Bridge $bridgeEvents (ing $bridgeIngredientEvents, ult ${_ago(lastBridgeIngredientAt)}'
       '${lastBridgeTables.isEmpty ? '' : ' [$lastBridgeTables]'}) · '
-      'Fallback $fallbackNotifies (ult ${_hms(lastFallbackAt)}) · '
+      'Fallback $fallbackNotifies (ult ${_ago(lastFallbackAt)}) · '
       'Catalogo $ingredientEmissions emissioni '
-      '(ult ${_hms(lastIngredientEmissionAt)}, $lastIngredientRowCount righe)';
+      '(ult ${_ago(lastIngredientEmissionAt)}, $lastIngredientRowCount righe)';
 }

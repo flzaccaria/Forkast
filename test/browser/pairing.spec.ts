@@ -197,9 +197,57 @@ test.describe('PAIRING due dispositivi', () => {
         (syncMittente !== null
           ? `STATO SYNC DI CHI HA SCRITTO: [${syncMittente}]. `
           : '') +
-        (dopoReload
-          ? 'DOPO IL RELOAD C\'È: la scrittura era andata a buon fine, la UI era stantia → bug di REATTIVITÀ (stream che non ri-emette).'
-          : 'DOPO IL RELOAD NON C\'È: la riga non è arrivata al server (upload del mittente in coda/bloccato) o chi legge non applica checkpoint → bug di SCRITTURA/SYNC, da giudicare con i due stati qui sopra.'),
+        verdetto(sync, dopoReload),
+    );
+  }
+
+  /**
+   * Verdetto sul guasto, dedotto dalla diagnostica invece che dal reload.
+   *
+   * ⚠️ **"dopo il reload c'è" NON prova che la UI fosse stantia**, ed è
+   * l'errore che questo verdetto faceva fino al 10/08/2026. Il percorso di
+   * reload consuma da solo fino a ~150 s (fino a 90 s di `page.reload` + 60 s
+   * di nuova attesa): in quella finestra una riga che semplicemente non era
+   * ancora arrivata fa in tempo ad arrivare, e il caso concludeva "bug di
+   * REATTIVITÀ" per un problema di sync. È successo nel run #27, dove la
+   * diagnostica allegata allo stesso messaggio diceva il contrario: il
+   * catalogo di chi leggeva aveva ri-emesso 56 volte, l'ultima 1 s prima, e
+   * restituiva 334 righe contro le 335 di chi aveva scritto — stream vivo,
+   * riga assente dal database.
+   *
+   * La regola giusta è quella: se lo stream ha ri-emesso di recente e la riga
+   * non c'era, la UI era viva e il dato mancava. Vedi `SyncDiagnostics`.
+   */
+  function verdetto(sync: string, dopoReload: boolean): string {
+    const m = /Catalogo (\d+) emissioni \(ult (\d+)s fa, (-?\d+) righe\)/.exec(sync);
+    if (m) {
+      const [, emissioni, secondiFa, righe] = m;
+      if (Number(emissioni) > 0 && Number(secondiFa) <= 30) {
+        return (
+          `VERDETTO: bug di SYNC, non di reattività. Lo stream del catalogo di chi legge ` +
+          `ha ri-emesso ${emissioni} volte (l'ultima ${secondiFa}s fa) restituendo ${righe} righe: ` +
+          'la UI era viva e ri-queryava, la riga NON era nel suo database. ' +
+          (dopoReload
+            ? 'È comparsa dopo il reload solo perché quel percorso costa fino a ~150 s, ' +
+              'durante i quali il download è proseguito — non perché la UI fosse stantia.'
+            : 'Non è comparsa nemmeno dopo il reload.') +
+          ' Guarda il campo Download di chi legge e il contatore `ing` del bridge.'
+        );
+      }
+      return (
+        `VERDETTO: bug di REATTIVITÀ. Lo stream del catalogo di chi legge è FERMO ` +
+        `(${emissioni} emissioni, ultima ${secondiFa}s fa): la notifica non fa ripartire la query. ` +
+        'Confronta il contatore Bridge `ing`: se è cresciuto, la notifica arrivava e si è persa ' +
+        'nell\'invalidazione di drift.'
+      );
+    }
+    // Nessuna diagnostica leggibile: si dichiara l'incertezza invece di
+    // dedurre dal reload, che è proprio la deduzione sbagliata.
+    return (
+      'VERDETTO NON CONCLUDIBILE: la riga "Diagnostica reattività" non è stata letta dal pannello ' +
+      `(dopo il reload la riga ${dopoReload ? "C'È" : 'NON c\'è'}). ` +
+      'Senza quei contatori il reload NON distingue "UI stantia" da "arrivata nel frattempo": ' +
+      'apri Impostazioni → Sincronizzazione a mano e leggi Bridge/Fallback/Catalogo.'
     );
   }
 
@@ -292,6 +340,62 @@ test.describe('PAIRING due dispositivi', () => {
         `(${ultimo} scritture REST osservate, ultima ${Math.round(
           (Date.now() - fermoDa) / 1000,
         )}s fa)`,
+    );
+  }
+
+  /**
+   * Attende che il device abbia finito di SCARICARE.
+   *
+   * Il terzo gate, e mancava: `attendiCodaVuota` guarda le scritture REST,
+   * cioè l'UPLOAD, e non dice niente sul download. Nel run #27 B è arrivato
+   * all'assert cross-device mentre stava ancora scaricando il bucket bulk
+   * (`dish_ingredient`, ~27.6k righe): in tutta la sessione aveva ricevuto UN
+   * solo evento di bridge su `ingredient`, dieci minuti prima, e la riga nuova
+   * non era ancora nel suo database. Senza questo gate il caso misura il
+   * volume del bucket, non la reattività — lo stesso errore che i commenti
+   * qui sopra descrivono per le altre due fasi.
+   *
+   * Si apre il pannello UNA volta e si osserva la riga Download in loco: farlo
+   * con `statoSync` significherebbe navigare avanti e indietro a ogni giro.
+   */
+  async function attendiDownloadFermo(
+    page: Page,
+    quiete = 15_000,
+    timeout = 900_000,
+  ) {
+    await page.getByRole('button', { name: 'Impostazioni' }).first().click();
+    await page
+      .getByRole('button', { name: /^Sincronizzazione/ })
+      .first()
+      .click({ timeout: 20_000 });
+    const riga = page
+      .locator('flt-semantics')
+      .filter({ hasText: /^Download / })
+      .last();
+    await expect(riga, 'il pannello Sincronizzazione non si è aperto').toBeVisible({
+      timeout: 15_000,
+    });
+
+    const scadenza = Date.now() + timeout;
+    let fermoDa: number | null = null;
+    while (Date.now() < scadenza) {
+      const testo = (await riga.textContent())?.replace(/\s+/g, ' ') ?? '';
+      if (/Inattivo/.test(testo)) {
+        fermoDa ??= Date.now();
+        if (Date.now() - fermoDa >= quiete) {
+          await tornaAllaShell(page);
+          return;
+        }
+      } else {
+        fermoDa = null;
+      }
+      await page.waitForTimeout(2000);
+    }
+    await tornaAllaShell(page);
+    throw new Error(
+      `il download non si è fermato entro ${timeout / 1000}s: il device sta ancora ` +
+        'ricevendo il bucket bulk, quindi qualunque assert cross-device qui misura ' +
+        'il volume del batch FR-36, non la reattività.',
     );
   }
 
@@ -413,6 +517,11 @@ test.describe('PAIRING due dispositivi', () => {
     // non applica checkpoint e B non può ricevere nulla), poi quella di B.
     await attendiCodaVuota(a);
     await attendiCodaVuota(b);
+    // Terzo gate: B deve aver finito di SCARICARE. I due sopra guardano
+    // l'upload e non dicono nulla sul download — è il buco che ha fatto
+    // fallire il run #27 (B in mezzo al bucket bulk, riga nuova non ancora nel
+    // suo database, verdetto "reattività" per un problema di volume).
+    await attendiDownloadFermo(b.page);
     // B resta sul catalogo con la ricerca attiva sul RUN_STAMP condiviso dai
     // nomi QA: la riga nuova deve COMPARIRE da sola.
     await cercaIngrediente(b.page, RUN_STAMP);
