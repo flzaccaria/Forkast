@@ -45,7 +45,7 @@ import 'seed_catalog.dart' show SeedRow, parseSeedCsv;
 // dishes (`dishSeedKey`), so a recipe named like an already-seeded dish resolves
 // onto that row instead of duplicating it — enforced by the slug check in
 // [buildRecipeImportPlan] and cross-checked in seed_integrity_test.
-import 'seed_dishes.dart' show portataSort;
+import 'seed_dishes.dart' show existingDishSeedKeys, portataSort;
 
 /// Raised when the import CSVs are internally inconsistent or reference data
 /// that cannot be resolved. Carries every problem found, not just the first.
@@ -117,6 +117,17 @@ Future<RecipeImportResult> importRecipesFromCsv(
         dishesCreated: 0, dishesSkipped: 0, ingredientsCreated: 0);
   }
 
+  // Fast path of EVERY launch after the first: the batch is already imported.
+  // Only the seed keys are read (not whole dish rows), and the ~42k-line
+  // ingredient CSV is neither loaded nor planned — building the full plan just
+  // to find nothing to do cost ~350 ms natively, i.e. a second or two of main
+  // thread on the web a few seconds after every launch.
+  final existingDishKeys = await existingDishSeedKeys(db, householdId);
+  if (recipes.every((r) => existingDishKeys.contains(r.seedKey))) {
+    return RecipeImportResult(
+        dishesCreated: 0, dishesSkipped: recipes.length, ingredientsCreated: 0);
+  }
+
   final ingredientsCsv = ingredientsCsvOverride ??
       await rootBundle.loadString('assets/import_ricette_ingredienti.csv');
   final catalogCsv = catalogCsvOverride ??
@@ -131,13 +142,6 @@ Future<RecipeImportResult> importRecipesFromCsv(
     return const RecipeImportResult(
         dishesCreated: 0, dishesSkipped: 0, ingredientsCreated: 0);
   }
-
-  final existingDishKeys = (await (db.select(db.dishes)
-            ..where((d) => d.householdId.equals(householdId)))
-          .get())
-      .map((d) => d.seedKey)
-      .whereType<String>()
-      .toSet();
 
   final plan = buildRecipeImportPlan(
     householdId: householdId,

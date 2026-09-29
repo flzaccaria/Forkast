@@ -21,6 +21,21 @@ const portataOrder = [
   'Dolce',
 ];
 
+/// The `seed_key`s of the household's dishes, reading that column alone.
+///
+/// Both seed paths ask "which of these already exist?" on every launch. Reading
+/// whole dish rows to answer it (~4k rows × every column, each a `json_extract`
+/// on PowerSync) was the heaviest read of an ordinary startup.
+Future<Set<String>> existingDishSeedKeys(
+    AppDatabase db, String householdId) async {
+  final seedKey = db.dishes.seedKey;
+  final rows = await (db.selectOnly(db.dishes)
+        ..addColumns([seedKey])
+        ..where(db.dishes.householdId.equals(householdId) & seedKey.isNotNull()))
+      .get();
+  return {for (final r in rows) r.read(seedKey)!};
+}
+
 /// Seeds the dish catalog and its ingredient rows from
 /// [assets/seed_piatti_template.csv] + [assets/seed_piatti_ingredienti_template.csv].
 ///
@@ -43,6 +58,19 @@ Future<void> seedDishesIfNeeded(
   String? dishesCsvOverride,
   String? mappingCsvOverride,
 }) async {
+  final dishCsv = dishesCsvOverride ??
+      await rootBundle.loadString('assets/seed_piatti_template.csv');
+  final dishRows = parseDishSeedCsv(dishCsv);
+  if (dishRows.isEmpty) return;
+
+  // Every launch after the first lands here with nothing to do: answer that
+  // from the seed keys alone, before reading the catalog or opening a write
+  // transaction (which holds the SQLite worker against the tabs' first reads).
+  final alreadySeeded = await existingDishSeedKeys(db, householdId);
+  if (dishRows.every((d) => alreadySeeded.contains(dishSeedKey(d.name)))) {
+    return;
+  }
+
   // Resolve the local ingredient catalog first. Without it (e.g. a paired
   // device before the initial sync-down) there is nothing to map dishes onto,
   // so skip and retry on the next launch.
@@ -59,12 +87,8 @@ Future<void> seedDishesIfNeeded(
   }
   String? resolveIngredient(String name) => byName[name] ?? byNorm[_norm(name)];
 
-  final dishCsv = dishesCsvOverride ??
-      await rootBundle.loadString('assets/seed_piatti_template.csv');
   final mappingCsv = mappingCsvOverride ??
       await rootBundle.loadString('assets/seed_piatti_ingredienti_template.csv');
-  final dishRows = parseDishSeedCsv(dishCsv);
-  if (dishRows.isEmpty) return;
 
   final ingredientRowsByDish = <String, List<DishIngredientSeedRow>>{};
   for (final row in parseDishIngredientSeedCsv(mappingCsv)) {
@@ -75,12 +99,7 @@ Future<void> seedDishesIfNeeded(
 
   await db.transaction(() async {
     // Per-dish idempotency: skip dishes whose seed_key already exists.
-    final existingKeys = (await (db.select(db.dishes)
-              ..where((d) => d.householdId.equals(householdId)))
-            .get())
-        .map((d) => d.seedKey)
-        .whereType<String>()
-        .toSet();
+    final existingKeys = await existingDishSeedKeys(db, householdId);
 
     // Find-or-create portata tags (unique by household + name).
     final tagIdByName = {
