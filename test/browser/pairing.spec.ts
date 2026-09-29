@@ -12,6 +12,7 @@ import {
   waitForRecipeImport,
   scriviNomeESalva,
   semAny,
+  semText,
   qaName,
   RUN_STAMP,
 } from './fixtures/forkast';
@@ -368,10 +369,13 @@ test.describe('PAIRING due dispositivi', () => {
       .getByRole('button', { name: /^Sincronizzazione/ })
       .first()
       .click({ timeout: 20_000 });
-    const riga = page
-      .locator('flt-semantics')
-      .filter({ hasText: /^Download / })
-      .last();
+    // ⚠️ NON `hasText: /^Download /`: da quando il pannello ha la riga
+    // "Diagnostica reattività" (10/08/2026) Flutter fonde le righe in UN solo
+    // nodo `group` ("Connesso … Download In corso… Upload Inattivo …"), che
+    // non comincia per "Download". Il selettore ancorato non trovava niente, e
+    // SM-16 falliva qui con "il pannello non si è aperto" a pannello aperto —
+    // da agosto, mascherando se il caso passasse davvero (29/09/2026).
+    const riga = semAny(page, 'Download ').last();
     await expect(riga, 'il pannello Sincronizzazione non si è aperto').toBeVisible({
       timeout: 15_000,
     });
@@ -379,8 +383,11 @@ test.describe('PAIRING due dispositivi', () => {
     const scadenza = Date.now() + timeout;
     let fermoDa: number | null = null;
     while (Date.now() < scadenza) {
-      const testo = (await riga.textContent())?.replace(/\s+/g, ' ') ?? '';
-      if (/Inattivo/.test(testo)) {
+      const testo = (await semText(riga)).replace(/\s+/g, ' ');
+      // Lo stato che SEGUE "Download": nel nodo fuso c'è anche "Upload
+      // Inattivo", e un /Inattivo/ sull'intero testo lo scambierebbe per il
+      // download fermo.
+      if (/Download Inattivo/.test(testo)) {
         fermoDa ??= Date.now();
         if (Date.now() - fermoDa >= quiete) {
           await tornaAllaShell(page);

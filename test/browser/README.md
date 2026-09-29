@@ -18,6 +18,15 @@ Due file di test, in ordine di esecuzione (`workers: 1`, niente parallelismo):
   membership + marker `[QA]`: `scripts/cleanup_qa_households.sql` lo accetta
   (predicato "≤ 2 membership", alzato apposta).
 
+> **Stato al 29/09/2026: SM-15 e SM-16 verdi** (4,8 min in tutto, run
+> locale contro l'app pubblicata). Da agosto SM-16 cadeva su due cose che
+> non erano la reattività: un **selettore** (`attendiDownloadFermo` cercava un
+> nodo che *cominciasse* per "Download", ma dal 10/08 Flutter fonde le righe
+> del pannello Sincronizzazione in un unico `group`) e il **primo avvio da ~5
+> minuti**, che era quasi tutto una query del catalogo Ingredienti (LEFT JOIN
+> che non poteva usare l'indice di PowerSync — vedi CLAUDE.md). La nota qui
+> sotto resta come storia del caso.
+>
 > **Stato al 04/08/2026**: **SM-15 verde** e stabile (~50 s, otto run
 > consecutivi). **SM-16 ancora rosso**: è la riproduzione di un problema
 > aperto — una modifica fatta su un device non compare sull'altro senza
