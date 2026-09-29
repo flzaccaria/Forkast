@@ -32,22 +32,30 @@ class IngredientRepository {
   }
 
   /// Stream of ingredients paired with their dish-usage count.
+  ///
+  /// ⚠️ The count is a CORRELATED SUBQUERY, not `LEFT JOIN dish_ingredient …
+  /// GROUP BY` (29/09/2026). On PowerSync `dish_ingredient` is a view whose
+  /// columns are `json_extract` over `ps_data__dish_ingredient`, and SQLite does
+  /// not use the `ingredient_id` expression index for a column on the right of
+  /// a LEFT JOIN: the join scanned every `dish_ingredient` row once per
+  /// ingredient. With the full batch that was ~27 s of SQLite worker per run,
+  /// re-run on every write to either table while the Ingredienti tab is mounted
+  /// — 93% of a ~5 min first launch. The subquery is a covering-index lookup
+  /// (7 s → 2 ms natively). Regression: `powersync_query_plan_test`.
   Stream<List<IngredientWithUsage>> watchAllWithUsage() {
     final ing = _db.ingredients;
     final di = _db.dishIngredients;
-    final cnt = di.id.count();
+    final usage = subqueryExpression<int>(_db.selectOnly(di)
+      ..addColumns([countAll()])
+      ..where(di.ingredientId.equalsExp(ing.id)));
 
-    final query = _db.select(ing).join([
-      leftOuterJoin(di, di.ingredientId.equalsExp(ing.id)),
-    ])
+    final query = _db.select(ing).addColumns([usage])
       ..where(ing.householdId.equals(_householdId))
-      ..groupBy([ing.id])
-      ..addColumns([cnt])
       ..orderBy([OrderingTerm(expression: ing.name)]);
 
     return query.watch().map((rows) => rows.map((row) {
           final ingredient = row.readTable(ing);
-          final usageCount = row.read(cnt) ?? 0;
+          final usageCount = row.read(usage) ?? 0;
           return IngredientWithUsage(ingredient, usageCount);
         }).toList());
   }

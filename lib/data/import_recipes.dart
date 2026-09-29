@@ -265,22 +265,15 @@ Future<RecipeImportResult> _applyPlan(
   // di `DishRepository.update`, dove `batch()` perdeva le insert perché seguiva
   // una DELETE sulla stessa tabella nella stessa transazione: qui si inserisce
   // e basta.
-  //
-  // ⚠️ Le righe vanno scritte TABELLA PER TABELLA, non ricetta per ricetta.
-  // `batch()` da solo non basta: `drift_sqlite_async` manda al worker una
-  // richiesta per ogni serie di righe CONSECUTIVE con la stessa SQL, e sul web
-  // ogni richiesta è un viaggio al worker SQLite. Scritte ricetta per ricetta
-  // (piatto, tag, ingredienti, piatto, …) le serie si spezzavano a ogni
-  // ricetta: ~3 richieste per ricetta, ~12.000 per il batch da 3.961. Così
-  // sono 3 per blocco. Test: `import_recipes_test`, "tabella per tabella".
   for (var i = 0; i < toCreate.length; i += _dishChunkSize) {
     final end = i + _dishChunkSize;
     final chunk =
         toCreate.sublist(i, end > toCreate.length ? toCreate.length : end);
     await db.transaction(() async {
       await db.batch((b) {
-        b.insertAll(db.dishes, [
-          for (final dish in chunk)
+        for (final dish in chunk) {
+          b.insert(
+            db.dishes,
             DishesCompanion.insert(
               id: dish.id,
               householdId: householdId,
@@ -294,11 +287,12 @@ Future<RecipeImportResult> _applyPlan(
               createdAt: now,
               updatedAt: now,
             ),
-        ]);
+          );
 
-        b.insertAll(db.dishTags, [
-          for (final dish in chunk)
-            if (tagIdByDish[dish.id] case final tagId?)
+          final tagId = tagIdByDish[dish.id];
+          if (tagId != null) {
+            b.insert(
+              db.dishTags,
               DishTagsCompanion.insert(
                 id: deterministicId(
                   kind: 'dish_tag',
@@ -310,11 +304,12 @@ Future<RecipeImportResult> _applyPlan(
                 householdId: householdId,
                 createdAt: now,
               ),
-        ]);
+            );
+          }
 
-        b.insertAll(db.dishIngredients, [
-          for (final dish in chunk)
-            for (final line in dish.lines)
+          for (final line in dish.lines) {
+            b.insert(
+              db.dishIngredients,
               DishIngredientsCompanion.insert(
                 id: deterministicId(
                   kind: 'dish_ingredient',
@@ -328,7 +323,9 @@ Future<RecipeImportResult> _applyPlan(
                 createdAt: now,
                 updatedAt: now,
               ),
-        ]);
+            );
+          }
+        }
       });
     });
     // Cede il controllo fra un blocco e l'altro: senza, il ciclo terrebbe

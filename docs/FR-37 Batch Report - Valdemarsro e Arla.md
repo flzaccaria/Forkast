@@ -25,7 +25,7 @@
 - **Catalogo**: da 333 a **414 voci** (+81), tutte con nomi it/en/da.
 - **Crawl**: circa 3.000 richieste, **una ogni 5 s**, `robots.txt` riletto a ogni avvio, user agent onesto, niente procedimenti né immagini. Durata circa 5 ore.
 - **Test**: `flutter test` **584/584 verdi**, incluso l'import reale del batch completo in un database; `flutter analyze` pulito.
-- **Costo di primo avvio**: circa 48 ms per ricetta, quindi **~190 s** su un dispositivo nuovo (prima ~134 s). Un dispositivo già popolato importa solo le 1.151 nuove, **~55 s, una volta sola**. In entrambi i casi la coda di upload drena dopo. Sono **tetti massimi**: il 29/09 l'import è stato corretto per scrivere le righe tabella per tabella (circa 60 richieste al worker SQLite invece di ~12.000), e i tempi vanno rimisurati (BT-302).
+- **Costo di primo avvio**: **circa 30 s di import e un minuto e mezzo in tutto**, upload compreso, su un dispositivo nuovo (29,6 s per 3.961 ricette, 29/09, build di profilo in locale). Prima della correzione del 29/09 erano circa 5 minuti: il 93% del tempo andava in una query del catalogo Ingredienti, non nell'import (vedi CLAUDE.md). Un dispositivo già popolato importa solo le 1.151 nuove.
 
 ## Le tue decisioni, come applicate
 
@@ -176,7 +176,7 @@ Gli 81 ingredienti nuovi, con quante ricette tenute li usano:
 
 ## Decisioni per te
 
-1. **Commit e push.** Spingere su `main` fa partire il deploy. Al primo avvio ogni dispositivo importa le ricette nuove (~55 s una volta sui telefoni di famiglia) e carica circa 16.000 righe in coda. Vuoi che faccia il commit (e il push) ora?
+1. **Commit e push.** ✅ Fatto il 29/09 (`da25f22`). Al primo avvio ogni dispositivo già in uso importa le ricette nuove, una volta sola, e carica circa 16.000 righe in coda.
 2. **Categorie tematiche di Valdemarsro.** 76 ricette stanno solo in «Børnenes livretter» (18), «Festmad» (18), «Asiatisk» (16), «Bålmad» (14) e «Fisk & Skaldyr» (10), e molte sono probabilmente cene. Oggi si scartano (FR-37.6). Mapparle a *Unico* ne aggiungerebbe una parte. Le mappo?
 3. **Dopo il deploy**: eseguire i casi BT-297…302 nella browser suite (filtro sorgente, nomi non tradotti, lasagne Arla, niente acqua in lista, ricette GZ intatte, tempo di primo avvio).
 

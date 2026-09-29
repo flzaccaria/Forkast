@@ -82,9 +82,13 @@ const forkastSchema = Schema([
   ], indexes: [
     Index('dish_ingredient_dish', [IndexedColumn('dish_id')]),
     // Le query FR-16/17 (usageCount, dishesUsing, watchAllWithUsage) filtrano
-    // per ingredient_id: senza indice sono scansioni delle ~27.600 righe del
+    // per ingredient_id: senza indice sono scansioni delle ~42.000 righe del
     // batch FR-36 a ogni emissione. PowerSync applica la modifica di schema
     // in locale da solo alla prossima apertura.
+    // ⚠️ L'indice è su un'ESPRESSIONE (json_extract sulla colonna data), e
+    // SQLite non lo usa per una colonna a destra di un LEFT JOIN: una query che
+    // lo vuole deve filtrare con WHERE o con una subquery correlata. Vedi
+    // `watchAllWithUsage` e `powersync_query_plan_test`.
     Index('dish_ingredient_ingredient', [IndexedColumn('ingredient_id')]),
   ]),
   Table('week_plan', [
