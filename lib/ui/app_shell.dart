@@ -22,13 +22,6 @@ class _AppShellState extends State<AppShell> {
   int _currentIndex = 2; // default landing: Piano
   bool _pairingHandled = false;
 
-  static const _screens = [
-    IngredientsScreen(),
-    DishesScreen(),
-    PlanScreen(),
-    ListScreen(),
-  ];
-
   /// Montaggio progressivo delle tab in ordine di priorità d'uso: Piano
   /// subito, Lista al frame dopo, Ingredienti e Piatti dopo [_warmupDelay].
   ///
@@ -95,12 +88,21 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final screens = [
+      const IngredientsScreen(),
+      // Piatti deve sapere quando viene lasciata: "Cosa posso fare?" si chiude
+      // al cambio tab (FR-38.6), e l'IndexedStack non glielo dice in altro
+      // modo. Le altre tab restano widget costanti, che non si ricostruiscono.
+      DishesScreen(isCurrentTab: _currentIndex == 1),
+      const PlanScreen(),
+      const ListScreen(),
+    ];
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
         children: [
-          for (var i = 0; i < _screens.length; i++)
-            if (_mounted.contains(i)) _screens[i] else const SizedBox.shrink(),
+          for (var i = 0; i < screens.length; i++)
+            if (_mounted.contains(i)) screens[i] else const SizedBox.shrink(),
         ],
       ),
       bottomNavigationBar: NavigationBar(

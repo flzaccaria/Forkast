@@ -9,8 +9,9 @@ import '../settings/ingredient_form.dart';
 import '../theme.dart';
 
 /// Shared catalog autocomplete primitive (P8). Used by the dish editor to add
-/// an ingredient to a dish and by the shopping list to add a manual item from
-/// the catalog (FR-13 v0.7.1).
+/// an ingredient to a dish, by the shopping list to add a manual item from
+/// the catalog (FR-13 v0.7.1) and, in its multi-select form
+/// ([showIngredientMultiPicker]), by "Cosa posso fare?" (FR-38.1).
 ///
 /// Provides diacritics-insensitive substring search, a deliberate
 /// "create new ingredient" action guarded by a fuzzy (Levenshtein) anti-
@@ -27,15 +28,45 @@ Future<Ingredient?> showIngredientPicker(
   );
 }
 
+/// Multi-select form of the same picker, for "Cosa posso fare?" (FR-38.1):
+/// same list and search, but a tap toggles a row instead of closing the
+/// sheet, and a confirm button returns the checked ingredients in the order
+/// they were checked (null if the sheet is dismissed).
+///
+/// The "create new ingredient" action is not offered: you can only *have*
+/// something the catalog already knows. A brand-new ingredient is in no dish
+/// yet, so it could never match — creating it here would only add noise to
+/// the catalog.
+Future<List<Ingredient>?> showIngredientMultiPicker(
+  BuildContext context, {
+  required List<Ingredient> ingredients,
+}) {
+  return showModalBottomSheet<List<Ingredient>>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) =>
+        IngredientPicker(ingredients: ingredients, multiSelect: true),
+  );
+}
+
 class IngredientPicker extends StatefulWidget {
   const IngredientPicker({
     super.key,
     required this.ingredients,
-    required this.repo,
-  });
+    this.repo,
+    this.multiSelect = false,
+  }) : assert(multiSelect || repo != null,
+            'the single-select picker offers "create new", which needs a repo');
 
   final List<Ingredient> ingredients;
-  final IngredientRepository repo;
+
+  /// Only needed by the "create new ingredient" action, which the
+  /// multi-select form does not offer.
+  final IngredientRepository? repo;
+
+  /// Rows toggle and a confirm button returns them all, instead of the first
+  /// tap returning one ingredient.
+  final bool multiSelect;
 
   @override
   State<IngredientPicker> createState() => _IngredientPickerState();
@@ -44,6 +75,9 @@ class IngredientPicker extends StatefulWidget {
 class _IngredientPickerState extends State<IngredientPicker> {
   final _searchController = TextEditingController();
   String _query = '';
+
+  /// Multi-select only: checked ids, in the order they were checked.
+  final _checked = <String>{};
 
   @override
   void dispose() {
@@ -137,10 +171,25 @@ class _IngredientPickerState extends State<IngredientPicker> {
       if (proceed != true) return;
     }
     if (!context.mounted) return;
-    final created = await showIngredientForm(context, repo: widget.repo);
+    final created = await showIngredientForm(context, repo: widget.repo!);
     if (created != null && context.mounted) {
       Navigator.of(context).pop(created);
     }
+  }
+
+  void _toggle(String id, bool? checked) {
+    setState(() {
+      if (checked == true) {
+        _checked.add(id);
+      } else {
+        _checked.remove(id);
+      }
+    });
+  }
+
+  void _confirm() {
+    final byId = {for (final ing in widget.ingredients) ing.id: ing};
+    Navigator.of(context).pop([for (final id in _checked) byId[id]!]);
   }
 
   @override
@@ -149,9 +198,11 @@ class _IngredientPickerState extends State<IngredientPicker> {
     final locale = Localizations.localeOf(context).toString();
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
     final filtered = _filtered(locale);
+    final multi = widget.multiSelect;
     // viewInsets.bottom = tastiera: senza, il fondo della lista (e l'azione
-    // "Crea «…»") resta COPERTO dalla tastiera su iOS — la SearchBar ha
-    // l'autofocus, quindi la tastiera è su fin dall'apertura del foglio.
+    // "Crea «…»", o il bottone di conferma della selezione multipla) resta
+    // COPERTO dalla tastiera su iOS — la SearchBar ha l'autofocus, quindi la
+    // tastiera è su fin dall'apertura del foglio.
     return Padding(
       padding:
           EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -165,6 +216,21 @@ class _IngredientPickerState extends State<IngredientPicker> {
                 controller: _searchController,
                 hintText: l.ingredientsSearchHint,
                 leading: Icon(Icons.search, color: tokens.inkMuted),
+                // Selezione multipla: il foglio resta aperto dopo ogni tocco,
+                // quindi anche la query resta — un tap la svuota per cercare
+                // il prossimo ingrediente.
+                trailing: [
+                  if (multi && _query.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      tooltip:
+                          MaterialLocalizations.of(context).clearButtonTooltip,
+                      onPressed: () => setState(() {
+                        _searchController.clear();
+                        _query = '';
+                      }),
+                    ),
+                ],
                 autoFocus: true,
                 onChanged: (v) => setState(() => _query = v),
               ),
@@ -174,18 +240,23 @@ class _IngredientPickerState extends State<IngredientPicker> {
               child: ListView(
                 shrinkWrap: true,
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.add),
-                    title: Text(l.dishEditorCreateIngredient),
-                    onTap: () => _createNew(context),
-                  ),
-                  Divider(height: 0.5, color: tokens.border),
+                  if (!multi) ...[
+                    ListTile(
+                      leading: const Icon(Icons.add),
+                      title: Text(l.dishEditorCreateIngredient),
+                      onTap: () => _createNew(context),
+                    ),
+                    Divider(height: 0.5, color: tokens.border),
+                  ],
                   if (filtered.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(
                           vertical: 24, horizontal: 16),
                       child: Text(
-                        widget.ingredients.isEmpty
+                        // "Crea il primo ingrediente" non vale in selezione
+                        // multipla: qui non si crea, e una lista vuota può
+                        // anche voler dire "hai già scelto tutto".
+                        widget.ingredients.isEmpty && !multi
                             ? l.dishEditorCatalogEmpty
                             : l.ingredientsNoResults,
                         textAlign: TextAlign.center,
@@ -194,14 +265,33 @@ class _IngredientPickerState extends State<IngredientPicker> {
                     )
                   else
                     for (final ing in filtered)
-                      ListTile(
-                        title: Text(ingredientDisplayName(ing, locale)),
-                        subtitle: Text(ing.isQb ? l.quantoBasta : ing.unit),
-                        onTap: () => Navigator.of(context).pop(ing),
-                      ),
+                      if (multi)
+                        CheckboxListTile(
+                          title: Text(ingredientDisplayName(ing, locale)),
+                          subtitle: Text(ing.isQb ? l.quantoBasta : ing.unit),
+                          value: _checked.contains(ing.id),
+                          onChanged: (checked) => _toggle(ing.id, checked),
+                        )
+                      else
+                        ListTile(
+                          title: Text(ingredientDisplayName(ing, locale)),
+                          subtitle: Text(ing.isQb ? l.quantoBasta : ing.unit),
+                          onTap: () => Navigator.of(context).pop(ing),
+                        ),
                 ],
               ),
             ),
+            if (multi)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _checked.isEmpty ? null : _confirm,
+                    child: Text(l.pickerAddCount(_checked.length)),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

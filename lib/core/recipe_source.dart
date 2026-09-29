@@ -22,6 +22,9 @@ const Map<String, String> knownRecipeSources = {
   'misya': 'Misya',
   'fattoincasadabenedetta': 'Fatto in Casa da Benedetta',
   'famiglia': 'Ricetta di famiglia',
+  // Fonti danesi dell'import FR-37 (tool/recipe_crawl.dart + tool/mappings/).
+  'valdemarsro': 'Valdemarsro',
+  'arla': 'Arla',
 };
 
 /// Canonical storage key for a raw source string, or `null` for empty input.

@@ -286,5 +286,17 @@
   "surpriseMeRegenerate": "Regenerate",
   "surpriseMeUndo": "Undo",
   "surpriseMeNoDishes": "No dishes available for the empty days.",
-  "surpriseMeSuccess": "Plan completed!"
+  "surpriseMeSuccess": "Plan completed!",
+
+  "whatCanIMake": "What can I make?",
+  "whatCanIMakeAddIngredient": "Add ingredient",
+  "whatCanIMakePrompt": "Tell me what you have at home: I'll show you the dishes you can make, most complete first.",
+  "whatCanIMakeQbNote": "\"To taste\" ingredients (salt, oil, spices…) always count as available.",
+  "whatCanIMakeNoResults": "No dish uses these ingredients.",
+  "whatCanIMakeNoResultsFiltered": "No dish with these ingredients matches the active filters.",
+  "whatCanIMakeHaveAll": "You have everything",
+  "whatCanIMakeCoverage": "{total, plural, =1{{have} of 1 ingredient} other{{have} of {total} ingredients}}",
+  "@whatCanIMakeCoverage": { "placeholders": { "have": { "type": "int" }, "total": { "type": "int" } } },
+  "whatCanIMakeMissing": "{count, plural, =1{1 missing} other{{count} missing}}",
+  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } }
 }

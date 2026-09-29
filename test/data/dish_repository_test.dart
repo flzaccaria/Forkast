@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forkast/core/what_can_i_make.dart';
 import 'package:forkast/data/database.dart';
 import 'package:forkast/data/repositories/dish_repository.dart';
 
@@ -272,6 +273,109 @@ void main() {
     test('watchDistinctSources is empty when no dish carries a source', () async {
       await createWithSource('pastina', null);
       expect(await repo.watchDistinctSources().first, isEmpty);
+    });
+  });
+
+  group('coverage index (FR-38)', () {
+    Future<String> dish(String name, Map<String, double?> ingredients) =>
+        repo.create(
+          name: name,
+          ingredients: [
+            for (final e in ingredients.entries)
+              DishIngredientDraft(ingredientId: e.key, qtyBase4: e.value),
+          ],
+        );
+
+    test('maps each dish to its non-q.b. ingredients (FR-38.3)', () async {
+      await seedIngredient('pasta');
+      await seedIngredient('uova');
+      await seedIngredient('pepe', isQb: true);
+      final carbonara =
+          await dish('Carbonara', {'pasta': 320, 'uova': 4, 'pepe': null});
+
+      final index = await repo.watchCoverageIndex().first;
+      expect(index.requiredFor(carbonara), {'pasta', 'uova'});
+    });
+
+    test('quantities make no difference: the match is binary (FR-38.2)',
+        () async {
+      await seedIngredient('pasta');
+      await seedIngredient('uova');
+      final poca = await dish('Poca pasta', {'pasta': 1, 'uova': 1});
+      final tanta = await dish('Tanta pasta', {'pasta': 1000, 'uova': 12});
+
+      final index = await repo.watchCoverageIndex().first;
+      final ranked = rankByCoverage<String>(
+        [poca, tanta],
+        index: index,
+        selectedIngredientIds: {'pasta'},
+        idOf: (id) => id,
+        nameOf: (id) => id,
+      );
+      expect(ranked, hasLength(2));
+      expect(ranked.map((r) => r.coverage), everyElement(0.5));
+      expect(ranked.map((r) => r.missingIngredientIds), everyElement(['uova']));
+    });
+
+    test('only reads the current household', () async {
+      await seedIngredient('pasta');
+      final mine = await dish('Pasta al burro', {'pasta': 320});
+      await exec("INSERT INTO ingredient (id, household_id, name, unit, is_qb) "
+          "VALUES ('riso-altrui', 'hh-2', 'Riso', 'g', 0)");
+      await exec("INSERT INTO dish_ingredient (id, dish_id, ingredient_id, "
+          "household_id, qty_base4) "
+          "VALUES ('di-altrui', 'risotto-altrui', 'riso-altrui', 'hh-2', 300)");
+
+      final index = await repo.watchCoverageIndex().first;
+      expect(index.requiredFor(mine), {'pasta'});
+      expect(index.requiredFor('risotto-altrui'), isEmpty);
+    });
+
+    test('a row whose ingredient is not in the local catalog is left out',
+        () async {
+      // Sync order can deliver a dish_ingredient row before its ingredient:
+      // with nothing to name it, it must not surface as a nameless "missing".
+      await seedIngredient('pasta');
+      final id = await dish('Pasta e ceci', {'pasta': 320});
+      await exec("INSERT INTO dish_ingredient (id, dish_id, ingredient_id, "
+          "household_id, qty_base4) "
+          "VALUES ('di-ceci', '$id', 'ceci-non-ancora-arrivati', "
+          "'$householdId', 200)");
+
+      final index = await repo.watchCoverageIndex().first;
+      expect(index.requiredFor(id), {'pasta'});
+    });
+
+    test('an unset q.b. flag (nullable PowerSync column) reads as not q.b.',
+        () async {
+      await exec("INSERT INTO ingredient (id, household_id, name, unit, is_qb) "
+          "VALUES ('zucchine', '$householdId', 'Zucchine', 'g', NULL)");
+      final frittata = await dish('Frittata', {'zucchine': 300});
+
+      final index = await repo.watchCoverageIndex().first;
+      expect(index.requiredFor(frittata), {'zucchine'});
+    });
+
+    test('re-emits when a dish gains an ingredient', () async {
+      await seedIngredient('pasta');
+      await seedIngredient('pecorino');
+      final id = await dish('Cacio e pepe', {'pasta': 320});
+
+      final emissions = <CoverageIndex>[];
+      final sub = repo.watchCoverageIndex().listen(emissions.add);
+      await pumpEventQueue();
+      expect(emissions.last.requiredFor(id), {'pasta'});
+
+      await repo.update(id,
+          name: 'Cacio e pepe',
+          ingredients: [
+            DishIngredientDraft(ingredientId: 'pasta', qtyBase4: 320),
+            DishIngredientDraft(ingredientId: 'pecorino', qtyBase4: 120),
+          ]);
+      await pumpEventQueue();
+      expect(emissions.last.requiredFor(id), {'pasta', 'pecorino'});
+
+      await sub.cancel();
     });
   });
 }

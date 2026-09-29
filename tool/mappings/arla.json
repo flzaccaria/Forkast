@@ -1,0 +1,8 @@
+{
+  "_comment": "Arla (arla.dk). Tutto il vocabolario danese sta in da_base.json; qui solo il lessico di Arla: 'Pastaost' e' il formaggio duro da pasta di Arla (stesso acquisto del parmigiano grattugiato: stesso precedente di 'Formaggio grattugiato' in gz_mapping.json); 'Maelkesauce' e' la salsa bianca di base, cioe' la besciamella.",
+  "extends": "da_base.json",
+  "aliases": {
+    "pastaost": "Parmigiano Reggiano",
+    "mælkesauce": "Besciamella"
+  }
+}

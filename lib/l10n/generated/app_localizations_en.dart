@@ -922,4 +922,50 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get surpriseMeSuccess => 'Plan completed!';
+
+  @override
+  String get whatCanIMake => 'What can I make?';
+
+  @override
+  String get whatCanIMakeAddIngredient => 'Add ingredient';
+
+  @override
+  String get whatCanIMakePrompt =>
+      'Tell me what you have at home: I\'ll show you the dishes you can make, most complete first.';
+
+  @override
+  String get whatCanIMakeQbNote =>
+      '\"To taste\" ingredients (salt, oil, spices…) always count as available.';
+
+  @override
+  String get whatCanIMakeNoResults => 'No dish uses these ingredients.';
+
+  @override
+  String get whatCanIMakeNoResultsFiltered =>
+      'No dish with these ingredients matches the active filters.';
+
+  @override
+  String get whatCanIMakeHaveAll => 'You have everything';
+
+  @override
+  String whatCanIMakeCoverage(int have, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$have of $total ingredients',
+      one: '$have of 1 ingredient',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String whatCanIMakeMissing(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count missing',
+      one: '1 missing',
+    );
+    return '$_temp0';
+  }
 }

@@ -925,4 +925,50 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String get surpriseMeSuccess => 'Plan fuldført!';
+
+  @override
+  String get whatCanIMake => 'Hvad kan jeg lave?';
+
+  @override
+  String get whatCanIMakeAddIngredient => 'Tilføj ingrediens';
+
+  @override
+  String get whatCanIMakePrompt =>
+      'Fortæl mig, hvad du har derhjemme, så viser jeg dig de retter, du kan lave – de mest komplette først.';
+
+  @override
+  String get whatCanIMakeQbNote =>
+      'Ingredienser \"efter smag\" (salt, olie, krydderier …) tæller altid som tilgængelige.';
+
+  @override
+  String get whatCanIMakeNoResults => 'Ingen retter bruger disse ingredienser.';
+
+  @override
+  String get whatCanIMakeNoResultsFiltered =>
+      'Ingen retter med disse ingredienser matcher de aktive filtre.';
+
+  @override
+  String get whatCanIMakeHaveAll => 'Du har det hele';
+
+  @override
+  String whatCanIMakeCoverage(int have, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$have af $total ingredienser',
+      one: '$have af 1 ingrediens',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String whatCanIMakeMissing(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Mangler $count',
+      one: 'Mangler 1',
+    );
+    return '$_temp0';
+  }
 }

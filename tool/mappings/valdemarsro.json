@@ -1,0 +1,5 @@
+{
+  "_comment": "Valdemarsro (valdemarsro.dk). Tutto il vocabolario danese sta in da_base.json; qui solo cio' che e' di questo sito. Nel campione del PoC non e' servito nulla di specifico.",
+  "extends": "da_base.json",
+  "aliases": {}
+}

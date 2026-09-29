@@ -301,5 +301,17 @@
   "surpriseMeRegenerate": "Rigenera",
   "surpriseMeUndo": "Annulla",
   "surpriseMeNoDishes": "Nessun piatto disponibile per i giorni vuoti.",
-  "surpriseMeSuccess": "Piano completato!"
+  "surpriseMeSuccess": "Piano completato!",
+
+  "whatCanIMake": "Cosa posso fare?",
+  "whatCanIMakeAddIngredient": "Aggiungi ingrediente",
+  "whatCanIMakePrompt": "Dimmi cosa hai in casa: ti mostro i piatti che puoi preparare, dai più completi.",
+  "whatCanIMakeQbNote": "Gli ingredienti \"quanto basta\" (sale, olio, spezie…) contano sempre come disponibili.",
+  "whatCanIMakeNoResults": "Nessun piatto usa questi ingredienti.",
+  "whatCanIMakeNoResultsFiltered": "Nessun piatto con questi ingredienti rispetta i filtri attivi.",
+  "whatCanIMakeHaveAll": "Hai tutto",
+  "whatCanIMakeCoverage": "{total, plural, =1{{have} di 1 ingrediente} other{{have} di {total} ingredienti}}",
+  "@whatCanIMakeCoverage": { "placeholders": { "have": { "type": "int" }, "total": { "type": "int" } } },
+  "whatCanIMakeMissing": "{count, plural, =1{Manca 1} other{Mancano {count}}}",
+  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } }
 }

@@ -58,6 +58,10 @@ env.*.json
 supabase/.branches/
 supabase/.temp/test-results/
 
+# Crawler FR-37 (tool/recipe_crawl.dart): pagine grezze scaricate, sitemap e
+# dump normalizzati. Contenuto di siti terzi — non si committa mai.
+tool/.cache/
+
 # Artefatti dei run Playwright (test/browser)
 test-results/
 test/browser/test-results/

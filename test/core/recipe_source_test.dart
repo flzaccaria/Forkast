@@ -48,6 +48,9 @@ void main() {
     test('known keys get the curated label', () {
       expect(recipeSourceLabel('giallozafferano'), 'GialloZafferano');
       expect(recipeSourceLabel('cucchiaiodargento'), "Cucchiaio d'Argento");
+      // FR-37.9: the Danish sources of the import.
+      expect(recipeSourceLabel('valdemarsro'), 'Valdemarsro');
+      expect(recipeSourceLabel('arla'), 'Arla');
     });
 
     test('unknown keys are humanized, never shown as a raw slug', () {

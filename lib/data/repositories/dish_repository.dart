@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/recipe_source.dart';
 import '../../core/week.dart';
+import '../../core/what_can_i_make.dart';
 import '../database.dart';
 
 /// A dish with its resolved tags, for display in the catalog list.
@@ -265,6 +266,34 @@ class DishRepository {
       },
     );
     return controller.stream;
+  }
+
+  /// Index for "Cosa posso fare?" (FR-38): every `dish_ingredient` row of the
+  /// household with its ingredient's q.b. flag, in ONE query. [CoverageIndex]
+  /// drops the q.b. rows (FR-38.3); a selection change is then ranked in
+  /// memory by `rankByCoverage`, never with a query per tap.
+  ///
+  /// Two ids and a flag per row, nothing else: with the FR-36 batch this is
+  /// ~27.6k rows, and on web every row crosses the SQLite worker boundary.
+  /// Subscribe only while the mode is open — at startup the catalog tab is
+  /// warmed up late on purpose (`app_shell`), and this join must not undo it.
+  Stream<CoverageIndex> watchCoverageIndex() {
+    final di = _db.dishIngredients;
+    final ing = _db.ingredients;
+    final query = _db.selectOnly(di).join([
+      innerJoin(ing, ing.id.equalsExp(di.ingredientId), useColumns: false),
+    ])
+      ..addColumns([di.dishId, di.ingredientId, ing.isQb])
+      ..where(di.householdId.equals(_householdId));
+    return query.watch().map((rows) => CoverageIndex.fromRows(rows.map(
+          (r) => CoverageIndexRow(
+            dishId: r.read(di.dishId)!,
+            ingredientId: r.read(di.ingredientId)!,
+            // PowerSync columns have no NOT NULL: an unset flag reads as the
+            // drift default, "not q.b.".
+            isQb: r.read(ing.isQb) ?? false,
+          ),
+        )));
   }
 
   /// Ingredient rows of a dish.

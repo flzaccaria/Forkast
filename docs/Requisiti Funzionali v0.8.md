@@ -1,12 +1,12 @@
 # App Menu Settimanale & Lista della Spesa (Forkast) — Requisiti Funzionali
 
-*Versione 0.8.2 (consolidata) • Fonte di verità unica.*
+*Versione 0.9 (consolidata) • Fonte di verità unica.*
 
-> **Cos'è.** Consolida e sostituisce Requisiti v0.6, Addendum v0.7 (FR-24…FR-31), Revisione v0.7.1 (lista globale + aggiunte dal catalogo), Addendum tab Lista (FR-32…FR-34) e **Addendum import ricette (FR-35, FR-36)**, foldando anche decisioni prima sparse (campo Ricetta URL, ordine dei tab, rimozione dell'opzione di rigenerazione). La **0.8.2** (04/08/2026) ridefinisce **FR-20**: l'inizio settimana sposta la **finestra di calendario** mostrata dal Piano, non riordina più i 7 giorni della settimana ISO (che mostrava date fuori sequenza).
+> **Cos'è.** Consolida e sostituisce Requisiti v0.6, Addendum v0.7 (FR-24…FR-31), Revisione v0.7.1 (lista globale + aggiunte dal catalogo), Addendum tab Lista (FR-32…FR-34) e **Addendum import ricette (FR-35, FR-36)**, foldando anche decisioni prima sparse (campo Ricetta URL, ordine dei tab, rimozione dell'opzione di rigenerazione). La **0.8.2** (04/08/2026) ridefinisce **FR-20**: l'inizio settimana sposta la **finestra di calendario** mostrata dal Piano, non riordina più i 7 giorni della settimana ISO (che mostrava date fuori sequenza). La **0.8.3** (28/09/2026) folda **FR-38 — «Cosa posso fare?»** dall'Addendum v0.9 (vedi §14). La **0.9** (28–29/09/2026) folda anche **FR-37 — import da altre fonti** (Valdemarsro, Arla) dopo il via libera del PO al proof of concept (vedi §15): l'Addendum v0.9 è così foldato per intero.
 >
 > **Puntatore.** ✅ Fatto: `CLAUDE.md` punta a `docs/Requisiti Funzionali v0.8.md` (aggiornato dal riferimento precedente a v0.7). I documenti precedenti — incluso `Requisiti - Addendum Import Ricette.md` — sono superati da questa versione consolidata.
 >
-> **Stato (verifica su codice/migrazioni fino a `00025`).** Tutti i FR risultano **implementati in prod**. Resta da confermare puntualmente solo l'**ordine dei tab** (FR-23). FR-36 è implementato **e popolato**: 2.810 ricette da GialloZafferano nel batch spedito (vedi §13).
+> **Stato (verifica su codice/migrazioni fino a `00025`).** Tutti i FR risultano **implementati in prod**. Resta da confermare puntualmente solo l'**ordine dei tab** (FR-23). FR-36 è implementato **e popolato**: 2.810 ricette da GialloZafferano nel batch spedito (vedi §13), a cui FR-37 aggiunge **1.151 cene danesi** (530 Valdemarsro + 621 Arla, vedi §15) — 3.961 ricette in tutto, generate e testate (29/09/2026), da spedire. **FR-38** è implementato nel codice (28/09/2026) e ancora da deployare; non richiede migrazioni né modifiche alle sync rules, perché la selezione è stato di UI effimero.
 
 ## 1. Contesto e obiettivo
 
@@ -39,6 +39,8 @@ Uso privato e familiare, simultaneo da più dispositivi (sync tra telefoni e acc
 | **FR-25** | Nel catalogo si vede il **"da quanto"** in forma leggibile e locale-aware, con ordinamento "meno recenti" e filtro "non fatti da più di N settimane". |
 | **FR-35** | Un piatto può avere una **sorgente** (`recipe_source`, es. "GialloZafferano"), oltre al link (`recipe_url`, FR-14). La sorgente è mostrata nel catalogo (badge) e **filtrabile**; il vocabolario è **controllato ma estensibile** — una sorgente nuova non richiede migrazione né modifiche al codice. Insieme al link consente di **saltare alla ricetta originale**. |
 | **FR-36** | Esiste un meccanismo di **import curato di ricette da CSV**, **source-agnostic**, che inserisce in blocco ricette (nome, portata, difficoltà, tempo, `recipe_url`, `recipe_source`, dosi di origine, ingredienti mappati al catalogo) in un household **già esistente**. Proprietà: (a) **non** è un'integrazione runtime — nessun accesso a siti esterni, legge solo CSV impacchettati; (b) **idempotente** per chiave per-ricetta (`seed_key`), sicuro su ri-esecuzione e tra dispositivi, **non** governato da `household.seeded_at`; (c) **riscala** le quantità dalle **dosi di origine** a **base 4** con l'arrotondamento centralizzato; (d) **crea gli ingredienti di catalogo mancanti**; (e) i piatti importati sono **voci normali ed editabili** (rinomina, modifica, elimina). Dati incompleti o incoerenti producono un **errore esplicito**, non un'ipotesi. |
+| **FR-37** | **Import da altre fonti.** Il generatore del batch di FR-36 è **indipendente dalla sorgente**: un generatore, un **mapping per sorgente**; aggiungere un sito = un mapping e un crawler, mai cambiare il contratto dell'import. (1) Le ricette si ottengono con un **export una tantum** eseguito in locale dallo sviluppatore: URL dalle **sitemap** dichiarate in `robots.txt` (non seguendo link), rispettando `robots.txt`, **lentamente** (una connessione, pausa fissa ≥ 5 s), con uno user agent **onesto**. Si tengono solo titolo, categoria, righe ingrediente, dosi, tempo, URL — **niente procedimento né immagini**; le pagine scaricate non si committano; l'app non contatta mai i siti. (2) Gli ingredienti si riconoscono prima dai **nomi danesi del catalogo** (L2), poi da **alias curati** per sorgente; un ingrediente nuovo solo se niente in catalogo è lo stesso acquisto, sempre con nomi it/en/da. Regola di FR-36 invariata: **scartare, non indovinare**. (3) Le unità danesi si convertono nell'**unità del catalogo** in generazione, mai a runtime (§15). (4) Le sezioni di **contorno** («Tilbehør», «Til servering») si scartano: in Forkast un contorno è un piatto a sé. (5) Portata: le categorie cena / piatto principale → **Unico**; le altre si **scartano e si contano**. (6) I nomi dei piatti **non si traducono**. (7) I `seed_key` delle nuove sorgenti sono **per sorgente** (`<sorgente>-<slug>`); quelli GialloZafferano restano invariati. (8) Ogni ricetta porta `recipe_source` (con etichetta curata) e `recipe_url`. (9) Difficoltà facoltativa, vuota se il sito non la dà; tempo con le soglie esistenti; dosi → `dosi_per`. |
+| **FR-38** | **«Cosa posso fare?»**: dal catalogo piatti si apre una modalità in cui si scelgono uno o più **ingredienti del catalogo** che si hanno a disposizione (stessa ricerca del catalogo: insensibile ad accenti e maiuscole, nomi localizzati) e si vedono i piatti che si possono preparare. (1) Il confronto è **binario** (ho / non ho): le **quantità si ignorano**. (2) Gli ingredienti **«quanto basta» sono esclusi** dal confronto: contano sempre come disponibili, scelti o no. (3) Si mostrano i piatti che condividono **almeno uno** degli ingredienti scelti, **ordinati per copertura** = quota degli ingredienti non-q.b. del piatto che si hanno; a pari copertura prima chi ha **meno mancanti**, poi il nome. Ogni risultato dice **quanti** ingredienti mancano e **quali**. Un piatto senza ingredienti non-q.b. non si mostra (copertura indefinita). (4) La modalità **si compone** con i filtri del catalogo (portata, sorgente, difficoltà, tempo, non fatto da): es. «piatti veloci di GialloZafferano con quello che ho». (5) La selezione è **effimera**: vive finché si usa la modalità (uscirne o cambiare tab la azzera), **non è salvata né sincronizzata** — così la funzione resta fuori dalla gestione dispensa (§12). (6) Aprire un risultato porta al normale dettaglio del piatto; la pianificazione resta quella di sempre. Aggiungere i mancanti alla lista della spesa è **fuori ambito** in questa versione. |
 
 ## 5. Catalogo degli ingredienti
 
@@ -93,6 +95,7 @@ Commensali predefiniti (FR-8); inizio settimana (FR-20); promemoria settimanale 
 - **Quanto basta**: compare una volta, senza quantità.
 - **Arrotondamento**: regola unica, deterministica, isolata e testata; **interna e invisibile**. Deterministica → i ricalcoli su dispositivi diversi convergono.
 - **Riscalo in ingresso (import, FR-36)**: `qty base 4 = qty origine × (4 ÷ dosi_per)`, poi lo **stesso** arrotondamento centralizzato. È l'inverso del riscalo di FR-11: le quantità si archiviano sempre in base 4 (FR-2), il riscalo sui commensali resta a livello di pianificazione.
+- **Copertura («Cosa posso fare?», FR-38)**: `copertura = |ingredienti non-q.b. del piatto ∩ scelti| ÷ |ingredienti non-q.b. del piatto|`. Binaria (presenza, mai quantità), calcolata **sul dispositivo e in memoria**; nessun arrotondamento, nessun dato scritto.
 
 ## 10. Localizzazione
 
@@ -114,7 +117,7 @@ App in **italiano, inglese, danese**, sempre **metrico**. UI via ARB (`lib/l10n/
 
 ## 12. Fuori ambito (per ora)
 
-Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** sono dispensa); suggerimenti nutrizionali; pricing, store; account/inviti/condivisione formali. **Scraping/integrazione runtime con siti di ricette**: FR-36 è import di dati, non un'integrazione (nessun fetch in-app, nessuna API, nessuno scraping).
+Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** sono dispensa, e nemmeno «Cosa posso fare?»: la sua selezione è effimera, FR-38); aggiungere alla lista della spesa i mancanti di «Cosa posso fare?»; suggerimenti nutrizionali; pricing, store; account/inviti/condivisione formali. **Scraping/integrazione runtime con siti di ricette**: FR-36 è import di dati, non un'integrazione (nessun fetch in-app, nessuna API, nessuno scraping).
 
 ## 13. Import ricette da CSV (FR-35/36) — decisioni
 
@@ -147,6 +150,60 @@ Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** son
 
 **Legale (promemoria, non bloccante per uso privato).** Salvare **nome + ingredienti + link** e rimandare alla fonte è uso personale pulito (non si ripubblicano procedimento né foto). *Se un giorno si pubblica*: verificare i **ToS** delle fonti e il **diritto sui generis sui database** (UE) sull'estrazione sistematica.
 
+## 14. «Cosa posso fare?» (FR-38) — decisioni
+
+**Tema.** Rovesciare il catalogo: invece di scegliere un piatto e scoprire cosa comprare, si parte da ciò che si ha e si scopre cosa si può cucinare. È **uno strumento per decidere**, non un inventario.
+
+**Ingresso e uscita.** Un chip **«Cosa posso fare?»** nella barra del catalogo piatti apre e chiude la modalità. All'apertura si apre subito il selettore ingredienti (all'inizio non c'è niente da mostrare). Mentre la modalità è attiva la ricerca per nome lascia il posto ai **chip degli ingredienti scelti** (rimovibili) e all'azione «Aggiungi ingrediente». Uscire dalla modalità **dimentica la selezione**.
+
+**Selettore.** È lo **stesso selettore condiviso** dell'editor piatto e della lista (FR-13), in **selezione multipla** e **senza «crea nuovo ingrediente»**: si può *avere* solo ciò che il catalogo conosce. Un ingrediente nuovo non è in nessun piatto e non potrebbe mai corrispondere.
+
+**Gli ingredienti q.b. si possono scegliere, ma non contano** (FR-38.3). Compaiono attenuati, come la pillola q.b., con la spiegazione alla pressione lunga. Una selezione fatta **solo** di q.b. continua a chiedere un ingrediente, invece di rispondere «nessun piatto».
+
+**Ordinamento.** È la copertura (FR-38.4), quindi nel foglio filtri la sezione «Ordina per» **non compare** mentre la modalità è attiva. L'ordinamento scelto prima resta valido quando si esce. Il nome, come criterio di parità, si confronta senza accenti e maiuscole, con la stessa chiave dell'ordinamento per nome degli ingredienti (FR-23).
+
+**Effimera, cioè** (FR-38.6): nessuna tabella, nessuna migrazione, nessuna sync rule. La selezione vive nella memoria della schermata e **finisce al cambio tab** (deciso il 28/09/2026): passare a un'altra sezione chiude la modalità e azzera la selezione. Aprire un piatto dai risultati, o le Impostazioni, **non** è un cambio tab: al ritorno la selezione è intatta. Non sopravvive nemmeno all'uscita dalla modalità, al riavvio dell'app né a un cambio di household.
+
+**Costo.** Tutto è calcolato sul dispositivo. L'indice «piatto → ingredienti non-q.b.» si legge con **una sola query** all'apertura della modalità, mai all'avvio. Ogni tocco sulla selezione riordina **in memoria**, mai con una query. Sul batch completo (2.810 ricette, ~27.600 righe) costruire l'indice misura ~2 ms e riordinare 1–2,5 ms (VM Dart). Il dettaglio tecnico è in `CLAUDE.md`.
+
+## 15. Import da altre fonti (FR-37) — decisioni
+
+**Tema.** Portare nel catalogo ricette danesi da **Valdemarsro** e **Arla**, con lo stesso import di FR-36 (stessi CSV, stessa idempotenza, stesso riscalo). È arrivato in due passi: un **proof of concept** su 6 ricette (report in `docs/PoC Report - FR-37 multi-source recipe import.md`), poi — col via libera del PO — un campione casuale di 50 ricette per sito e il batch completo.
+
+**Cosa ha deciso il PO dopo il PoC (28/09/2026).**
+- **Sezioni con un nome proprio si tengono.** Si scartano solo le intestazioni esplicite di contorno («Tilbehør», «Til servering», «Server med»…). Un purè che Arla mette sotto «Grov selleri-kartoffelmos» resta nella ricetta, perché il sito lo presenta come parte del piatto.
+- **L'acqua non si compra: le righe «vand» si saltano**, anche preparate («kogende vand») o prima di una preposizione («vand til at fylde bradepanden»). Una riga saltata non è un errore e la ricetta resta. Stesso trattamento per gli attrezzi elencati fra gli ingredienti (stuzzicadenti, spago, carta forno).
+- **Il cumino è una voce nuova (`Cumino`)**, non `Curry` come nel mapping GialloZafferano. Il mapping GZ **non si corregge**.
+- **I bacontern sono `Pancetta a cubetti`**, voce nuova, non `Pancetta`.
+- **Il cavolo riccio (grønkål) è una voce nuova**, distinta dal cavolo nero (sortkål).
+- **Accettati gli alias «stesso acquisto» approssimati** che seguono i precedenti GZ: formaggio da pasta → Parmigiano, macinato di maiale → Carne macinata mista, salsa bianca → Besciamella, pepe bianco → Pepe nero, coriandolo in polvere → Coriandolo.
+
+**Unità danesi (FR-37.4).** `spsk` = lo stesso cucchiaio di GZ (12 g), ma **15 ml** per una voce a volume; `tsk` = **q.b.** (su una voce pesata vale il `qb_fallback`, altrimenti la ricetta si scarta); `dl`/`l` → ml/l; `fed` = spicchio; `stk` = pezzi; `dåse` 400 g se non è indicato altro. Un **peso indicato** (`1 dåse (ca. 140 g)`, `à 400 g` per unità) vince su contenitori e volumi, ma non su un peso esplicito. Frazioni (`½`, `1½`) sommate, intervalli all'estremo alto. Righe composte («salt og peber») divise: **tutte** le parti devono risolversi, e una quantità vera condivisa da più ingredienti non si divide a occhio (si scarta).
+
+**Da volume a peso solo con una densità dichiarata.** Le ricette danesi misurano a dl anche farina, riso, fiocchi d'avena, zucchero. «1 dl = 100 g» per i fiocchi d'avena è il 250% del vero: lo stesso tipo di errore muto dei «250 pz di peperoni». Le densità (1 dl farina = 60 g, riso 85 g, fiocchi 40 g…) sono approssimazioni **dichiarate** nel mapping; senza densità la ricetta si scarta. Il percorso GialloZafferano mantiene la sua approssimazione storica 1 g ≈ 1 ml.
+
+**I dump GialloZafferano non ci sono più.** Il batch GZ non si può quindi rigenerare. Il generatore riscrive solo le sorgenti dell'esecuzione e **copia le righe già spedite delle altre, byte per byte**: aggiungere le ricette danesi non tocca le 2.810 ricette GZ.
+
+**Batch (29/09/2026)**: **1.151 ricette** — 530 da Valdemarsro, 621 da Arla — con 14.674 righe ingrediente; il batch spedito passa a **3.961 ricette** e **42.293 righe**, il catalogo da 333 a **414 voci** (+81, tutte con nomi it/en/da). Il crawl ha letto tutte le 2.932 URL della sitemap di Valdemarsro (1.764 ricette, 1.166 articoli del blog, 2 pagine rotte) e tutte le 3.086 di Arla (0 errori), ~3.000 richieste in tutto, una ogni 5 s.
+
+| | Valdemarsro | Arla |
+|---|---:|---:|
+| Ricette lette | 1.764 | 3.086 |
+| Fuori ambito (non cena, FR-37.6) | 1.082 | 1.858 |
+| Senza dosi in persone (`people: 0`) | 46 | 134 |
+| Un ingrediente non riconosciuto | 104 | 462 |
+| Quantità non convertibile / altro | 2 | 11 |
+| **Tenute** | **530** (78% delle cene) | **621** (51% delle cene) |
+| Righe ingrediente riconosciute | 99% | 95% |
+
+Le ricette scartate per un ingrediente sono in gran parte **sotto-ricette** («karrysauce», «tomatsuppe», «rødvinssauce»: una salsa da preparare a parte, che non si compra) o ingredienti che compaiono una volta sola. Scartarle è la regola: la lista della spesa sarebbe incompleta.
+
+**Due difetti trovati dal controllo di plausibilità, e corretti prima di spedire**: una resa come «1 tærte» o «12 stk» veniva letta come «per 1 persona», e **«1 portion» è su entrambi i siti l'etichetta di default per «tutta la ricetta»** (1,5 kg di maiale «per 1 porzione»). Riscalate a 4 persone, le quantità venivano moltiplicate per 4 (una torta salata con 20 uova, 6 kg di maiale). Ora valgono come dosi solo persone e porzioni vere; le altre ricette si scartano (180).
+
+**Curatela**: 352 alias, 81 ingredienti nuovi, 48 densità, 16 `qb_fallback` nuovi (gli altri ereditati da GialloZafferano), in `tool/mappings/da_base.json` e `arla.json`. Il costo del primo avvio cresce di conseguenza (~48 ms per ricetta: ~190 s su un dispositivo nuovo; ~55 s una volta sola su uno già popolato, che importa solo le ricette nuove). Sono tetti massimi, misurati prima della correzione del 29/09 che scrive le righe tabella per tabella; vanno rimisurati.
+
+**Legale (promemoria).** Valdemarsro blocca esplicitamente `GPTBot` nel proprio `robots.txt`. Il nostro uso è diverso (nessun addestramento, un indice personale con link alla fonte) e il crawler si dichiara onestamente, senza mai spacciarsi per un crawler noto. *Se un giorno l'app si pubblica*: rivedere i termini di ciascuna fonte e il diritto *sui generis* sui database (UE) prima di spedire qualunque batch.
+
 ---
 
-*Requisiti Funzionali v0.8.1 (consolidata) — sostituisce v0.6, Addendum v0.7, Revisione v0.7.1, Addendum tab Lista e Addendum import ricette.*
+*Requisiti Funzionali v0.9 (consolidata) — sostituisce v0.6, Addendum v0.7, Revisione v0.7.1, Addendum tab Lista, Addendum import ricette e Addendum v0.9 (FR-37, FR-38). Il nome del file resta `v0.8` perché è il riferimento usato da `CLAUDE.md`.*

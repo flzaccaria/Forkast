@@ -1,6 +1,6 @@
 # Mappa dei flussi e delle schermate — App Menu Settimanale & Lista della Spesa (Forkast)
 
-*v1.2 • 14 luglio 2026 • Complementare ai Requisiti Funzionali v0.8*
+*v1.2.1 • 28 settembre 2026 • Complementare ai Requisiti Funzionali v0.8 (0.8.3)*
 
 ## 1. Scopo
 
@@ -21,9 +21,10 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 | Ingredienti | Catalogo ingredienti | Elenco, ricerca insensibile a maiuscole/accenti, filtri (reparto, ricorrenti) | FR-4, 5, 22, 28 |
 | Ingredienti | Editor ingrediente | Nome, unità (enum chiuso, bloccata dopo l'uso), reparto, q.b., «sempre in lista» + quantità di default | FR-4, 5, 16, 22, 28 |
 | Ingredienti | Unione / eliminazione | Unione doppioni a parità di unità; eliminazione protetta (mostra dove è usato) | FR-17, 18 |
-| Piatti | Catalogo piatti | Elenco, ricerca per nome, filtri portata/difficoltà/tempo, «da quanto non lo facciamo» | FR-1, 15, 24, 25 |
+| Piatti | Catalogo piatti | Elenco, ricerca per nome, filtri portata/difficoltà/tempo/sorgente, «da quanto non lo facciamo» | FR-1, 15, 24, 25, 35 |
+| Piatti | «Cosa posso fare?» (modalità del catalogo) | Ingredienti che si hanno (chip rimovibili) al posto della ricerca; piatti ordinati per copertura con «Manca N» espandibile; filtri del catalogo in AND; selezione effimera | FR-38 |
 | Piatti | Editor piatto | Nome, portata, difficoltà, tempo, Ricetta URL, ingredienti in base 4, q.b. | FR-1, 2, 3, 6, 14 |
-| Piatti | Selettore ingrediente | Ricerca nel catalogo condiviso (typeahead); creazione nuova voce con controllo anti-duplicati | FR-3, 4, 13 |
+| Piatti | Selettore ingrediente | Ricerca nel catalogo condiviso (typeahead); creazione nuova voce con controllo anti-duplicati; in «Cosa posso fare?» selezione multipla, senza creazione | FR-3, 4, 13, 38 |
 | Piano | Piano settimanale | Settimana di cene; copia settimana precedente; «Sorprendimi» / «Annulla»; storico | FR-7, 9, 19, 20, 26, 27, 30 |
 | Piano | Cena del giorno | Commensali per serata (default sovrascrivibile) e piatti | FR-8, 9 |
 | Piano | Selezione piatto | Catalogo piatti in selezione multipla | FR-7 |
@@ -51,6 +52,13 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 - Filtri del catalogo: portata, difficoltà, tempo (FR-15). Sottotitolo «da quanto non lo facciamo» e ordinamento «Meno recenti» (FR-24/25).
 - Nell'editor: portata (singola, facoltativa), difficoltà e tempo (scale facoltative), campo **Ricetta URL** (apertura in browser esterno solo per http/https validi).
 - Ritorni: il Selettore conferma e torna all'Editor; l'Editor salva e torna al Catalogo.
+- **«Cosa posso fare?»** (FR-38): un chip nella barra del Catalogo attiva la modalità, e toccarlo di nuovo la chiude. È una modalità del Catalogo, non una schermata a parte.
+  - All'ingresso si apre subito il **Selettore ingrediente** in selezione multipla, senza «crea nuovo»: si conferma con «Aggiungi (N)».
+  - Al posto della ricerca per nome compaiono i **chip degli ingredienti scelti** (✕ per toglierli) e «Aggiungi ingrediente». I chip degli ingredienti q.b. sono attenuati: non contano.
+  - La lista mostra i piatti che usano almeno uno degli ingredienti, **ordinati per copertura**. Ogni riga mostra «Hai tutto», oppure «N di M ingredienti · Manca/Mancano K», che si espande nei nomi dei mancanti.
+  - I **filtri** del Catalogo valgono anche qui. «Ordina per» sparisce dal foglio filtri, perché l'ordine è la copertura.
+  - Tap su un piatto → **Editor piatto**, come sempre. Al rientro la selezione è intatta.
+  - Uscendo dalla modalità la selezione si **azzera**: non è salvata né sincronizzata. Anche **cambiare tab** chiude la modalità: tornando su Piatti si ritrova il catalogo normale.
 
 ### Piano
 
@@ -77,7 +85,7 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 ## 5. Connessioni trasversali
 
 - Il **Catalogo piatti** è riusato dalla Selezione piatto del Piano: stessa lista, in modalità a scelta multipla.
-- Il **Selettore ingrediente** (typeahead con anti-duplicati) è riusato ovunque si compongano i piatti **e** per l'aggiunta manuale dal catalogo nella Lista (FR-13).
+- Il **Selettore ingrediente** (typeahead con anti-duplicati) è riusato ovunque si compongano i piatti, per l'aggiunta manuale dal catalogo nella Lista (FR-13) **e**, in selezione multipla e senza creazione, per scegliere gli ingredienti in «Cosa posso fare?» (FR-38).
 - Il **Piano** alimenta la **Lista**: la lista si deriva dal piano tramite riscalo (base 4 → commensali) e aggregazione per ingrediente di catalogo.
 - Gli ingredienti **«sempre in lista»** (Ingredienti) confluiscono nella Lista indipendentemente dal menu (FR-28).
 - Le **Impostazioni** forniscono i valori predefiniti usati altrove (commensali, inizio settimana) e la lingua dell'interfaccia.
@@ -101,6 +109,7 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 - «Copia settimana precedente» copia piatti e commensali, non la lista.
 - La lista è raggruppata per reparto del supermercato nell'ordine del percorso in negozio; il reparto è un campo facoltativo dell'ingrediente (elenco fisso). Gli ingredienti senza reparto compaiono in coda sotto «Senza reparto»; «Altro» è un reparto selezionabile.
 - Eliminazioni protette quando una voce è in uso; unione doppioni solo a parità di unità.
+- **«Cosa posso fare?»** è una modalità del Catalogo piatti, non una sezione: si decide cosa cucinare con gli stessi filtri di sempre. Il confronto è **binario** (niente quantità) e **ignora i q.b.**, che contano sempre come disponibili. La selezione è **effimera**: né salvata né sincronizzata, perché una lista salvata di «cosa ho in casa» sarebbe una dispensa, e la gestione dispensa è fuori ambito.
 
 ## 8. Punti aperti residui
 
@@ -119,3 +128,4 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 | **v1.0** | 17 giugno 2026 | Versione iniziale. |
 | **v1.1** | 20 giugno 2026 | Schermata Lista: raggruppamento per reparto (FR-22). Gestione ingredienti: reparto. §6/§7 aggiornati. Riferimenti a Requisiti v0.5. |
 | **v1.2** | 14 luglio 2026 | Allineamento allo stato attuale dell'app e ai **Requisiti Funzionali v0.8**. **Navigazione**: barra a **quattro voci** (Ingredienti·Piatti·Piano·Lista, FR-23), Impostazioni fuori dalla barra; Ingredienti promosso a sezione di primo livello. **Piatti**: difficoltà/tempo e Ricetta URL nell'editor, filtri e «da quanto non lo facciamo» (FR-14/15/24/25). **Piano**: «Sorprendimi» e Storico settimane (FR-26/27/30). **Lista**: diventa **globale** su tutte le cene future, rigenerazione automatica e invisibile (rimosso l'avviso «Aggiorna» e l'impostazione relativa), aggiunta manuale dal catalogo (FR-13), nascondi spuntati (FR-32/33), storico/audit log (FR-34), reset spesa (FR-31), ricorrenti «sempre in lista» (FR-28/29). Nuova **§6 Localizzazione** (IT/EN/DA, nomi seed a display-time). File rinominato `v1.1 → v1.2`. |
+| **v1.2.1** | 28 settembre 2026 | **Piatti**: nuova modalità **«Cosa posso fare?»** del Catalogo (FR-38, Requisiti 0.8.3). Nuova riga in §3, flusso in §4, riuso del Selettore ingrediente in selezione multipla senza creazione (§3, §5), decisione di design in §7. Filtro per sorgente (FR-35) aggiunto alla riga del Catalogo in §3. Nome file invariato. |

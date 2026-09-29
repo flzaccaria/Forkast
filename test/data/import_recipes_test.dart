@@ -18,12 +18,14 @@ import 'package:forkast/data/seed_catalog.dart';
 /// dishes editable (FR-36(e)).
 void main() {
   late AppDatabase db;
+  late _BatchRuns batchRuns;
   const householdId = 'hh-1';
 
   Future<void> exec(String sql) => db.customStatement(sql);
 
   setUp(() async {
-    db = AppDatabase.forTesting(NativeDatabase.memory());
+    batchRuns = _BatchRuns();
+    db = AppDatabase.forTesting(NativeDatabase.memory().interceptWith(batchRuns));
     await exec('''CREATE TABLE ingredient (
       id TEXT PRIMARY KEY, household_id TEXT, name TEXT, unit TEXT,
       is_qb INTEGER, category TEXT, rounding_kind TEXT,
@@ -433,6 +435,38 @@ void main() {
     });
   });
 
+  // On the web every run of consecutive rows sharing one SQL statement is a
+  // request to the SQLite worker (`drift_sqlite_async`). Written recipe by
+  // recipe the runs broke at every recipe: ~3 requests per recipe instead of 3
+  // per block of 200.
+  group('rows are written table by table', () {
+    test('one run per table in each batch, however many recipes', () async {
+      await addIngredient('Carne macinata', seedKey: 'carne-macinata');
+      await addIngredient('Sale fino', isQb: true, seedKey: 'sale-fino');
+      batchRuns.runsPerBatch.clear();
+
+      final result = await import(
+        recipes:
+            'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
+            'ragu-a,Ragù A,Primo,,,,,4\n'
+            'ragu-b,Ragù B,Primo,,,,,4\n'
+            'ragu-c,Ragù C,Secondo,,,,,4',
+        mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
+            'ragu-a,Carne macinata,300\n'
+            'ragu-a,Sale fino,\n'
+            'ragu-b,Carne macinata,200\n'
+            'ragu-b,Sale fino,\n'
+            'ragu-c,Carne macinata,100\n'
+            'ragu-c,Sale fino,',
+      );
+
+      expect(result.dishesCreated, 3);
+      expect(await count(db.dishIngredients), 6);
+      // dish, dish_tag, dish_ingredient. Interleaved per recipe it was 9.
+      expect(batchRuns.runsPerBatch, [3]);
+    });
+  });
+
   group('incoherent data fails loudly and writes nothing', () {
     setUp(() async {
       await addIngredient('Carne macinata', seedKey: 'carne-macinata');
@@ -641,12 +675,18 @@ void main() {
         }
       });
 
+      batchRuns.runsPerBatch.clear();
       final result = await import(
           recipes: recipesCsv, mapping: mappingCsv, catalog: catalogCsv);
 
       final expected = parseRecipeImportCsv(recipesCsv).length;
       expect(result.dishesCreated, expected);
       expect(await count(db.dishes), expected);
+
+      // At the shipped scale: one batch per block of 200 recipes, and at most
+      // one worker request per table in each.
+      expect(batchRuns.runsPerBatch, hasLength((expected / 200).ceil()));
+      expect(batchRuns.runsPerBatch, everyElement(lessThanOrEqualTo(3)));
 
       // Equality, not >=: a lost row would mean a silently incomplete recipe.
       expect(await count(db.dishIngredients),
@@ -667,3 +707,23 @@ void main() {
 }
 
 String _read(String relativePath) => File(relativePath).readAsStringSync();
+
+/// Records, for every `batch()`, how many runs of consecutive rows share the
+/// same SQL. On `drift_sqlite_async` each run is one request to the SQLite
+/// worker, which on the web is the expensive part.
+class _BatchRuns extends QueryInterceptor {
+  final runsPerBatch = <int>[];
+
+  @override
+  Future<void> runBatched(
+      QueryExecutor executor, BatchedStatements statements) {
+    var runs = 0;
+    int? previous;
+    for (final args in statements.arguments) {
+      if (args.statementIndex != previous) runs++;
+      previous = args.statementIndex;
+    }
+    runsPerBatch.add(runs);
+    return super.runBatched(executor, statements);
+  }
+}

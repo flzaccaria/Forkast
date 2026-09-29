@@ -1635,6 +1635,60 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'Piano completato!'**
   String get surpriseMeSuccess;
+
+  /// No description provided for @whatCanIMake.
+  ///
+  /// In it, this message translates to:
+  /// **'Cosa posso fare?'**
+  String get whatCanIMake;
+
+  /// No description provided for @whatCanIMakeAddIngredient.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiungi ingrediente'**
+  String get whatCanIMakeAddIngredient;
+
+  /// No description provided for @whatCanIMakePrompt.
+  ///
+  /// In it, this message translates to:
+  /// **'Dimmi cosa hai in casa: ti mostro i piatti che puoi preparare, dai più completi.'**
+  String get whatCanIMakePrompt;
+
+  /// No description provided for @whatCanIMakeQbNote.
+  ///
+  /// In it, this message translates to:
+  /// **'Gli ingredienti \"quanto basta\" (sale, olio, spezie…) contano sempre come disponibili.'**
+  String get whatCanIMakeQbNote;
+
+  /// No description provided for @whatCanIMakeNoResults.
+  ///
+  /// In it, this message translates to:
+  /// **'Nessun piatto usa questi ingredienti.'**
+  String get whatCanIMakeNoResults;
+
+  /// No description provided for @whatCanIMakeNoResultsFiltered.
+  ///
+  /// In it, this message translates to:
+  /// **'Nessun piatto con questi ingredienti rispetta i filtri attivi.'**
+  String get whatCanIMakeNoResultsFiltered;
+
+  /// No description provided for @whatCanIMakeHaveAll.
+  ///
+  /// In it, this message translates to:
+  /// **'Hai tutto'**
+  String get whatCanIMakeHaveAll;
+
+  /// No description provided for @whatCanIMakeCoverage.
+  ///
+  /// In it, this message translates to:
+  /// **'{total, plural, =1{{have} di 1 ingrediente} other{{have} di {total} ingredienti}}'**
+  String whatCanIMakeCoverage(int have, int total);
+
+  /// No description provided for @whatCanIMakeMissing.
+  ///
+  /// In it, this message translates to:
+  /// **'{count, plural, =1{Manca 1} other{Mancano {count}}}'**
+  String whatCanIMakeMissing(int count);
 }
 
 class _AppLocalizationsDelegate

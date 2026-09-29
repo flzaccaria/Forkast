@@ -286,5 +286,17 @@
   "surpriseMeRegenerate": "Regenerer",
   "surpriseMeUndo": "Fortryd",
   "surpriseMeNoDishes": "Ingen retter tilgængelige til de tomme dage.",
-  "surpriseMeSuccess": "Plan fuldført!"
+  "surpriseMeSuccess": "Plan fuldført!",
+
+  "whatCanIMake": "Hvad kan jeg lave?",
+  "whatCanIMakeAddIngredient": "Tilføj ingrediens",
+  "whatCanIMakePrompt": "Fortæl mig, hvad du har derhjemme, så viser jeg dig de retter, du kan lave – de mest komplette først.",
+  "whatCanIMakeQbNote": "Ingredienser \"efter smag\" (salt, olie, krydderier …) tæller altid som tilgængelige.",
+  "whatCanIMakeNoResults": "Ingen retter bruger disse ingredienser.",
+  "whatCanIMakeNoResultsFiltered": "Ingen retter med disse ingredienser matcher de aktive filtre.",
+  "whatCanIMakeHaveAll": "Du har det hele",
+  "whatCanIMakeCoverage": "{total, plural, =1{{have} af 1 ingrediens} other{{have} af {total} ingredienser}}",
+  "@whatCanIMakeCoverage": { "placeholders": { "have": { "type": "int" }, "total": { "type": "int" } } },
+  "whatCanIMakeMissing": "{count, plural, =1{Mangler 1} other{Mangler {count}}}",
+  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } }
 }
