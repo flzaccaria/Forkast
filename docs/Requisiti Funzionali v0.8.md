@@ -117,7 +117,7 @@ App in **italiano, inglese, danese**, sempre **metrico**. UI via ARB (`lib/l10n/
 
 ## 12. Fuori ambito (per ora)
 
-Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** sono dispensa, e nemmeno «Cosa posso fare?»: la sua selezione è effimera, FR-38); aggiungere alla lista della spesa i mancanti di «Cosa posso fare?»; suggerimenti nutrizionali; pricing, store; account/inviti/condivisione formali. **Scraping/integrazione runtime con siti di ricette**: FR-36 è import di dati, non un'integrazione (nessun fetch in-app, nessuna API, nessuno scraping).
+Colazioni/pranzi; gestione dispensa ("ce l'ho già" — i ricorrenti **non** sono dispensa, e nemmeno «Cosa posso fare?»: la sua selezione è effimera, FR-38); aggiungere alla lista della spesa i mancanti di «Cosa posso fare?»; suggerimenti nutrizionali; pricing, store; account/inviti/condivisione formali. **Scraping/integrazione runtime con siti di ricette**: FR-36 è import di dati, non un'integrazione (nessun fetch in-app, nessuna API, nessuno scraping). **Suggerire in quale supermercato fare la spesa** (parcheggiato il 29/09/2026): nessuna catena danese espone via API i prezzi a scaffale dell'assortimento (Salling Group offre negozi e offerte antispreco, Coop i volantini delle offerte; Rema 1000 e Lidl nulla di ufficiale); i prezzi sono dati vivi che richiederebbero un processo di aggiornamento lato server, oggi assente; e l'abbinamento voce di lista → prodotto reale (marca, confezione) è più difficile di quello delle ricette. Versione realistica, se un giorno: «quali voci della lista sono in offerta questa settimana, e dove».
 
 ## 13. Import ricette da CSV (FR-35/36) — decisioni
 

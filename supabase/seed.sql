@@ -232,6 +232,23 @@ BEGIN
 END;
 $$;
 
+-- Unfiltered sibling of count_visible: every row of p_table the current role
+-- can see, whatever its household. Group 10 needs it because "a device with no
+-- membership sees nothing" is a statement about ALL rows, not about one
+-- fixture household -- and it also has to work on `household` itself, which
+-- has no household_id column.
+CREATE OR REPLACE FUNCTION tests.count_all(p_table text)
+RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_count integer;
+BEGIN
+    EXECUTE format('SELECT count(*) FROM %I', p_table) INTO v_count;
+    RETURN v_count;
+END;
+$$;
+
 -- Declarative shim for the Group 0 sanity check: true when the currently
 -- logged-in role sees NONE of household A's rows in p_table (i.e. RLS is
 -- isolating it). Thin wrapper over count_visible so 00_sanity.sql reads

@@ -78,6 +78,7 @@ Tre obiettivi di lungo periodo orientano le scelte pur senza essere implementati
 - *Vantaggio:* modello relazionale che rispetta i vincoli del catalogo senza acrobazie; autenticazione e regole d'accesso già disponibili per la porta "auth" (ADR-006).
 - *Costo:* un certo lock-in sul modello di sync: è il prezzo per non scrivere un motore di sync proprio, ampiamente conveniente per questo progetto.
 - *Nota:* PowerSync usa la logical replication di Postgres; su Supabase va impostata una configurazione del WAL (es. `max_wal_size` più basso) per i progetti piccoli, altrimenti le istanze inattive gonfiano il disco. È una riga di configurazione, da fare in avvio.
+- *Nota (inattività lato PowerSync, 07/10/2026):* il WAL protegge il lato Postgres di un progetto inattivo; il lato PowerSync ha un rischio diverso. Sul piano Free un'istanza senza deploy né connessioni client per più di 7 giorni viene deprovisionata, e ripristinarla (redeploy) riprocessa tutto e ri-sincronizza ogni device. Un job GitHub Actions schedulato due volte a settimana si connette come client reale con un'identità senza household: vedi `CLAUDE.md` ("PowerSync keep-alive") e `docs/powersync_keepalive.md`.
 
 ### ADR-003 — Strategia di risoluzione dei conflitti
 

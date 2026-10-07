@@ -1,0 +1,92 @@
+name: PowerSync keep-alive
+
+# Keeps the PowerSync Cloud instance from being deprovisioned on the Free plan:
+# an instance with no deploy and no client connection for more than 7 days is
+# deactivated, and bringing it back means a redeploy that reprocesses
+# everything and re-syncs every device (~30k rows with the recipe batches).
+# Family use keeps it alive; a holiday doesn't. This job is a REAL PowerSync
+# client: it signs in as a dedicated identity that belongs to no household,
+# opens the sync stream, waits for the first checkpoint (zero buckets, zero
+# rows) and disconnects. Read-only, never bootstraps, never pairs.
+#
+# Why not a scheduled redeploy of the sync rules (it also counts as activity)?
+# Rejected: every redeploy triggers the full reprocess + re-sync this job
+# exists to avoid. See CLAUDE.md, "PowerSync keep-alive".
+#
+# Runbook (how to check it, what to do when it's red, credential rotation):
+# docs/powersync_keepalive.md. One-off setup: docs/setup.md, section 6.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_URL, SUPABASE_ANON_KEY, POWERSYNC_URL — already used by deploy.yml
+#   POWERSYNC_KEEPALIVE_EMAIL, POWERSYNC_KEEPALIVE_PASSWORD — the keep-alive
+#     user, created by an admin in the Supabase dashboard (docs/setup.md §6)
+#
+# ⚠️ Scheduled workflows run only on the default branch, and GitHub can delay
+# or drop a scheduled run under load (worst at the top of the hour, hence :17).
+# Twice a week leaves gaps of 3–4 days, so ONE missed run still keeps the
+# instance alive — a second consecutive one may not. A red scheduled run
+# e-mails whoever last edited the cron line below; after one, run it manually.
+# ⚠️ In a PUBLIC repository GitHub disables scheduled workflows after 60 days
+# without repository activity — silently. This repo is private today, so the
+# rule does not apply; if it is ever made public, see the runbook.
+
+on:
+  schedule:
+    # Monday and Thursday, 04:17 UTC (GitHub cron is always UTC).
+    - cron: "17 4 * * 1,4"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/powersync_keepalive*.mjs"
+      - ".github/workflows/powersync-keepalive.yml"
+
+# Two runs at once would just be two connections, but there is no reason to
+# allow it.
+concurrency:
+  group: powersync-keepalive
+  cancel-in-progress: false
+
+jobs:
+  # The client's own unit tests (fake fetch, no network, no secrets). A
+  # separate job on purpose: a red test must not stop the live connection
+  # below — keeping the instance alive is the job's whole point.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Unit tests (scripts/powersync_keepalive.test.mjs)
+        run: node --test scripts/powersync_keepalive.test.mjs
+
+  keepalive:
+    # A push that edits the script runs only the unit tests: the push that
+    # ships this file lands before the identity and its secrets exist (setup
+    # order, docs/setup.md §6), and a red run there would be noise. After
+    # changing the script, dispatch it by hand to see it live.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    # The script gives up after 20 s per auth call and 60 s for the first
+    # checkpoint; this is only the outer bound.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Zero dependencies: no npm install, nothing to resolve or cache.
+      - name: Connect to PowerSync as the no-household identity
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          POWERSYNC_URL: ${{ secrets.POWERSYNC_URL }}
+          KEEPALIVE_EMAIL: ${{ secrets.POWERSYNC_KEEPALIVE_EMAIL }}
+          KEEPALIVE_PASSWORD: ${{ secrets.POWERSYNC_KEEPALIVE_PASSWORD }}
+        run: node scripts/powersync_keepalive.mjs

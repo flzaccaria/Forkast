@@ -214,6 +214,76 @@ Requires an Apple Developer account and provisioning profile.
 
 ---
 
+## 6. PowerSync keep-alive (Free plan) — one-off
+
+On the PowerSync Free plan an instance with no deploy and no client connection for more than 7 days is
+deprovisioned. Restoring it reprocesses everything and re-syncs every device. `.github/workflows/powersync-keepalive.yml`
+prevents that by connecting twice a week as a dedicated identity **that belongs to no household**. The why is
+in `CLAUDE.md`, "PowerSync keep-alive"; day-to-day operations are in
+[`powersync_keepalive.md`](powersync_keepalive.md).
+
+- **Who:** the project owner. You need admin rights on the Supabase project and on the GitHub repository.
+- **Where:** the Supabase dashboard and the GitHub repository settings.
+- **Time:** about 10 minutes.
+
+**Do the steps in this order.** Password login needs the Email provider **enabled**. The global "Allow new users
+to sign up" switch can't be turned off, because it also blocks the app's anonymous sign-in. So the only thing
+that keeps public email sign-ups closed is the `before_user_created` hook, and it must be live **before** Email
+is turned on.
+
+1. **Ship migration `00028_hook_block_non_anonymous_signups.sql`.** Pushing to `main` applies it through
+   `db-migrate.yml`. It only creates `public.hook_before_user_created`, which does nothing until step 2.
+
+2. **Wire the hook.** Supabase → Authentication → **Hooks** → add a **Before User Created** hook → type
+   **Postgres** → schema `public`, function `hook_before_user_created` → save, enabled.
+
+3. **Check it before going further:**
+   - **Anonymous sign-in still works.** Open the app in a new incognito window. It must bootstrap a household
+     (BT-01). If it doesn't, **disable the hook immediately**: no new device can start while it refuses
+     anonymous sign-ups. Then investigate.
+   - **Email sign-up is refused.** Run the curl in **BT-305** (`docs/Forkast_Browser_Test_Suite.md`).
+
+4. **Turn the Email provider on.** Authentication → Sign In / Providers → **Email** → enabled. "Confirm email"
+   doesn't matter here: the keep-alive user is created already confirmed.
+   - If Email was **already** on (new Supabase projects ship with it enabled), public email sign-ups were open
+     until step 2 closed them. Look in Authentication → Users for email users you don't recognize.
+   - Run BT-305 again. It must answer **403** "Sign-ups are closed…", not `email_provider_disabled`.
+
+5. **Create the keep-alive user.** Authentication → Users → **Add user** → *Create new user*. Admin creation
+   doesn't go through the hook or the sign-up switches; that is intended.
+   - **Email:** a non-personal address that nobody receives mail at, e.g.
+     `powersync-keepalive@forkast.invalid`. `.invalid` is reserved by RFC 2606 and never delivers, and the
+     auth server accepts it for admin-created users. Don't use a real person's address: there is no PII in
+     this phase (ADR-008).
+   - **Password:** generate a long one, e.g. `openssl rand -base64 36`. Paste it only here and into the GitHub
+     secret in step 7.
+   - **Auto Confirm User:** ✅. Without it, sign-in fails with `email_not_confirmed`.
+
+6. **Check it has no household.** In the SQL Editor:
+   ```sql
+   SELECT count(*) FROM membership
+   WHERE device_id = (SELECT id FROM auth.users WHERE email = 'powersync-keepalive@forkast.invalid');
+   ```
+   It must return **0**, and it must stay 0. Never sign into the app with these credentials, and never call
+   `bootstrap_household` or `redeem_pairing_code` as this user.
+
+7. **Add the GitHub secrets.** Repository → Settings → Secrets and variables → Actions → *New repository secret*:
+   - `POWERSYNC_KEEPALIVE_EMAIL`: the address from step 5;
+   - `POWERSYNC_KEEPALIVE_PASSWORD`: the password from step 5.
+
+   `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `POWERSYNC_URL` already exist for `deploy.yml` and are reused. Don't
+   put credentials anywhere else: not in the repo, not in a variable, not in an issue.
+
+8. **Run it once by hand.** Actions → **PowerSync keep-alive** → *Run workflow* (branch `main`). Both jobs must
+   be green and the connection must be visible in the PowerSync dashboard (**BT-304**). Make sure GitHub
+   notifications for failed workflows are on (GitHub → Settings → Notifications → Actions): a red scheduled
+   run emails whoever last edited the workflow's `cron:` line.
+
+> ⚠️ **CAPTCHA (P1.3)** also guards password sign-in. Enabling it turns this job red, so read
+> [`powersync_keepalive.md`](powersync_keepalive.md), "CAPTCHA", before turning it on.
+
+---
+
 ## Checklist
 
 - [ ] Supabase project created (EU region)
@@ -227,3 +297,6 @@ Requires an Apple Developer account and provisioning profile.
 - [ ] Sync working (changes on one device appear on the other)
 - [ ] (Web) `dart run powersync:setup_web` run before the web build
 - [ ] (Web) deployed via Cloudflare Worker; `crossOriginIsolated === true` in the browser
+- [ ] Sign-up hook wired (`before_user_created` → `public.hook_before_user_created`): anonymous sign-in OK, email sign-up → 403 (BT-305)
+- [ ] Email provider enabled only AFTER the hook; keep-alive user created with "Auto Confirm User", 0 memberships
+- [ ] `POWERSYNC_KEEPALIVE_EMAIL` / `POWERSYNC_KEEPALIVE_PASSWORD` secrets set; manual run of "PowerSync keep-alive" green (BT-304)

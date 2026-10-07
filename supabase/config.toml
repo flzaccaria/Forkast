@@ -54,15 +54,28 @@ enabled = false
 [analytics]
 enabled = false
 
+# Mirrors the hosted project's INTENDED auth config (CLAUDE.md, "PowerSync
+# keep-alive"), so the sign-up hook can be exercised end to end against the
+# local stack. Read the three switches together:
+#   - enable_signup must be true: GoTrue's anonymous sign-in checks this same
+#     flag, so false would block the app's bootstrap, not just email sign-ups.
+#   - the Email provider is on only because the keep-alive identity signs in
+#     with a password.
+#   - what keeps public sign-ups closed is the before_user_created hook
+#     (migration 00028), which refuses everything that isn't anonymous.
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:3000"
 additional_redirect_urls = []
 jwt_expiry = 3600
-enable_signup = false
-# Anonymous sign-in is the only auth method this app uses (ADR / FR spec).
+enable_signup = true
+# Anonymous sign-in is the only way a DEVICE signs in (ADR / FR spec).
 enable_anonymous_sign_ins = true
 
 [auth.email]
-enable_signup = false
+enable_signup = true
 enable_confirmations = false
+
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/hook_before_user_created"
