@@ -648,7 +648,6 @@ class _DishRow extends StatelessWidget {
                                 style: TextButton.styleFrom(
                                   padding:
                                       const EdgeInsets.symmetric(horizontal: 8),
-                                  visualDensity: VisualDensity.compact,
                                 ),
                               ),
                             ),

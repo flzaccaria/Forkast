@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/repositories/dish_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../haptics.dart';
 
 Future<bool> confirmAndDeleteDish(
   BuildContext context, {
@@ -40,6 +41,7 @@ Future<bool> confirmAndDeleteDish(
   );
   if (confirm != true) return false;
 
+  Haptics.destructive();
   await repo.delete(dishId);
   return true;
 }

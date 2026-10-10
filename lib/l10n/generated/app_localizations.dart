@@ -820,6 +820,18 @@ abstract class AppLocalizations {
   /// **'Nascondi spuntati'**
   String get listHideChecked;
 
+  /// No description provided for @listCheckedSnack.
+  ///
+  /// In it, this message translates to:
+  /// **'✓ {name}'**
+  String listCheckedSnack(String name);
+
+  /// No description provided for @listUndoCheck.
+  ///
+  /// In it, this message translates to:
+  /// **'Annulla'**
+  String get listUndoCheck;
+
   /// No description provided for @listHistoryTitle.
   ///
   /// In it, this message translates to:

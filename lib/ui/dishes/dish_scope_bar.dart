@@ -69,7 +69,6 @@ class DishScopeBar extends StatelessWidget {
           ],
           selected: {scope},
           showSelectedIcon: false,
-          style: const ButtonStyle(visualDensity: VisualDensity.compact),
           onSelectionChanged: (s) => onChanged(s.first),
         ),
       ),

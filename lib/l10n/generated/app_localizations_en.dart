@@ -418,6 +418,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get listHideChecked => 'Hide checked';
 
   @override
+  String listCheckedSnack(String name) {
+    return '✓ $name';
+  }
+
+  @override
+  String get listUndoCheck => 'Undo';
+
+  @override
   String get listHistoryTitle => 'List history';
 
   @override

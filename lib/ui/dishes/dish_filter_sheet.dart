@@ -9,6 +9,7 @@ import '../../data/repositories/dish_repository.dart';
 import '../../data/repositories/tag_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../widgets/group_tag_chip.dart';
+import '../haptics.dart';
 
 /// Opens the dish filter sheet. Shared by the dish catalog and the plan's
 /// dish picker, so filtering a recipe is the same gesture wherever a dish is
@@ -101,6 +102,12 @@ class _DishFilterSheetState extends State<DishFilterSheet> {
       _notMadeSinceWeeks = null;
       _sort = DishSort.name;
     });
+  }
+
+  /// A filter chip clicks (T3): haptic on select, then the state change.
+  void _pick(VoidCallback change) {
+    Haptics.selection();
+    setState(change);
   }
 
   @override
@@ -257,7 +264,7 @@ class _DishFilterSheetState extends State<DishFilterSheet> {
                     label: Text('${l.dishFilterNotMadeSince} ${l.dishFilterWeeks(w)}'),
                     selected: _notMadeSinceWeeks == w,
                     onSelected: (sel) =>
-                        setState(() => _notMadeSinceWeeks = sel ? w : null),
+                        _pick(() => _notMadeSinceWeeks = sel ? w : null),
                   ),
               ],
             ),
@@ -273,13 +280,13 @@ class _DishFilterSheetState extends State<DishFilterSheet> {
                   ChoiceChip(
                     label: Text(l.ingredientsSortName),
                     selected: _sort == DishSort.name,
-                    onSelected: (_) => setState(() => _sort = DishSort.name),
+                    onSelected: (_) => _pick(() => _sort = DishSort.name),
                   ),
                   ChoiceChip(
                     label: Text(l.dishSortLeastRecent),
                     selected: _sort == DishSort.leastRecent,
                     onSelected: (_) =>
-                        setState(() => _sort = DishSort.leastRecent),
+                        _pick(() => _sort = DishSort.leastRecent),
                   ),
                 ],
               ),

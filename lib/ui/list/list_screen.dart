@@ -7,15 +7,18 @@ import '../../core/diacritics.dart';
 import '../../core/display_name.dart';
 import '../../core/list_view.dart';
 import '../../core/qty_format.dart';
+import '../../core/screen_wakelock.dart';
 import '../../core/seed_name_resolver.dart';
 import '../../data/database.dart';
 import '../../data/repositories/ingredient_repository.dart';
 import '../../data/repositories/list_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
+import '../haptics.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
 import '../widgets/ingredient_picker.dart';
+import '../widgets/qty_field.dart';
 import '../widgets/reparto_header.dart';
 import 'list_history_screen.dart';
 
@@ -32,15 +35,75 @@ String _resolvedName(GeneratedItemView item, String locale) {
 /// aggregating every future planned dinner. No week navigation: past dinners
 /// drop out on their own as the horizon advances.
 class ListScreen extends StatefulWidget {
-  const ListScreen({super.key});
+  const ListScreen({super.key, required this.isCurrentTab, this.wakeLock});
+
+  /// Whether Lista is the tab on screen, told by `AppShell` (FR-45): the
+  /// `IndexedStack` keeps a hidden tab alive and tells it nothing, so this is
+  /// the only way to know — the same channel `DishesScreen` uses (FR-38.6).
+  /// Required on purpose: a default would let a refactor of the shell back to
+  /// a `const` list silently hold the screen awake from every tab.
+  final bool isCurrentTab;
+
+  /// Injected by widget tests; null = the platform wake lock.
+  final ScreenWakeLock? wakeLock;
 
   @override
   State<ListScreen> createState() => _ListScreenState();
 }
 
-class _ListScreenState extends State<ListScreen> {
+class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   late ListRepository _repo;
   bool _generating = false;
+
+  /// FR-45 — the screen stays awake while shopping. Held only while this tab
+  /// is on screen AND the app is in the foreground (policy in
+  /// `shouldHoldScreenAwake`, pure + tested); released on tab switch, on
+  /// background and in `dispose`. The OS may drop the lock in background on
+  /// its own: the resume transition re-acquires it. No setting, no UI.
+  late final ScreenWakeLock _wakeLock =
+      widget.wakeLock ?? ScreenWakeLock.platform;
+  AppLifecycleState? _lifecycle;
+  bool _holdingWakeLock = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _lifecycle = WidgetsBinding.instance.lifecycleState;
+    _syncWakeLock();
+  }
+
+  @override
+  void didUpdateWidget(ListScreen old) {
+    super.didUpdateWidget(old);
+    if (old.isCurrentTab != widget.isCurrentTab) _syncWakeLock();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycle = state;
+    _syncWakeLock();
+  }
+
+  void _syncWakeLock() {
+    final hold = shouldHoldScreenAwake(
+      isCurrentTab: widget.isCurrentTab,
+      lifecycle: _lifecycle,
+    );
+    if (hold == _holdingWakeLock) return;
+    _holdingWakeLock = hold;
+    unawaited(hold ? _wakeLock.enable() : _wakeLock.disable());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_holdingWakeLock) {
+      _holdingWakeLock = false;
+      unawaited(_wakeLock.disable());
+    }
+    super.dispose();
+  }
 
   /// Creato una volta sola, NON dentro `build()`: `_generate()` fa due
   /// `setState` (spinner on/off) e ognuno rigenerava lo stream. `StreamBuilder`
@@ -273,11 +336,10 @@ class _ListContentState extends State<_ListContent> {
       builder: (ctx) => AlertDialog(
         title: Text(l.listQtyDialogTitle(
             ingredientDisplayName(ingredient, locale))),
-        content: TextField(
+        content: QtyField(
           controller: controller,
           autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(suffixText: ingredient.unit),
+          suffixText: ingredient.unit,
         ),
         actions: [
           TextButton(
@@ -295,6 +357,56 @@ class _ListContentState extends State<_ListContent> {
         ],
       ),
     );
+  }
+
+  /// FR-44: checking is the list's most frequent gesture, so the whole row
+  /// toggles it (the checkbox stays as the visible state and does the same).
+  /// With hide-checked on — the default, FR-32 — a checked row *vanishes*, so
+  /// the undo SnackBar is load-bearing, not polish: an accidental tap at the
+  /// supermarket must be reversible in one tap. With "show checked" the row
+  /// stays visible, struck through and un-checkable, so no SnackBar.
+  Future<void> _setGeneratedChecked(GeneratedItemView item, bool value) async {
+    Haptics.selection();
+    await widget.repo
+        .setIngredientChecked(widget.list.id, item.ingredientId, value);
+    if (!mounted || !value || _showChecked) return;
+    final locale = Localizations.localeOf(context).toString();
+    _showUndoCheck(
+      name: _resolvedName(item, locale),
+      undo: () => widget.repo
+          .setIngredientChecked(widget.list.id, item.ingredientId, false),
+    );
+  }
+
+  Future<void> _setManualChecked(ManualItemView item, bool value) async {
+    Haptics.selection();
+    await widget.repo.setManualChecked(widget.list.id, item.id, value);
+    if (!mounted || !value || _showChecked) return;
+    _showUndoCheck(
+      name: item.name,
+      undo: () => widget.repo.setManualChecked(widget.list.id, item.id, false),
+    );
+  }
+
+  void _showUndoCheck({
+    required String name,
+    required Future<void> Function() undo,
+  }) {
+    final l = AppLocalizations.of(context);
+    // Always the LATEST check: at the supermarket taps come in bursts, and a
+    // queue would show the undo of the first item while you are on the fifth.
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text(l.listCheckedSnack(name)),
+        action: SnackBarAction(
+          label: l.listUndoCheck,
+          onPressed: () {
+            Haptics.selection();
+            undo();
+          },
+        ),
+      ));
   }
 
   Future<void> _editGenerated(GeneratedItemView item) async {
@@ -339,6 +451,7 @@ class _ListContentState extends State<_ListContent> {
       ),
     );
     if (confirmed == true) {
+      Haptics.destructive();
       await widget.repo.resetChecks(widget.list.id);
       if (mounted) {
         // FR-29/31: il reset cancella anche le esclusioni ricorrenti, quindi
@@ -397,14 +510,14 @@ class _ListContentState extends State<_ListContent> {
           ),
           _GeneratedSection(
             stream: _generatedStream,
-            listId: widget.list.id,
-            repo: widget.repo,
-            onTapRow: _editGenerated,
+            onCheck: _setGeneratedChecked,
+            onEditRow: _editGenerated,
             showChecked: _showChecked,
           ),
           _ManualSection(
             repo: widget.repo,
             listId: widget.list.id,
+            onCheck: _setManualChecked,
             showChecked: _showChecked,
           ),
           const SliverToBoxAdapter(
@@ -423,16 +536,14 @@ class _ListContentState extends State<_ListContent> {
 class _GeneratedSection extends StatelessWidget {
   const _GeneratedSection({
     required this.stream,
-    required this.listId,
-    required this.repo,
-    required this.onTapRow,
+    required this.onCheck,
+    required this.onEditRow,
     required this.showChecked,
   });
 
   final Stream<List<GeneratedItemView>> stream;
-  final String listId;
-  final ListRepository repo;
-  final ValueChanged<GeneratedItemView> onTapRow;
+  final void Function(GeneratedItemView item, bool checked) onCheck;
+  final ValueChanged<GeneratedItemView> onEditRow;
   final bool showChecked;
 
   @override
@@ -487,9 +598,8 @@ class _GeneratedSection extends StatelessWidget {
             final item = (entry as RepartoItemEntry<GeneratedItemView>).item;
             return _GeneratedRow(
               item: item,
-              onCheck: (v) => repo.setIngredientChecked(
-                  listId, item.ingredientId, v),
-              onTap: () => onTapRow(item),
+              onCheck: (v) => onCheck(item, v),
+              onEdit: () => onEditRow(item),
             );
           },
         );
@@ -498,16 +608,20 @@ class _GeneratedSection extends StatelessWidget {
   }
 }
 
+/// Minimum height of a list row (FR-44): supermarket conditions — motion,
+/// gloves, divided attention — deserve more than the 48 px guideline.
+const kListRowMinHeight = 56.0;
+
 class _GeneratedRow extends StatelessWidget {
   const _GeneratedRow({
     required this.item,
     required this.onCheck,
-    required this.onTap,
+    required this.onEdit,
   });
 
   final GeneratedItemView item;
   final ValueChanged<bool> onCheck;
-  final VoidCallback onTap;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -521,47 +635,55 @@ class _GeneratedRow extends StatelessWidget {
     final nameDecoration =
         checked ? TextDecoration.lineThrough : TextDecoration.none;
 
+    // FR-44: tap = check, the whole row; editing (quantity, remove, exclude,
+    // restore) is behind a deliberate long-press, never by accident. A
+    // removed row cannot be checked, so its tap falls back to the sheet —
+    // that is where "restore" lives. The InkWell is the ripple (T3).
     return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        child: Row(
-          children: [
-            Checkbox(
-              value: checked,
-              onChanged: removed ? null : (v) => onCheck(v ?? false),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _resolvedName(item, locale),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      color: nameColor,
-                      decoration: nameDecoration,
-                    ),
-                  ),
-                  if (item.isRecurring && !removed && !item.hasOverride)
-                    Text(l.listRecurringLabel,
-                        style: TextStyle(
-                            fontSize: 12, color: tokens.inkMuted)),
-                  if (item.hasOverride && !removed)
-                    Text(l.listModified,
-                        style: TextStyle(
-                            fontSize: 12, color: tokens.inkMuted)),
-                  if (removed)
-                    Text(l.listRemoved,
-                        style: TextStyle(
-                            fontSize: 12, color: tokens.inkMuted)),
-                ],
+      onTap: removed ? onEdit : () => onCheck(!checked),
+      onLongPress: onEdit,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: kListRowMinHeight),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              Checkbox(
+                value: checked,
+                onChanged: removed ? null : (v) => onCheck(v ?? false),
               ),
-            ),
-            _QtyLabel(item: item, dimmed: dimmed),
-          ],
+              const SizedBox(width: 4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _resolvedName(item, locale),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                        color: nameColor,
+                        decoration: nameDecoration,
+                      ),
+                    ),
+                    if (item.isRecurring && !removed && !item.hasOverride)
+                      Text(l.listRecurringLabel,
+                          style: TextStyle(
+                              fontSize: 12, color: tokens.inkMuted)),
+                    if (item.hasOverride && !removed)
+                      Text(l.listModified,
+                          style: TextStyle(
+                              fontSize: 12, color: tokens.inkMuted)),
+                    if (removed)
+                      Text(l.listRemoved,
+                          style: TextStyle(
+                              fontSize: 12, color: tokens.inkMuted)),
+                  ],
+                ),
+              ),
+              _QtyLabel(item: item, dimmed: dimmed),
+            ],
+          ),
         ),
       ),
     );
@@ -614,11 +736,13 @@ class _ManualSection extends StatefulWidget {
   const _ManualSection({
     required this.repo,
     required this.listId,
+    required this.onCheck,
     required this.showChecked,
   });
 
   final ListRepository repo;
   final String listId;
+  final void Function(ManualItemView item, bool checked) onCheck;
   final bool showChecked;
 
   @override
@@ -649,6 +773,7 @@ class _ManualSectionState extends State<_ManualSection> {
     final showChecked = widget.showChecked;
     final repo = widget.repo;
     final listId = widget.listId;
+    final onCheck = widget.onCheck;
     return StreamBuilder<List<ManualItemView>>(
       stream: _stream,
       builder: (context, snapshot) {
@@ -717,61 +842,71 @@ class _ManualSectionState extends State<_ManualSection> {
               itemBuilder: (context, i) {
                 final item = items[i];
                 final checked = item.checked;
-                return Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                  child: Row(
-                    children: [
-                      Checkbox(
-                        value: checked,
-                        onChanged: (v) => repo.setManualChecked(
-                            listId, item.id, v ?? false),
-                      ),
-                      const SizedBox(width: 4),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        margin: const EdgeInsets.only(right: 8),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .primary
-                              .withValues(alpha: 0.5),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          item.name,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            color: checked ? tokens.inkMuted : tokens.ink,
-                            decoration: checked
-                                ? TextDecoration.lineThrough
-                                : null,
+                // FR-44, same gesture as the generated rows: tap = check.
+                // The ✕ keeps removing; there is no edit sheet here.
+                return InkWell(
+                  onTap: () => onCheck(item, !checked),
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minHeight: kListRowMinHeight),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: checked,
+                            onChanged: (v) => onCheck(item, v ?? false),
                           ),
-                        ),
-                      ),
-                      if (item.qty != null)
-                        Text(
-                          '${formatQty(item.qty!, locale: locale)} ${item.unit ?? ''}'.trim(),
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: checked
-                                ? tokens.inkMuted.withValues(alpha: 0.5)
-                                : tokens.inkMuted,
-                            decoration:
-                                checked ? TextDecoration.lineThrough : null,
+                          const SizedBox(width: 4),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            margin: const EdgeInsets.only(right: 8),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .primary
+                                  .withValues(alpha: 0.5),
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                      IconButton(
-                        icon: Icon(Icons.close,
-                            size: 18, color: tokens.inkMuted),
-                        onPressed: () =>
-                            repo.removeManualItem(listId, item.id),
+                          Expanded(
+                            child: Text(
+                              item.name,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                color: checked ? tokens.inkMuted : tokens.ink,
+                                decoration: checked
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
+                            ),
+                          ),
+                          if (item.qty != null)
+                            Text(
+                              '${formatQty(item.qty!, locale: locale)} ${item.unit ?? ''}'
+                                  .trim(),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: checked
+                                    ? tokens.inkMuted.withValues(alpha: 0.5)
+                                    : tokens.inkMuted,
+                                decoration: checked
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
+                            ),
+                          IconButton(
+                            icon: Icon(Icons.close,
+                                size: 18, color: tokens.inkMuted),
+                            onPressed: () =>
+                                repo.removeManualItem(listId, item.id),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 );
               },
@@ -808,11 +943,10 @@ class _GeneratedRowActions extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l.listQtyDialogTitle(_resolvedName(item, locale))),
-        content: TextField(
+        content: QtyField(
           controller: controller,
           autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(suffixText: item.unit),
+          suffixText: item.unit,
         ),
         actions: [
           TextButton(

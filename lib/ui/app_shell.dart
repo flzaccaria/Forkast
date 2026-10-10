@@ -95,7 +95,9 @@ class _AppShellState extends State<AppShell> {
       // modo. Le altre tab restano widget costanti, che non si ricostruiscono.
       DishesScreen(isCurrentTab: _currentIndex == 1),
       const PlanScreen(),
-      const ListScreen(),
+      // Lista tiene lo schermo acceso SOLO mentre è la tab a schermo (FR-45):
+      // stesso meccanismo di Piatti, non un secondo.
+      ListScreen(isCurrentTab: _currentIndex == 3),
     ];
     return Scaffold(
       body: IndexedStack(

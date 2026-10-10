@@ -17,6 +17,7 @@ import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets/group_tag_chip.dart';
 import '../widgets/ingredient_picker.dart';
+import '../widgets/qty_field.dart';
 import 'confirm_delete_dish.dart';
 
 class DishEditorScreen extends StatefulWidget {
@@ -295,6 +296,12 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
           ),
         ],
       ),
+      // T4 reachability: after scrolling a long ingredient list the thumb is
+      // at the bottom, and "Salva" lived only in the top-right app bar. The
+      // app-bar action stays; this bar is in the thumb zone, SafeArea-aware
+      // (the home-indicator inset comes through the SafeAreaMediaQuery
+      // chain) and the Scaffold keeps it above the keyboard.
+      bottomNavigationBar: _SaveBar(onSave: _saving ? null : _save),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         children: [
@@ -453,14 +460,12 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
           else
             SizedBox(
               width: 110,
-              child: TextField(
+              // T5: decimal keyboard + select-all on focus, so "600" is
+              // overwritten, not backspaced.
+              child: QtyField(
                 controller: row.qtyController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  isDense: true,
-                  suffixText: row.ingredient.unit,
-                ),
+                isDense: true,
+                suffixText: row.ingredient.unit,
               ),
             ),
           IconButton(
@@ -471,6 +476,40 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
             }),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Sticky bottom "Salva" (T4). A button, not an input: the browser smoke
+/// set's positional input locators (SM-7, 3 → 4 inputs) are unaffected, and
+/// `getByRole('button', { name: 'Salva' }).first()` still resolves to the
+/// app-bar action, which comes first in the semantics tree.
+class _SaveBar extends StatelessWidget {
+  const _SaveBar({required this.onSave});
+
+  final VoidCallback? onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final tokens = Theme.of(context).extension<ForkastTokens>()!;
+    return Material(
+      color: tokens.surfacePage,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: tokens.border, width: 0.5)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(onPressed: onSave, child: Text(l.save)),
+            ),
+          ),
+        ),
       ),
     );
   }

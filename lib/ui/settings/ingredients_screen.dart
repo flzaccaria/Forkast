@@ -10,6 +10,7 @@ import '../../data/repositories/ingredient_repository.dart';
 import '../../data/sync_diagnostics.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
+import '../haptics.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
 import '../widgets/reparto_header.dart';
@@ -699,6 +700,12 @@ class _FilterSheetState extends State<_FilterSheet> {
     });
   }
 
+  /// A filter chip clicks (T3): haptic on select, then the state change.
+  void _pick(VoidCallback change) {
+    Haptics.selection();
+    setState(change);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -730,7 +737,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                   FilterChip(
                     label: Text(localizedReparto(dept, l)),
                     selected: _departments.contains(dept),
-                    onSelected: (sel) => setState(() {
+                    onSelected: (sel) => _pick(() {
                       if (sel) {
                         _departments.add(dept);
                       } else {
@@ -754,7 +761,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                   ChoiceChip(
                     label: Text(u.localizedLabel(l)),
                     selected: _unit == u,
-                    onSelected: (sel) => setState(() => _unit = sel ? u : null),
+                    onSelected: (sel) => _pick(() => _unit = sel ? u : null),
                   ),
               ],
             ),
@@ -771,13 +778,13 @@ class _FilterSheetState extends State<_FilterSheet> {
                   label: Text(l.ingredientsFilterQbYes),
                   selected: _qb == _QbFilter.qbOnly,
                   onSelected: (sel) =>
-                      setState(() => _qb = sel ? _QbFilter.qbOnly : _QbFilter.any),
+                      _pick(() => _qb = sel ? _QbFilter.qbOnly : _QbFilter.any),
                 ),
                 ChoiceChip(
                   label: Text(l.ingredientsFilterQbNo),
                   selected: _qb == _QbFilter.qtyOnly,
                   onSelected: (sel) =>
-                      setState(() => _qb = sel ? _QbFilter.qtyOnly : _QbFilter.any),
+                      _pick(() => _qb = sel ? _QbFilter.qtyOnly : _QbFilter.any),
                 ),
               ],
             ),
@@ -793,13 +800,13 @@ class _FilterSheetState extends State<_FilterSheet> {
                 ChoiceChip(
                   label: Text(l.ingredientsFilterUsed),
                   selected: _usage == _UsageFilter.used,
-                  onSelected: (sel) => setState(
+                  onSelected: (sel) => _pick(
                       () => _usage = sel ? _UsageFilter.used : _UsageFilter.any),
                 ),
                 ChoiceChip(
                   label: Text(l.ingredientsFilterUnused),
                   selected: _usage == _UsageFilter.unused,
-                  onSelected: (sel) => setState(
+                  onSelected: (sel) => _pick(
                       () => _usage = sel ? _UsageFilter.unused : _UsageFilter.any),
                 ),
               ],
@@ -816,13 +823,13 @@ class _FilterSheetState extends State<_FilterSheet> {
                 ChoiceChip(
                   label: Text(l.ingredientsFilterRecurringOnly),
                   selected: _recurring == _RecurringFilter.recurringOnly,
-                  onSelected: (sel) => setState(() => _recurring =
+                  onSelected: (sel) => _pick(() => _recurring =
                       sel ? _RecurringFilter.recurringOnly : _RecurringFilter.any),
                 ),
                 ChoiceChip(
                   label: Text(l.ingredientsFilterNonRecurring),
                   selected: _recurring == _RecurringFilter.nonRecurring,
-                  onSelected: (sel) => setState(() => _recurring =
+                  onSelected: (sel) => _pick(() => _recurring =
                       sel ? _RecurringFilter.nonRecurring : _RecurringFilter.any),
                 ),
               ],

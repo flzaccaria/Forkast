@@ -423,6 +423,14 @@ class AppLocalizationsIt extends AppLocalizations {
   String get listHideChecked => 'Nascondi spuntati';
 
   @override
+  String listCheckedSnack(String name) {
+    return '✓ $name';
+  }
+
+  @override
+  String get listUndoCheck => 'Annulla';
+
+  @override
   String get listHistoryTitle => 'Storico lista';
 
   @override

@@ -10,10 +10,24 @@ import '../../data/repositories/plan_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 import '../dishes/dish_scope_bar.dart';
+import '../haptics.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
 import 'day_screen.dart';
 import 'history_screen.dart';
+
+/// Weeks to move for a horizontal swipe on the plan body (T4): +1 for a swipe
+/// to the left (next week), −1 to the right (previous), 0 when the gesture is
+/// both too short and too slow to be a swipe. A fling decides by velocity, a
+/// slow drag by travel. Pure, so the thresholds are testable.
+int weekSwipeDelta({required double dx, required double velocity}) {
+  const minTravel = 80.0; // px
+  const minVelocity = 300.0; // px/s
+  final fling = velocity.abs() >= minVelocity;
+  if (!fling && dx.abs() < minTravel) return 0;
+  final direction = fling ? velocity : dx;
+  return direction < 0 ? 1 : -1;
+}
 
 class PlanScreen extends StatefulWidget {
   const PlanScreen({super.key});
@@ -33,6 +47,9 @@ class _PlanScreenState extends State<PlanScreen> {
   String? _autoAssignedKey;
 
   DateTime _reference = DateTime.now();
+
+  /// Spostamento orizzontale accumulato dello swipe in corso (T4).
+  double _swipeDx = 0;
 
   /// La finestra di 7 date consecutive mostrata dalla griglia (FR-20): parte
   /// da `week_start_day` e con inizio ≠ lunedì attraversa due settimane ISO.
@@ -202,6 +219,7 @@ class _PlanScreenState extends State<PlanScreen> {
       builder: (_) => _SurpriseScopeSheet(selected: last),
     );
     if (scope == null || !mounted) return;
+    Haptics.selection();
     unawaited(saveDishScope(kSurpriseScopePrefKey, scope));
     final result = await _repo.surpriseMeWindow(_window, scope: scope);
     if (!mounted) return;
@@ -279,14 +297,34 @@ class _PlanScreenState extends State<PlanScreen> {
             color: Theme.of(context).extension<ForkastTokens>()!.border,
           ),
           Expanded(
-            child: StreamBuilder<Map<PlanDayKey, DayOverview>>(
-              stream: _ensureOverviewStream(),
-              builder: (context, overviewSnap) {
-                final overview = overviewSnap.data ?? const {};
-                final isEmpty =
-                    overview.values.every((ov) => ov.dishCount == 0);
-                return _buildDayList(window, overview, weekEmpty: isEmpty);
+            // T4 reachability: a horizontal swipe on the week BODY is exactly
+            // a tap on ‹/› — no new data path, the window model and the
+            // memoized streams are untouched. On the body, not the screen
+            // edge: edge swipes belong to iOS back navigation (and, in the
+            // PWA, to Safari's own back). The arrows stay.
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (_) => _swipeDx = 0,
+              onHorizontalDragUpdate: (d) => _swipeDx += d.delta.dx,
+              onHorizontalDragEnd: (d) {
+                final delta = weekSwipeDelta(
+                  dx: _swipeDx,
+                  velocity: d.primaryVelocity ?? 0,
+                );
+                _swipeDx = 0;
+                if (delta == 0) return;
+                Haptics.selection();
+                _shiftWeek(delta);
               },
+              child: StreamBuilder<Map<PlanDayKey, DayOverview>>(
+                stream: _ensureOverviewStream(),
+                builder: (context, overviewSnap) {
+                  final overview = overviewSnap.data ?? const {};
+                  final isEmpty =
+                      overview.values.every((ov) => ov.dishCount == 0);
+                  return _buildDayList(window, overview, weekEmpty: isEmpty);
+                },
+              ),
             ),
           ),
         ],

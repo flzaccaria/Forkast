@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../haptics.dart';
 import '../theme.dart';
 
 /// The dish chip groups — portata/difficoltà/tempo (FR-14) plus the recipe
@@ -51,7 +52,10 @@ class GroupTagChip extends StatelessWidget {
       label: Text(label),
       selected: selected!,
       showCheckmark: false,
-      onSelected: onSelected,
+      onSelected: (sel) {
+        Haptics.selection();
+        onSelected!(sel);
+      },
     );
   }
 }

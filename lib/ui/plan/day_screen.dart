@@ -5,6 +5,7 @@ import '../../core/display_name.dart';
 import '../../data/repositories/plan_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
+import '../haptics.dart';
 import '../theme.dart';
 import 'dish_picker_screen.dart';
 
@@ -258,6 +259,12 @@ class _GuestsDialog extends StatefulWidget {
 class _GuestsDialogState extends State<_GuestsDialog> {
   late int _value = widget.initial;
 
+  /// Each stepper tap clicks (where the platform vibrates).
+  void _step(int delta) {
+    Haptics.selection();
+    setState(() => _value += delta);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -268,14 +275,13 @@ class _GuestsDialogState extends State<_GuestsDialog> {
         children: [
           IconButton.filledTonal(
             icon: const Icon(Icons.remove),
-            onPressed:
-                _value > 1 ? () => setState(() => _value--) : null,
+            onPressed: _value > 1 ? () => _step(-1) : null,
           ),
           Text('$_value',
               style: Theme.of(context).textTheme.headlineMedium),
           IconButton.filledTonal(
             icon: const Icon(Icons.add),
-            onPressed: () => setState(() => _value++),
+            onPressed: () => _step(1),
           ),
         ],
       ),

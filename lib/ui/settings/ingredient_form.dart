@@ -7,6 +7,7 @@ import '../../core/unit.dart';
 import '../../data/database.dart';
 import '../../data/repositories/ingredient_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../widgets/qty_field.dart';
 
 Future<Ingredient?> showIngredientForm(
   BuildContext context, {
@@ -199,14 +200,10 @@ class _IngredientFormState extends State<_IngredientForm> {
             if (_alwaysInList && !_isQb)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: TextFormField(
+                child: QtyField(
                   controller: _defaultQtyController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: l.ingredientDefaultQty,
-                    suffixText: _selectedUnit.dbValue,
-                  ),
+                  labelText: l.ingredientDefaultQty,
+                  suffixText: _selectedUnit.dbValue,
                 ),
               ),
             const SizedBox(height: 8),
