@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/dish_scope.dart';
 import '../../core/display_name.dart';
 import '../../core/week.dart';
 import '../../data/repositories/plan_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
+import '../dishes/dish_scope_bar.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
 import 'day_screen.dart';
@@ -189,9 +191,19 @@ class _PlanScreenState extends State<PlanScreen> {
     }
   }
 
+  /// Sorprendimi (FR-26/27) with a scope (FR-42): a one-tap sheet, the last
+  /// choice remembered per device and marked. "Annulla" is unchanged.
   Future<void> _surpriseMe() async {
     final l = AppLocalizations.of(context);
-    final result = await _repo.surpriseMeWindow(_window);
+    final last = await loadDishScope(kSurpriseScopePrefKey);
+    if (!mounted) return;
+    final scope = await showModalBottomSheet<DishScope>(
+      context: context,
+      builder: (_) => _SurpriseScopeSheet(selected: last),
+    );
+    if (scope == null || !mounted) return;
+    unawaited(saveDishScope(kSurpriseScopePrefKey, scope));
+    final result = await _repo.surpriseMeWindow(_window, scope: scope);
     if (!mounted) return;
     if (result.filledCount == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -382,6 +394,51 @@ class _PlanScreenState extends State<PlanScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Where Sorprendimi draws from (FR-42). Tapping an option runs it: one
+/// decision, no extra confirm.
+class _SurpriseScopeSheet extends StatelessWidget {
+  const _SurpriseScopeSheet({required this.selected});
+
+  final DishScope selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final primary = Theme.of(context).colorScheme.primary;
+    Widget option(DishScope scope, IconData icon, String detail) => ListTile(
+          leading: Icon(icon),
+          title: Text(dishScopeLabel(scope, l)),
+          subtitle: Text(detail),
+          trailing:
+              scope == selected ? Icon(Icons.check, color: primary) : null,
+          selected: scope == selected,
+          onTap: () => Navigator.of(context).pop(scope),
+        );
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(l.surpriseScopeTitle,
+                  style: Theme.of(context).textTheme.titleMedium),
+            ),
+            option(DishScope.mine, Icons.home_outlined,
+                l.surpriseScopeMineDetail),
+            option(DishScope.favorites, Icons.star_outline,
+                l.surpriseScopeFavoritesDetail),
+            option(DishScope.all, Icons.menu_book_outlined,
+                l.surpriseScopeAllDetail),
+          ],
+        ),
+      ),
     );
   }
 }

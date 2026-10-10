@@ -1,6 +1,6 @@
 # Mappa dei flussi e delle schermate — App Menu Settimanale & Lista della Spesa (Forkast)
 
-*v1.2.1 • 28 settembre 2026 • Complementare ai Requisiti Funzionali v0.8 (0.8.3)*
+*v1.3 • 9 ottobre 2026 • Complementare ai Requisiti Funzionali v0.8 (0.9.1)*
 
 ## 1. Scopo
 
@@ -21,13 +21,15 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 | Ingredienti | Catalogo ingredienti | Elenco, ricerca insensibile a maiuscole/accenti, filtri (reparto, ricorrenti) | FR-4, 5, 22, 28 |
 | Ingredienti | Editor ingrediente | Nome, unità (enum chiuso, bloccata dopo l'uso), reparto, q.b., «sempre in lista» + quantità di default | FR-4, 5, 16, 22, 28 |
 | Ingredienti | Unione / eliminazione | Unione doppioni a parità di unità; eliminazione protetta (mostra dove è usato) | FR-17, 18 |
-| Piatti | Catalogo piatti | Elenco, ricerca per nome, filtri portata/difficoltà/tempo/sorgente, «da quanto non lo facciamo» | FR-1, 15, 24, 25, 35 |
-| Piatti | «Cosa posso fare?» (modalità del catalogo) | Ingredienti che si hanno (chip rimovibili) al posto della ricerca; piatti ordinati per copertura con «Manca N» espandibile; filtri del catalogo in AND; selezione effimera | FR-38 |
-| Piatti | Editor piatto | Nome, portata, difficoltà, tempo, Ricetta URL, ingredienti in base 4, q.b. | FR-1, 2, 3, 6, 14 |
+| Piatti | Catalogo piatti | Vista **Miei · Preferiti · Tutti** in testa; elenco con chip portata/difficoltà/tempo e «da quanto» (solo se pianificato), stella sulla riga; ricerca per nome, filtri portata/difficoltà/tempo/sorgente | FR-1, 15, 24, 25, 35, 39, 41 |
+| Piatti | «Cosa posso fare?» (modalità del catalogo) | Ingredienti che si hanno (chip rimovibili) al posto della ricerca; piatti ordinati per copertura con «Manca N» espandibile; filtri del catalogo e vista in AND; «Pianifica…» su ogni risultato; selezione effimera | FR-38, 43 |
+| Piatti | **Scheda piatto** (sola lettura) | Nome, chip con la sorgente, «da quanto», ingredienti in base 4 («Le quantità sono per 4 persone»), «Apri la ricetta originale»; stella; azioni «Pianifica…» e «Modifica» | FR-40, 41, 43 |
+| Piatti | Foglio «Pianifica per…» | Le 7 sere della finestra del Piano con i piatti già presenti; sere passate non selezionabili; avanti di settimana in settimana | FR-20, 40 |
+| Piatti | Editor piatto | Nome, portata, difficoltà, tempo, Ricetta URL, ingredienti in base 4, q.b. Si raggiunge da «Modifica» nella scheda, o dal «+» per un piatto nuovo | FR-1, 2, 3, 6, 14 |
 | Piatti | Selettore ingrediente | Ricerca nel catalogo condiviso (typeahead); creazione nuova voce con controllo anti-duplicati; in «Cosa posso fare?» selezione multipla, senza creazione | FR-3, 4, 13, 38 |
-| Piano | Piano settimanale | Settimana di cene; copia settimana precedente; «Sorprendimi» / «Annulla»; storico | FR-7, 9, 19, 20, 26, 27, 30 |
+| Piano | Piano settimanale | Settimana di cene; copia settimana precedente; «Sorprendimi» (con foglio dell'ambito Miei/Preferiti/Tutti) / «Annulla»; storico | FR-7, 9, 19, 20, 26, 27, 30, 42 |
 | Piano | Cena del giorno | Commensali per serata (default sovrascrivibile) e piatti | FR-8, 9 |
-| Piano | Selezione piatto | Catalogo piatti in selezione multipla | FR-7 |
+| Piano | Selezione piatto | Selezione multipla con gli strumenti del catalogo: stessa vista Miei/Preferiti/Tutti, stesso foglio filtri, stesse righe (chip, «da quanto») | FR-7, 15, 41 |
 | Piano | Storico settimane | Settimane passate, sola lettura (giorni, piatti, commensali) | FR-30 |
 | Lista | Lista della spesa (globale) | Voci aggregate per reparto (percorso negozio), riscalo, q.b., spunte, nascondi spuntati | FR-10, 11, 12, 21, 22, 23, 32, 33 |
 | Lista | Aggiungi voce | Aggiunta manuale **dal catalogo** (typeahead) + quantità; override con ripristino | FR-13, 21 |
@@ -47,26 +49,30 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 
 ### Piatti
 
-- Catalogo piatti → Editor piatto (tocca un piatto o «+ nuovo»).
+- Catalogo piatti → **Scheda piatto** (tocca un piatto) → **«Modifica»** → Editor piatto. Il «+» del catalogo apre direttamente l'Editor di un piatto nuovo (FR-40).
+- In testa al catalogo, sotto la ricerca: **Miei · Preferiti · Tutti** (FR-41). Default «Miei»: piatti di famiglia, creati a mano, con sorgente «famiglia» e preferiti; le ricette importate stanno in «Tutti». La scelta resta sul dispositivo ed è la stessa della Selezione piatto del Piano. Se la vista scelta non trova niente ma «Tutti» sì, compare **«Cerca in tutti»**.
+- Sulla riga: nome, chip portata/difficoltà/tempo, «da quanto» **solo** se il piatto è stato pianificato (FR-39), e la **stella** al posto del chevron (FR-41). La sorgente non è sulla riga: sta nel foglio filtri e nella scheda.
+- **Scheda piatto** (sola lettura): stella e «Modifica» in alto; «Apri la ricetta originale» in evidenza se c'è un link valido; ingredienti in base 4. Il pulsante **«Pianifica…»** apre il foglio «Pianifica per…» → si tocca una sera → snackbar «Pianificato per …»; il piatto compare nel Piano con i commensali predefiniti.
 - Editor piatto → Selettore ingrediente («+ aggiungi ingrediente»), che consente di creare una nuova voce di catalogo con avviso anti-duplicati.
-- Filtri del catalogo: portata, difficoltà, tempo (FR-15). Sottotitolo «da quanto non lo facciamo» e ordinamento «Meno recenti» (FR-24/25).
+- Filtri del catalogo: portata, difficoltà, tempo, sorgente (FR-15/35). Ordinamento «Meno recenti» (FR-24/25).
 - Nell'editor: portata (singola, facoltativa), difficoltà e tempo (scale facoltative), campo **Ricetta URL** (apertura in browser esterno solo per http/https validi).
-- Ritorni: il Selettore conferma e torna all'Editor; l'Editor salva e torna al Catalogo.
+- Ritorni: il Selettore conferma e torna all'Editor; l'Editor salva e torna alla Scheda (o al Catalogo, per un piatto nuovo); se il piatto è stato eliminato dall'Editor, anche la Scheda si chiude.
 - **«Cosa posso fare?»** (FR-38): un chip nella barra del Catalogo attiva la modalità, e toccarlo di nuovo la chiude. È una modalità del Catalogo, non una schermata a parte.
   - All'ingresso si apre subito il **Selettore ingrediente** in selezione multipla, senza «crea nuovo»: si conferma con «Aggiungi (N)».
   - Al posto della ricerca per nome compaiono i **chip degli ingredienti scelti** (✕ per toglierli) e «Aggiungi ingrediente». I chip degli ingredienti q.b. sono attenuati: non contano.
   - La lista mostra i piatti che usano almeno uno degli ingredienti, **ordinati per copertura**. Ogni riga mostra «Hai tutto», oppure «N di M ingredienti · Manca/Mancano K», che si espande nei nomi dei mancanti.
-  - I **filtri** del Catalogo valgono anche qui. «Ordina per» sparisce dal foglio filtri, perché l'ordine è la copertura.
-  - Tap su un piatto → **Editor piatto**, come sempre. Al rientro la selezione è intatta.
+  - I **filtri** del Catalogo e la vista Miei/Preferiti/Tutti valgono anche qui. «Ordina per» sparisce dal foglio filtri, perché l'ordine è la copertura.
+  - Tap su un piatto → **Scheda piatto**, con gli ingredienti che hai marcati da una spunta. Al rientro la selezione è intatta.
+  - **«Pianifica…»** (sulla riga di ogni risultato e nella scheda, FR-43) → foglio «Pianifica per…» → una sera. Il piatto va nel Piano e, nella Lista, gli ingredienti **di quel piatto** che hai sono già **spuntati**: con l'imbuto di default restano visibili solo quelli da comprare. Un ingrediente che hai ma che serve **anche** a un'altra cena già pianificata resta da comprare, e la snackbar lo dice.
   - Uscendo dalla modalità la selezione si **azzera**: non è salvata né sincronizzata. Anche **cambiare tab** chiude la modalità: tornando su Piatti si ritrova il catalogo normale.
 
 ### Piano
 
 - La griglia mostra la **finestra di calendario** di 7 date consecutive che parte dal giorno di «Inizio settimana» (FR-20 v0.8.2): con inizio ≠ lunedì è a cavallo di due settimane ISO, le date sono sempre crescenti. Intestazione = intervallo della finestra + numero della settimana ISO del suo lunedì.
 - Piano settimanale → Cena del giorno (tocca un giorno; la cena appartiene alla SUA settimana ISO, anche quando la finestra ne attraversa due).
-- Cena del giorno → Selezione piatto («+ aggiungi piatto»), che riusa il Catalogo piatti in modalità a scelta multipla.
+- Cena del giorno → Selezione piatto («+ aggiungi piatto»): righe a scelta multipla con gli strumenti del Catalogo (vista Miei/Preferiti/Tutti, foglio filtri, chip e «da quanto»); niente «Cosa posso fare?».
 - «Copia la settimana precedente» dal Piano — in evidenza quando la finestra mostrata è vuota; a finestra non vuota l'utente sceglie **sostituisci** o **aggiungi** (FR-19). Copia la finestra precedente (7 giorni indietro) su quella mostrata, giorno per giorno.
-- «Sorprendimi» riempie i giorni vuoti della **finestra mostrata** con un piatto ciascuno (FR-26/27); «Annulla» rimuove i piatti auto-assegnati dai soli giorni mostrati.
+- «Sorprendimi» apre un piccolo foglio: **Miei** (default), **Preferiti** o **Tutti** (FR-42; l'ultima scelta resta marcata). Toccando una voce riempie i giorni vuoti della **finestra mostrata** con un piatto ciascuno, da quell'ambito (FR-26/27); «Annulla» rimuove i piatti auto-assegnati dai soli giorni mostrati.
 - Icona storico nell'intestazione settimana → Storico settimane (sola lettura, FR-30; per settimane ISO lun→dom, indipendente dall'inizio settimana).
 
 ### Lista
@@ -84,7 +90,8 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 
 ## 5. Connessioni trasversali
 
-- Il **Catalogo piatti** è riusato dalla Selezione piatto del Piano: stessa lista, in modalità a scelta multipla.
+- Il **Catalogo piatti** e la **Selezione piatto** del Piano condividono la vista Miei/Preferiti/Tutti (una sola preferenza del dispositivo), il foglio filtri e la riga piatto (FR-15/41).
+- Il foglio **«Pianifica per…»** porta dal Catalogo al Piano senza passare dal tab Piano (FR-40), e — da «Cosa posso fare?» — fino alla Lista, con le spunte di ciò che si ha (FR-43).
 - Il **Selettore ingrediente** (typeahead con anti-duplicati) è riusato ovunque si compongano i piatti, per l'aggiunta manuale dal catalogo nella Lista (FR-13) **e**, in selezione multipla e senza creazione, per scegliere gli ingredienti in «Cosa posso fare?» (FR-38).
 - Il **Piano** alimenta la **Lista**: la lista si deriva dal piano tramite riscalo (base 4 → commensali) e aggregazione per ingrediente di catalogo.
 - Gli ingredienti **«sempre in lista»** (Ingredienti) confluiscono nella Lista indipendentemente dal menu (FR-28).
@@ -111,6 +118,8 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 - Eliminazioni protette quando una voce è in uso; unione doppioni solo a parità di unità.
 - **«Cosa posso fare?»** è una modalità del Catalogo piatti, non una sezione: si decide cosa cucinare con gli stessi filtri di sempre. Il confronto è **binario** (niente quantità) e **ignora i q.b.**, che contano sempre come disponibili. La selezione è **effimera**: né salvata né sincronizzata, perché una lista salvata di «cosa ho in casa» sarebbe una dispensa, e la gestione dispensa è fuori ambito.
 
+- **Catalogo a scala** (FR-39…43, con ~4k ricette): toccare un piatto **consulta**, modificarlo è un'azione voluta («Modifica»). La vista di default è **«Miei»**, non il ricettario intero. La **stella** è un dato del nucleo (sincronizzata), la vista una preferenza del dispositivo. «Miei · Preferiti · Tutti» è un controllo unico a tre voci, non un interruttore più un chip: i preferiti stanno sempre dentro «Miei». «Cosa posso fare?» si chiude **pianificando**, non aggiungendo voci manuali, che si sommerebbero alle righe generate (motivo completo nei Requisiti §16).
+
 ## 8. Punti aperti residui
 
 - Rimozione di una portata in uso: **protetta** (bloccata se in uso, mostra il conteggio), coerente con FR-17.
@@ -129,3 +138,4 @@ Le **Impostazioni** non sono una voce della barra: sono raggiungibili dall'icona
 | **v1.1** | 20 giugno 2026 | Schermata Lista: raggruppamento per reparto (FR-22). Gestione ingredienti: reparto. §6/§7 aggiornati. Riferimenti a Requisiti v0.5. |
 | **v1.2** | 14 luglio 2026 | Allineamento allo stato attuale dell'app e ai **Requisiti Funzionali v0.8**. **Navigazione**: barra a **quattro voci** (Ingredienti·Piatti·Piano·Lista, FR-23), Impostazioni fuori dalla barra; Ingredienti promosso a sezione di primo livello. **Piatti**: difficoltà/tempo e Ricetta URL nell'editor, filtri e «da quanto non lo facciamo» (FR-14/15/24/25). **Piano**: «Sorprendimi» e Storico settimane (FR-26/27/30). **Lista**: diventa **globale** su tutte le cene future, rigenerazione automatica e invisibile (rimosso l'avviso «Aggiorna» e l'impostazione relativa), aggiunta manuale dal catalogo (FR-13), nascondi spuntati (FR-32/33), storico/audit log (FR-34), reset spesa (FR-31), ricorrenti «sempre in lista» (FR-28/29). Nuova **§6 Localizzazione** (IT/EN/DA, nomi seed a display-time). File rinominato `v1.1 → v1.2`. |
 | **v1.2.1** | 28 settembre 2026 | **Piatti**: nuova modalità **«Cosa posso fare?»** del Catalogo (FR-38, Requisiti 0.8.3). Nuova riga in §3, flusso in §4, riuso del Selettore ingrediente in selezione multipla senza creazione (§3, §5), decisione di design in §7. Filtro per sorgente (FR-35) aggiunto alla riga del Catalogo in §3. Nome file invariato. |
+| **v1.3** | 9 ottobre 2026 | **Catalogo a scala** (FR-39…43, Requisiti 0.9.1). Nuove schermate in §3: **Scheda piatto** in sola lettura e foglio **«Pianifica per…»**. **Piatti**: tap su un piatto → Scheda → «Modifica» → Editor (il «+» resta diretto all'Editor); vista **Miei · Preferiti · Tutti**; stella sulla riga; riga senza «mai» né sorgente. **«Cosa posso fare?»**: tap → Scheda, «Pianifica…» sui risultati con spunta in Lista di ciò che si ha. **Piano**: Selezione piatto alla pari del Catalogo; foglio dell'ambito per «Sorprendimi». §5 e §7 aggiornati. File rinominato `v1.2 → v1.3`. |

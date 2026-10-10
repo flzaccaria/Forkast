@@ -968,4 +968,98 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get dishDetailOpenRecipe => 'Open the original recipe';
+
+  @override
+  String get dishDetailPlan => 'Plan…';
+
+  @override
+  String get dishDetailNotFound => 'This dish no longer exists.';
+
+  @override
+  String get dishDetailOwned => 'You have it';
+
+  @override
+  String get favoriteAdd => 'Add to favorites';
+
+  @override
+  String get favoriteRemove => 'Remove from favorites';
+
+  @override
+  String get planSheetTitle => 'Plan for…';
+
+  @override
+  String get planSheetPrevWeek => 'Previous week';
+
+  @override
+  String get planSheetNextWeek => 'Next week';
+
+  @override
+  String planDishDone(String day) {
+    return 'Planned for $day';
+  }
+
+  @override
+  String planDishAlready(String day) {
+    return 'Already planned for $day';
+  }
+
+  @override
+  String planDishChecked(String day, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ingredients you have are checked',
+      one: '1 ingredient you have is checked',
+    );
+    return 'Planned for $day · $_temp0';
+  }
+
+  @override
+  String planDishKeptShared(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count ingredients you have stay on the list: other dinners need them too',
+      one:
+          '1 ingredient you have stays on the list: another dinner needs it too',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dishScopeMine => 'Mine';
+
+  @override
+  String get dishScopeFavorites => 'Favorites';
+
+  @override
+  String get dishScopeAll => 'All';
+
+  @override
+  String get dishScopeEmptyMine => 'None of your dishes match.';
+
+  @override
+  String get dishScopeEmptyFavorites =>
+      'No favorites here. Tap the star on a dish to add it.';
+
+  @override
+  String get dishScopeShowAll => 'Search all';
+
+  @override
+  String get surpriseScopeTitle => 'Surprise me with…';
+
+  @override
+  String get surpriseScopeMineDetail =>
+      'Family dishes, the ones you created and your favorites';
+
+  @override
+  String get surpriseScopeFavoritesDetail => 'Starred dishes only';
+
+  @override
+  String get surpriseScopeAllDetail =>
+      'The whole recipe book, untried recipes included';
 }

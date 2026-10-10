@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forkast/core/dish_scope.dart';
 import 'package:forkast/core/surprise_me.dart';
 
 void main() {
@@ -101,5 +102,69 @@ void main() {
     expect(result.filledCount, 0);
     expect(result.requestedCount, 0);
     expect(result.isPartial, false);
+  });
+
+  // FR-42: "never planned" sorts first, so over the whole catalog Sorprendimi
+  // proposed one of ~3.9k imported recipes nobody had cooked instead of
+  // rotating the family's dishes. The scope narrows the pool first.
+  group('scope (FR-42)', () {
+    final longAgo = DateTime(2026, 1, 1);
+    SurpriseMeCandidate family(String id, {DateTime? last, bool fav = false}) =>
+        SurpriseMeCandidate(
+            dishId: id, seedKey: id, lastPlannedDate: last, isFavorite: fav);
+    SurpriseMeCandidate imported(String id, {bool fav = false}) =>
+        SurpriseMeCandidate(
+            dishId: id,
+            seedKey: 'gz-$id',
+            recipeSource: 'giallozafferano',
+            isFavorite: fav);
+
+    test('default (mine): a never-made import does not beat the family '
+        'rotation', () {
+      final result = selectSurpriseDishes(
+        emptyDays: [1],
+        alreadyAssignedThisWeek: {},
+        candidates: [imported('agnolotti'), family('ragu', last: longAgo)],
+      );
+      expect(result.assignments[1], 'ragu');
+    });
+
+    test('a starred import is mine', () {
+      final result = selectSurpriseDishes(
+        emptyDays: [1, 2],
+        alreadyAssignedThisWeek: {},
+        candidates: [
+          imported('agnolotti', fav: true),
+          imported('arancini'),
+          family('ragu', last: longAgo),
+        ],
+      );
+      expect(result.assignments.values.toSet(), {'agnolotti', 'ragu'});
+    });
+
+    test('favorites: starred only, partial fill when they run out', () {
+      final result = selectSurpriseDishes(
+        emptyDays: [1, 2, 3],
+        alreadyAssignedThisWeek: {},
+        candidates: [
+          family('ragu', fav: true),
+          family('frittata'),
+          imported('agnolotti'),
+        ],
+        scope: DishScope.favorites,
+      );
+      expect(result.assignments.values, ['ragu']);
+      expect(result.isPartial, isTrue);
+    });
+
+    test('all: the old behavior, never-planned first', () {
+      final result = selectSurpriseDishes(
+        emptyDays: [1],
+        alreadyAssignedThisWeek: {},
+        candidates: [imported('agnolotti'), family('ragu', last: longAgo)],
+        scope: DishScope.all,
+      );
+      expect(result.assignments[1], 'agnolotti');
+    });
   });
 }

@@ -123,7 +123,8 @@ cd test/browser
 npm install
 npx playwright install chromium
 
-npm test                    # produzione
+npm test                    # produzione, batch ricette a campione
+FORKAST_SEED=completo npm test   # batch ricette completo: volume reale
 FORKAST_URL=https://staging.example.workers.dev/ npm test
 npm run test:headed         # per vedere cosa succede
 npm run report              # report HTML
@@ -141,8 +142,8 @@ giorni.
 
 Trigger: `workflow_run` sul workflow `Deploy web to Cloudflare Workers` — gira
 dopo ogni deploy **riuscito** — più `workflow_dispatch` per i lanci a mano
-(Actions → "Browser smoke set" → Run workflow, con URL e pulizia
-parametrizzabili). Calibrazione chiusa, prima run in CI verde.
+(Actions → "Browser smoke set" → Run workflow, con URL, pulizia e volume dei
+dati parametrizzabili). Calibrazione chiusa, prima run in CI verde.
 
 Non blocca il deploy — a quel punto è già avvenuto. Serve a dirti di guardare.
 
@@ -172,7 +173,53 @@ shadow root, lo clicca e aspetta che compaiano nodi `flt-semantics`. Da lì in p
 **Se una versione di Flutter cambia quel markup, è l'unico punto da aggiornare.**
 Il fallimento è esplicito e con un messaggio che lo dice, non un timeout muto.
 
+## Volume dei dati: campione o completo (10/10/2026)
+
+Un profilo vergine importa il batch ricette FR-36: **3.961 ricette e ~42.000 righe ingrediente**. Quelle righe
+passano da PowerSync più volte — upload e replica, sync-down su ogni dispositivo (due in `pairing.spec.ts`),
+e di nuovo quando la pulizia cancella l'household — e pochi run bastavano a esaurire la quota del piano Free.
+
+Per questo **di default l'app riceve un campione**: 4 ricette per fonte (`RICETTE_PER_FONTE`), 12 in tutto,
+~155 righe ingrediente. Come funziona (`fixtures/campione.ts`, collegato in `openApp`):
+
+- `context.route()` intercetta i due CSV dell'import (`assets/assets/import_ricette*.csv`), scarica quelli
+  **veri del deploy** e risponde con il sottoinsieme. L'app non cambia, nessun interruttore è raggiungibile in
+  produzione, e l'household resta vero: bootstrap, catalogo e piatti di famiglia sono quelli di sempre.
+- Le ricette si scelgono **per hash del `seed_key`**, per sorgente: sempre le stesse finché il batch spedito non
+  cambia, così un rosso si riproduce rilanciando. Non a caso, per lo stesso motivo.
+- ⚠️ **I due CSV vanno filtrati insieme.** Il validatore dell'import rifiuta le righe ingrediente di una ricetta
+  assente dal batch ("ricetta sconosciuta") e `importRecipesSafely` ingoia l'eccezione: un filtro sul solo
+  primo file importerebbe zero ricette senza un messaggio. Se il campione si rompe, `waitForRecipeImport`
+  fallisce citando la causa invece del generico "catalogo instabile".
+- `waitForRecipeImport` aspetta l'ultima ricetta **del batch di questo run**, letta dal CSV del deploy (non
+  più dalla copia locale): vale per entrambe le modalità.
+- Il service worker della build (Flutter 3.44) si disinstalla da solo e non ha un handler `fetch`, quindi non
+  scavalca le route. Se una release di Flutter tornasse a un worker che serve gli asset dalla cache, le route
+  non vedrebbero le richieste e l'app importerebbe il batch completo: il log `[seed]` e i tempi lo
+  mostrerebbero subito (servirebbe `serviceWorkers: 'block'` nel context).
+
+**Il volume reale si riaccende senza toccare codice**, ed è il punto del flag:
+
+| dove | come | quando |
+| --- | --- | --- |
+| variabile di repository `BROWSER_SMOKE_SEED` | Settings → Secrets and variables → Actions → Variables: `completo` o `campione` | decide il run automatico dopo ogni deploy (senza variabile: campione) |
+| input `seed` del lancio manuale | Run workflow → `completo` | un singolo run a volume reale, senza cambiare il default |
+| `FORKAST_SEED` | `FORKAST_SEED=completo npm test` | riprodurre in locale un problema di volume |
+
+Un valore diverso da `campione`/`completo` è un errore, non un default: un refuso non deve produrre un run
+economico spacciato per un run a volume reale. Il summary del run dichiara la modalità, e la riga per
+"Storico esecuzioni" la riporta.
+
+⚠️ **Il campione non è un tetto e non va usato per far tornare verde la suite.** È il volume che a luglio ha
+fatto emergere quattro bug veri (sezione sotto). Si lancia un run completo prima dei rilasci che toccano
+query, stream, import o sync, e ogni volta che l'app "sembra lenta"; finché il flag è su `completo`, ogni run
+consuma la quota come prima — si accende per qualche run, poi si rispegne. A volume reale restano coperti
+anche offline, a costo zero: `powersync_query_plan_test` e `import_recipes_test` caricano il batch spedito.
+
 ## Stato dopo il batch ricette FR-36 (31/07/2026) — **16/16 verdi sul batch COMPLETO**
+
+> Dal 10/10/2026 questo è il comportamento della modalità **completo** (sezione sopra): di default la suite gira
+> su un campione e i tempi qui sotto non si applicano.
 
 Ogni run parte da un profilo vergine — è il punto della suite — quindi **importa l'intero batch di ricette**:
 2.810 piatti e ~27.600 righe ingrediente, che poi finiscono nella coda di upload verso Supabase.
@@ -266,6 +313,8 @@ diventa rossa:
 | Snackbar | live region **fuori** dall'albero `flt-semantics` | si trova con `getByText`, non con un locator su `flt-semantics` |
 | Riga di una ListTile con valore (es. Impostazioni → Sincronizzazione) | titolo e valore **fusi in un nodo unico** ("Upload Inattivo"), oppure foglie separate | i contenitori concatenano l'**intera schermata**: `filter({ hasText })` aggancia anche gli antenati, quindi un `.toContain(valore)` può passare grazie al valore di **un'altra riga** (il falso-verde di `attendiCodaVuota`, 04/08) e un match ancorato `^valore$` non aggancia mai niente (lo `statoSync` sempre `[]`). Leggere il nodo **più corto** che contiene il titolo |
 | Conferma del dish picker | il nome contiene il conteggio: `Aggiungi (1)` | è il vero punto di sincronizzazione: esiste solo quando la selezione è arrivata al framework |
+| Vista Piatti "Miei · Preferiti · Tutti" (FR-41, 09/10/2026) | `SegmentedButton`: ruolo **non ancora calibrato** (`button`, `radio` o `checkbox` secondo la versione Flutter) | helper `scegliVistaPiatti()` con `.or()` sui tre ruoli e nome **esatto** (sennò "Tutti" prende anche "Cerca in tutti"). È una preferenza del dispositivo, **condivisa** fra catalogo e picker del Piano, e il default è "Miei": le ricette importate stanno solo in "Tutti". `waitForRecipeImport` passa a "Tutti" e poi rimette "Miei". Dopo la prima run verde, restringere al ruolo vero qui e nell'helper |
+| Stella sulle righe del catalogo (FR-41) | `IconButton` con tooltip → bottone **con nome** ("Aggiungi ai preferiti" / "Togli dai preferiti") dentro il bottone-riga | ha preso il posto del chevron: un "bottone senza nome" nella riga non esiste più. Il tap sulla riga apre la **scheda** del piatto (FR-40), non più l'editor: l'editor è dietro "Modifica" |
 
 Per ispezionare l'albero a mano, con l'app ferma sulla schermata giusta:
 
@@ -324,7 +373,8 @@ Ogni run:
 
 - crea un **household nuovo** sul progetto Supabase puntato dal build (profilo
   vergine ⇒ nuovo utente anonimo ⇒ nuovo bootstrap);
-- ci semina il catalogo standard (~190 ingredienti + piatti seed);
+- ci semina il catalogo standard (~410 ingredienti + piatti seed) e importa il batch ricette — un campione di
+  12 ricette di default, le 3.961 in modalità completo (vedi "Volume dei dati");
 - aggiunge un ingrediente e un piatto con prefisso `[QA]` e un suffisso per run.
 
 Il prefisso `[QA]` sui nomi serve a rendere i residui riconoscibili — ed è

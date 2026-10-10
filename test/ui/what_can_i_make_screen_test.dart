@@ -6,6 +6,7 @@ import 'package:forkast/data/database.dart';
 import 'package:forkast/data/repositories/dish_repository.dart';
 import 'package:forkast/l10n/generated/app_localizations.dart';
 import 'package:forkast/ui/app_scope.dart';
+import 'package:forkast/ui/dishes/dish_detail_screen.dart';
 import 'package:forkast/ui/dishes/dishes_screen.dart';
 import 'package:forkast/ui/theme.dart';
 
@@ -30,7 +31,7 @@ void main() {
       created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE dish (
       id TEXT PRIMARY KEY, household_id TEXT, name TEXT,
-      difficulty TEXT, time_estimate TEXT, recipe_url TEXT, recipe_source TEXT,
+      difficulty TEXT, time_estimate TEXT, recipe_url TEXT, recipe_source TEXT, is_favorite INTEGER,
       seed_key TEXT, name_modified INTEGER DEFAULT 0,
       created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE dish_ingredient (
@@ -294,17 +295,26 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('opening a dish is not leaving: the selection survives',
+  testWidgets('opening a dish is not leaving: the selection survives (FR-40)',
       (tester) async {
     await pumpScreen(tester);
     await tester.tap(chip('Cosa posso fare?'));
     await settle(tester);
     await pick(tester, ['Pasta']);
 
-    // The dish editor is a route above the screen (FR-38.7), not a tab.
+    // The dish detail is a route above the screen (FR-38.7/FR-40), not a tab.
+    // It carries the selection: the row the user has is marked (FR-43).
     await tester.tap(find.text('Carbonara'));
     await settle(tester);
-    expect(find.text('Modifica piatto'), findsOneWidget);
+    expect(find.byType(DishDetailScreen), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Modifica'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(DishDetailScreen),
+        matching: find.byIcon(Icons.check_circle_outline),
+      ),
+      findsOneWidget, // Pasta, the only selected ingredient Carbonara uses
+    );
     // Not `pageBack()`: it looks the button up by the English tooltip "Back",
     // and this app runs in Italian ("Indietro").
     await tester.tap(find.byType(BackButton));

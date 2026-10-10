@@ -196,7 +196,9 @@ void main() {
 
       final anIngredient = (await db.select(db.ingredients).get())
           .firstWhere((i) => i.name == 'Aglio');
-      final aDish = (await db.select(db.dishes).get()).first;
+      final allDishes = await db.select(db.dishes).get();
+      final aDish = allDishes.first;
+      final anotherDish = allDishes[1];
       final aTag = (await db.select(db.tags).get()).first;
       final days = planWindow(now, 1);
       final today = days.firstWhere(
@@ -241,6 +243,21 @@ void main() {
         'list.watchEvents': () => list.watchEvents(listId).first,
         'household.watch': () => household.watch().first,
         'startup: existingDishSeedKeys': () => existingDishSeedKeys(db, hh),
+        // Catalog at scale (FR-40…43): the dish detail's reads, planning one
+        // dish, and the "plan + check what you have" operation, which reads
+        // the dish's rows by dish_id. Last, because the two writes plan a
+        // dinner and must not change what the reads above see.
+        'dish.watchDish': () => dish.watchDish(aDish.id).first,
+        'dish.watchIngredientLines': () =>
+            dish.watchIngredientLines(aDish.id).first,
+        'dish.watchLastPlannedDate': () =>
+            dish.watchLastPlannedDate(aDish.id).first,
+        'plan.planDish': () => plan.planDish(today, aDish.id),
+        'list.planDishCheckingOwned': () => list.planDishCheckingOwned(
+              dishId: anotherDish.id,
+              day: today,
+              ownedIngredientIds: {anIngredient.id},
+            ),
       };
 
       final offenders = <String>[];

@@ -66,12 +66,27 @@ const failed = rows.filter((r) => !r.ok && r.status !== 'skipped').length;
 const url = process.env.FORKAST_URL ?? 'https://forkast.your-subdomain.workers.dev/';
 const build = process.env.FORKAST_BUILD ?? process.env.GITHUB_SHA?.slice(0, 7) ?? 'n/d';
 const when = new Date().toISOString().slice(0, 16).replace('T', ' ');
+// Stessa lettura di `modalitaSeed()` in fixtures/campione.ts (vuoto = campione).
+// Va nel report perché un verde sul campione NON dice come si comporta l'app a
+// volume reale, e non deve poterlo sembrare.
+const seedRaw = (process.env.FORKAST_SEED ?? '').trim().toLowerCase();
+const seed =
+  seedRaw === '' || seedRaw === 'campione' || seedRaw === 'completo'
+    ? seedRaw || 'campione'
+    : `non valido: "${process.env.FORKAST_SEED}"`;
 
 const out = [];
 out.push(`# Forkast — Smoke set automatizzato`);
 out.push('');
-out.push(`**${when} UTC** · target \`${url}\` · build \`${build}\``);
+out.push(`**${when} UTC** · target \`${url}\` · build \`${build}\` · dati **${seed}**`);
 out.push('');
+if (seed === 'campione') {
+  out.push(
+    '> Batch ricette a **campione** (4 ricette per fonte): questo run non misura il comportamento a ' +
+      'volume reale. Per quello: variabile `BROWSER_SMOKE_SEED=completo`, oppure input `seed` del lancio manuale.',
+  );
+  out.push('');
+}
 out.push(
   `**${passed} PASS · ${failed} FAIL${skipped.length ? ` · ${skipped.length} SKIP` : ''}** su ${rows.length} casi.` +
     (skipped.length
@@ -94,7 +109,7 @@ out.push('');
 out.push('| Data | Build / Version ID | Smoke | Note / fail |');
 out.push('| --- | --- | --- | --- |');
 out.push(
-  `| ${when.slice(0, 10)} | ${build} | ${failed === 0 ? '✅ verde' : `❌ ${failed} fail`} | ${
+  `| ${when.slice(0, 10)} | ${build} | ${failed === 0 ? '✅ verde' : `❌ ${failed} fail`} | dati ${seed} · ${
     rows
       .filter((r) => !r.ok && r.status !== 'skipped')
       .map((r) => r.title.split(' — ')[0])

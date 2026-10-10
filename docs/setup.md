@@ -259,13 +259,19 @@ is turned on.
      secret in step 7.
    - **Auto Confirm User:** ✅. Without it, sign-in fails with `email_not_confirmed`.
 
-6. **Check it has no household.** In the SQL Editor:
+6. **Check the user exists, is confirmed and has no household.** In the SQL Editor:
    ```sql
-   SELECT count(*) FROM membership
-   WHERE device_id = (SELECT id FROM auth.users WHERE email = 'powersync-keepalive@forkast.invalid');
+   SELECT u.id,
+          u.email_confirmed_at IS NOT NULL AS confirmed,
+          (SELECT count(*) FROM membership m WHERE m.device_id = u.id) AS memberships
+   FROM auth.users u
+   WHERE u.email = 'powersync-keepalive@forkast.invalid';
    ```
-   It must return **0**, and it must stay 0. Never sign into the app with these credentials, and never call
-   `bootstrap_household` or `redeem_pairing_code` as this user.
+   Expect **exactly one row** with `confirmed = true` and `memberships = 0`.
+   - **No rows** means the address doesn't match the one created in step 5. A plain
+     `count(*) FROM membership` would hide that by returning 0 anyway.
+   - `memberships` must stay 0. Never sign into the app with these credentials, and never call
+     `bootstrap_household` or `redeem_pairing_code` as this user.
 
 7. **Add the GitHub secrets.** Repository → Settings → Secrets and variables → Actions → *New repository secret*:
    - `POWERSYNC_KEEPALIVE_EMAIL`: the address from step 5;

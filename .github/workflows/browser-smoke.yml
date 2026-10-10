@@ -31,6 +31,12 @@ on:
         type: boolean
         required: false
         default: true
+      seed:
+        description: "Batch ricette: predefinito = variabile BROWSER_SMOKE_SEED (o campione); completo = volume reale"
+        type: choice
+        required: false
+        default: predefinito
+        options: [predefinito, campione, completo]
 
 jobs:
   smoke:
@@ -49,6 +55,13 @@ jobs:
     env:
       FORKAST_URL: ${{ inputs.url || 'https://forkast.your-subdomain.workers.dev/' }}
       FORKAST_BUILD: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Volume del batch ricette (test/browser/fixtures/campione.ts). Il batch
+      # completo per ogni run esauriva la quota del piano Free di PowerSync, quindi
+      # il default è un campione di 4 ricette per fonte. Precedenza: input del
+      # lancio manuale → variabile di repository BROWSER_SMOKE_SEED (Settings →
+      # Secrets and variables → Actions → Variables: si cambia senza un commit) →
+      # campione. Su workflow_run `inputs` è vuoto, quindi decide la variabile.
+      FORKAST_SEED: ${{ (inputs.seed && inputs.seed != 'predefinito') && inputs.seed || vars.BROWSER_SMOKE_SEED || 'campione' }}
 
     steps:
       - uses: actions/checkout@v4

@@ -20,6 +20,12 @@ import { defineConfig, devices } from '@playwright/test';
  * tagliare il batch — li aveva solo nascosti meglio. Un timeout che scade qui
  * va indagato come un bug finché non si dimostra il contrario; ma la lentezza
  * del primo avvio con 2.810 ricette è attesa e documentata, non un difetto.
+ *
+ * Dal 10/10/2026 quel carico c'è solo in modalità `FORKAST_SEED=completo`: di
+ * default l'app riceve un campione di 12 ricette (fixtures/campione.ts), perché
+ * il batch completo a ogni run esauriva la quota PowerSync. I timeout restano
+ * tarati sul caso completo: col campione non rallentano nulla, e il run a
+ * volume reale deve poter girare senza ritoccarli.
  */
 export default defineConfig({
   testDir: '.',

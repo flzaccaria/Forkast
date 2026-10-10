@@ -1,15 +1,26 @@
+import 'dish_scope.dart';
+
 class SurpriseMeCandidate {
   SurpriseMeCandidate({
     required this.dishId,
     this.difficulty,
     this.timeEstimate,
     this.lastPlannedDate,
+    this.seedKey,
+    this.recipeSource,
+    this.isFavorite = false,
   });
 
   final String dishId;
   final String? difficulty;
   final String? timeEstimate;
   final DateTime? lastPlannedDate;
+
+  /// What the scope needs (FR-42, see `isMyDish`). The defaults describe a
+  /// hand-created dish, i.e. one that is "mine".
+  final String? seedKey;
+  final String? recipeSource;
+  final bool isFavorite;
 }
 
 class SurpriseMeResult {
@@ -25,20 +36,37 @@ class SurpriseMeResult {
   bool get isPartial => filledCount < requestedCount;
 }
 
+/// Picks one dish per empty day, least recently planned first (FR-26/27).
+///
+/// [scope] narrows the pool before anything else (FR-42). It defaults to
+/// [DishScope.mine] because "never planned" sorts first: over the whole
+/// catalog that meant ~3.9k imported recipes nobody has cooked, so the
+/// proposal was a stranger's dish instead of a rotation of the family's own.
+/// When the scope has fewer dishes than empty days the result is partial,
+/// as before.
 SurpriseMeResult selectSurpriseDishes({
   required List<int> emptyDays,
   required Set<String> alreadyAssignedThisWeek,
   required List<SurpriseMeCandidate> candidates,
   String? weekdayDifficulty,
   String? weekdayTimeEstimate,
+  DishScope scope = DishScope.mine,
 }) {
   final assignments = <int, String>{};
   final used = Set<String>.of(alreadyAssignedThisWeek);
+  final inScope = candidates
+      .where((c) => inDishScope(
+            scope,
+            seedKey: c.seedKey,
+            recipeSource: c.recipeSource,
+            isFavorite: c.isFavorite,
+          ))
+      .toList();
 
   for (final day in emptyDays) {
     final isWeekday = day >= DateTime.monday && day <= DateTime.friday;
 
-    var pool = candidates.where((c) => !used.contains(c.dishId)).toList();
+    var pool = inScope.where((c) => !used.contains(c.dishId)).toList();
 
     if (isWeekday) {
       if (weekdayDifficulty != null) {

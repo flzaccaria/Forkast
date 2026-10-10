@@ -313,5 +313,36 @@
   "whatCanIMakeCoverage": "{total, plural, =1{{have} di 1 ingrediente} other{{have} di {total} ingredienti}}",
   "@whatCanIMakeCoverage": { "placeholders": { "have": { "type": "int" }, "total": { "type": "int" } } },
   "whatCanIMakeMissing": "{count, plural, =1{Manca 1} other{Mancano {count}}}",
-  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } }
+  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } },
+
+  "dishDetailOpenRecipe": "Apri la ricetta originale",
+  "dishDetailPlan": "Pianifica…",
+  "dishDetailNotFound": "Questo piatto non c'è più.",
+  "dishDetailOwned": "Ce l'hai",
+  "favoriteAdd": "Aggiungi ai preferiti",
+  "favoriteRemove": "Togli dai preferiti",
+
+  "planSheetTitle": "Pianifica per…",
+  "planSheetPrevWeek": "Settimana precedente",
+  "planSheetNextWeek": "Settimana successiva",
+  "planDishDone": "Pianificato per {day}",
+  "@planDishDone": { "placeholders": { "day": { "type": "String" } } },
+  "planDishAlready": "Già pianificato per {day}",
+  "@planDishAlready": { "placeholders": { "day": { "type": "String" } } },
+  "planDishChecked": "Pianificato per {day} · {count, plural, =1{1 ingrediente che hai già è spuntato} other{{count} ingredienti che hai già sono spuntati}}",
+  "@planDishChecked": { "placeholders": { "day": { "type": "String" }, "count": { "type": "int" } } },
+  "planDishKeptShared": "{count, plural, =1{1 ingrediente che hai resta in lista: serve anche a un'altra cena} other{{count} ingredienti che hai restano in lista: servono anche ad altre cene}}",
+  "@planDishKeptShared": { "placeholders": { "count": { "type": "int" } } },
+
+  "dishScopeMine": "Miei",
+  "dishScopeFavorites": "Preferiti",
+  "dishScopeAll": "Tutti",
+  "dishScopeEmptyMine": "Nessuno dei tuoi piatti corrisponde.",
+  "dishScopeEmptyFavorites": "Nessun preferito qui. Tocca la stella su un piatto per aggiungerlo.",
+  "dishScopeShowAll": "Cerca in tutti",
+
+  "surpriseScopeTitle": "Sorprendimi con…",
+  "surpriseScopeMineDetail": "I piatti di famiglia, quelli che hai creato e i preferiti",
+  "surpriseScopeFavoritesDetail": "Solo i piatti con la stella",
+  "surpriseScopeAllDetail": "Tutto il ricettario, anche le ricette mai provate"
 }

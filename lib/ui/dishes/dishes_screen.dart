@@ -2,13 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../core/dish_enums.dart';
 import '../../core/diacritics.dart';
 import '../../core/dish_filter.dart';
+import '../../core/dish_scope.dart';
 import '../../core/display_name.dart';
-import '../../core/l10n_enums.dart';
-import '../../core/last_planned.dart';
-import '../../core/recipe_source.dart';
 import '../../core/what_can_i_make.dart';
 import '../../data/database.dart';
 import '../../data/repositories/dish_repository.dart';
@@ -16,12 +13,16 @@ import '../../data/repositories/ingredient_repository.dart';
 import '../../data/repositories/tag_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
+import '../plan/plan_day_sheet.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
-import '../widgets/group_tag_chip.dart';
 import '../widgets/ingredient_picker.dart';
 import 'confirm_delete_dish.dart';
+import 'dish_detail_screen.dart';
 import 'dish_editor_screen.dart';
+import 'dish_filter_sheet.dart';
+import 'dish_row_content.dart';
+import 'dish_scope_bar.dart';
 
 class DishesScreen extends StatefulWidget {
   const DishesScreen({super.key, required this.isCurrentTab});
@@ -46,6 +47,15 @@ class _DishesScreenState extends State<DishesScreen> {
   String _query = '';
   DishFilterState _filter = const DishFilterState();
   String? _householdId;
+
+  /// "Miei · Preferiti · Tutti" (FR-41): per-device, shared with the plan's
+  /// dish picker. "Miei" until the stored choice is read.
+  DishScope _scope = DishScope.mine;
+  bool _scopeRequested = false;
+
+  /// Stars just tapped on a row, until the catalog stream shows them
+  /// (optimistic; see [_favoriteOf]). Never more than a handful of entries.
+  final _favoriteOverrides = <String, bool>{};
 
   // "Cosa posso fare?" (FR-38). Tutto stato di UI effimero (FR-38.6): mai
   // persistito, mai sincronizzato, perso all'uscita dalla modalità — e il
@@ -73,6 +83,39 @@ class _DishesScreenState extends State<DishesScreen> {
     }
     _householdId = scope.householdId;
     _refreshStream();
+    if (!_scopeRequested) {
+      _scopeRequested = true;
+      loadDishScope(kDishScopePrefKey).then((s) {
+        if (mounted && s != _scope) setState(() => _scope = s);
+      });
+    }
+  }
+
+  void _setScope(DishScope scope) {
+    setState(() => _scope = scope);
+    saveDishScope(kDishScopePrefKey, scope);
+  }
+
+  bool _favoriteOf(Dish d) => _favoriteOverrides[d.id] ?? d.isFavorite ?? false;
+
+  bool _inScope(DishWithLastPlanned d, [DishScope? scope]) => inDishScope(
+        scope ?? _scope,
+        seedKey: d.dish.seedKey,
+        recipeSource: d.dish.recipeSource,
+        isFavorite: _favoriteOf(d.dish),
+      );
+
+  /// Star toggle on a row (FR-41). Optimistic: the override shows the new
+  /// state at once and is dropped when the catalog stream carries it (see
+  /// [_refreshStream]) — whether or not the web backend re-emits the local
+  /// write, the row never shows a stale star.
+  Future<void> _toggleFavorite(Dish dish, bool next) async {
+    setState(() => _favoriteOverrides[dish.id] = next);
+    try {
+      await _repo.setFavorite(dish.id, next);
+    } catch (_) {
+      if (mounted) setState(() => _favoriteOverrides.remove(dish.id));
+    }
   }
 
   @override
@@ -102,7 +145,14 @@ class _DishesScreenState extends State<DishesScreen> {
   /// insensibile agli accenti come richiede FR-23 — cosa che il `LIKE` di
   /// SQLite non faceva.
   void _refreshStream() {
-    _stream = _repo.watchAllWithTagsAndLastPlanned();
+    _stream = _repo.watchAllWithTagsAndLastPlanned().map((items) {
+      if (_favoriteOverrides.isNotEmpty) {
+        final stored = {for (final d in items) d.dish.id: d.dish.isFavorite};
+        _favoriteOverrides
+            .removeWhere((id, fav) => (stored[id] ?? false) == fav);
+      }
+      return items;
+    });
   }
 
   /// I filtri del catalogo (FR-15/25/35), condivisi tra la lista normale e
@@ -115,14 +165,18 @@ class _DishesScreenState extends State<DishesScreen> {
         recipeSource: d.dish.recipeSource,
       );
 
+  /// Search + scope (FR-41) + filters, then the sort. [scope] overrides the
+  /// current one: the empty state uses it to ask "would Tutti find it?".
   List<DishWithLastPlanned> _applyFilterAndSort(
-      List<DishWithLastPlanned> items) {
+      List<DishWithLastPlanned> items,
+      [DishScope? scope]) {
     final needle =
         _query.trim().isEmpty ? null : normalizeForSearch(_query.trim());
     var result = items
         .where((d) =>
             (needle == null ||
                 normalizeForSearch(d.dish.name).contains(needle)) &&
+            _inScope(d, scope) &&
             _matchesFilter(d))
         .toList();
     if (_filter.sort == DishSort.leastRecent) {
@@ -139,11 +193,8 @@ class _DishesScreenState extends State<DishesScreen> {
     setState(() => _filter = const DishFilterState());
   }
 
-  Future<void> _openFilters() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _DishFilterSheet(
+  Future<void> _openFilters() => showDishFilterSheet(
+        context,
         tagRepo: _tagRepo,
         dishRepo: _repo,
         initial: _filter,
@@ -151,9 +202,7 @@ class _DishesScreenState extends State<DishesScreen> {
         // "ordina per" lì non farebbe nulla, quindi non si mostra.
         showSort: !_whatCanIMake,
         onApply: (f) => setState(() => _filter = f),
-      ),
-    );
-  }
+      );
 
   /// Entra in "Cosa posso fare?". Indice e nomi degli ingredienti si leggono
   /// SOLO adesso, mai all'avvio: la tab Piatti è montata in ritardo apposta
@@ -289,6 +338,7 @@ class _DishesScreenState extends State<DishesScreen> {
                 onChanged: (v) => setState(() => _query = v),
               ),
             ),
+          DishScopeBar(scope: _scope, onChanged: _setScope),
           _DishToolbar(
             hasFilters: _filter.hasActiveFilters,
             onOpenFilters: _openFilters,
@@ -313,6 +363,13 @@ class _DishesScreenState extends State<DishesScreen> {
                 }
                 final dishes = _applyFilterAndSort(raw);
                 if (dishes.isEmpty) {
+                  // The scope is what emptied it when "Tutti" would find
+                  // something: say so and offer the way out, instead of a
+                  // bare "no results" over a 4k-recipe library.
+                  if (_scope != DishScope.all &&
+                      _applyFilterAndSort(raw, DishScope.all).isNotEmpty) {
+                    return _scopeEmpty(context);
+                  }
                   return _EmptyMessage(
                     text: l.dishesNoResults,
                     onResetFilters:
@@ -367,9 +424,21 @@ class _DishesScreenState extends State<DishesScreen> {
       selectedIngredientIds: _have,
       idOf: (d) => d.dish.id,
       nameOf: (d) => dishDisplayName(d.dish, locale),
-      where: _matchesFilter,
+      // The scope (FR-41) composes like the catalog filters (FR-38.5).
+      where: (d) => _inScope(d) && _matchesFilter(d),
     );
     if (results.isEmpty) {
+      if (_scope != DishScope.all &&
+          rankByCoverage<DishWithLastPlanned>(
+            raw,
+            index: index,
+            selectedIngredientIds: _have,
+            idOf: (d) => d.dish.id,
+            nameOf: (d) => d.dish.name,
+            where: _matchesFilter,
+          ).isNotEmpty) {
+        return _scopeEmpty(context);
+      }
       final filtered = _filter.hasActiveFilters;
       return _EmptyMessage(
         text: filtered
@@ -400,6 +469,34 @@ class _DishesScreenState extends State<DishesScreen> {
       },
     );
   }
+
+  /// Empty because of the scope, not the search or the filters: "Cerca in
+  /// tutti" switches to the whole catalog (and remembers it, like a tap on
+  /// the segment would).
+  Widget _scopeEmpty(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return _EmptyMessage(
+      text: _scope == DishScope.favorites
+          ? l.dishScopeEmptyFavorites
+          : l.dishScopeEmptyMine,
+      action: (
+        icon: Icons.travel_explore_outlined,
+        label: l.dishScopeShowAll,
+        onPressed: () => _setScope(DishScope.all),
+      ),
+    );
+  }
+
+  /// Opens the read-only dish card (FR-40). In "Cosa posso fare?" it carries
+  /// the selection along (FR-43) — by value: the card never stores it.
+  Future<void> _openDetail(String dishId) => _reloadAfter(
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => DishDetailScreen(
+            dishId: dishId,
+            ownedIngredientIds: _whatCanIMake ? Set.of(_have) : null,
+          ),
+        )),
+      );
 
   Widget _dishList(
     BuildContext context, {
@@ -442,13 +539,18 @@ class _DishesScreenState extends State<DishesScreen> {
                 tags: item.tags,
                 lastPlannedDate: item.lastPlannedDate,
                 coverage: coverageAt?.call(i),
-                onTap: () => _reloadAfter(
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => DishEditorScreen(dishId: item.dish.id),
-                    ),
-                  ),
-                ),
+                isFavorite: _favoriteOf(item.dish),
+                onFavoriteChanged: (v) => _toggleFavorite(item.dish, v),
+                onTap: () => _openDetail(item.dish.id),
+                // FR-43: from a result, plan it straight away — the payoff
+                // of "Hai tutto" — checking what the user has on the list.
+                onPlan: _whatCanIMake
+                    ? () => planDishFromCatalog(
+                          context,
+                          dishId: item.dish.id,
+                          ownedIngredientIds: Set.of(_have),
+                        )
+                    : null,
                 onDismiss: () async {
                   final ok = await confirmAndDeleteDish(
                     context,
@@ -473,7 +575,10 @@ class _DishRow extends StatelessWidget {
     required this.tags,
     this.lastPlannedDate,
     this.coverage,
+    required this.isFavorite,
+    required this.onFavoriteChanged,
     required this.onTap,
+    this.onPlan,
     required this.onDismiss,
   });
 
@@ -483,42 +588,17 @@ class _DishRow extends StatelessWidget {
 
   /// "Cosa posso fare?" only: the dish's coverage line (FR-38.4).
   final Widget? coverage;
+  final bool isFavorite;
+  final ValueChanged<bool> onFavoriteChanged;
   final VoidCallback onTap;
+
+  /// "Cosa posso fare?" only: "Pianifica…" right on the result (FR-43).
+  final VoidCallback? onPlan;
   final Future<bool?> Function() onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final locale = Localizations.localeOf(context).toString();
-    final tokens = Theme.of(context).extension<ForkastTokens>()!;
-    final chips = <Widget>[];
-    for (final tag in tags) {
-      chips.add(GroupTagChip(kind: TagGroupKind.portata, label: tag.name));
-    }
-    final diff = Difficulty.tryParse(dish.difficulty);
-    if (diff != null) {
-      chips.add(GroupTagChip(
-        kind: TagGroupKind.difficolta,
-        label: diff.localizedLabel(l),
-      ));
-    }
-    final time = TimeEstimate.tryParse(dish.timeEstimate);
-    if (time != null) {
-      chips.add(GroupTagChip(
-        kind: TagGroupKind.tempo,
-        label: time.localizedLabel(l),
-      ));
-    }
-    // Recipe provenance (FR-35): the label is not translated — it is the name
-    // of a site/collection.
-    final source = dish.recipeSource;
-    if (source != null && source.isNotEmpty) {
-      chips.add(GroupTagChip(
-        kind: TagGroupKind.sorgente,
-        label: recipeSourceLabel(source),
-      ));
-    }
-
     return Dismissible(
       key: ValueKey(dish.id),
       direction: DismissDirection.endToStart,
@@ -535,41 +615,38 @@ class _DishRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: const EdgeInsets.fromLTRB(20, 14, 8, 14),
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      dishDisplayName(dish, locale),
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                        color: tokens.ink,
-                      ),
-                    ),
-                    if (chips.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Wrap(spacing: 6, runSpacing: 4, children: chips),
-                    ],
-                    if (coverage != null) ...[
-                      const SizedBox(height: 4),
-                      coverage!,
-                    ],
-                    const SizedBox(height: 2),
-                    Text(
-                      formatLastPlanned(lastPlannedDate, l),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: tokens.inkMuted,
-                      ),
-                    ),
-                  ],
+                child: DishRowContent(
+                  dish: dish,
+                  tags: tags,
+                  lastPlannedDate: lastPlannedDate,
+                  coverage: coverage,
+                  footer: onPlan == null
+                      ? null
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: onPlan,
+                            icon: const Icon(Icons.event_outlined, size: 18),
+                            label: Text(l.dishDetailPlan),
+                            style: TextButton.styleFrom(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
+                        ),
                 ),
               ),
-              Icon(Icons.chevron_right, color: tokens.inkMuted, size: 20),
+              // The star takes the chevron's place: the whole row still opens
+              // the dish, and the star is a full-size target of its own.
+              FavoriteStarButton(
+                isFavorite: isFavorite,
+                onChanged: onFavoriteChanged,
+              ),
             ],
           ),
         ),
@@ -817,13 +894,20 @@ class _CoverageLineState extends State<_CoverageLine> {
 }
 
 /// Centered message for the catalog's empty states, with an optional detail
-/// line and the "clear filters" action when filters are what emptied it.
+/// line, the "clear filters" action when filters are what emptied it, and an
+/// optional [action] (the scope's "Cerca in tutti", FR-41).
 class _EmptyMessage extends StatelessWidget {
-  const _EmptyMessage({required this.text, this.detail, this.onResetFilters});
+  const _EmptyMessage({
+    required this.text,
+    this.detail,
+    this.onResetFilters,
+    this.action,
+  });
 
   final String text;
   final String? detail;
   final VoidCallback? onResetFilters;
+  final ({IconData icon, String label, VoidCallback onPressed})? action;
 
   @override
   Widget build(BuildContext context) {
@@ -856,268 +940,18 @@ class _EmptyMessage extends StatelessWidget {
                 label: Text(l.dishesFilterReset),
               ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Filter bottom sheet (FR-15, FR-25): Portata/Difficoltà/Tempo multi-select
-// in OR per group, recency threshold, sort — batch-applied via Confirm,
-// same pattern as the Ingredienti filter sheet.
-// ---------------------------------------------------------------------------
-
-class _DishFilterSheet extends StatefulWidget {
-  const _DishFilterSheet({
-    required this.tagRepo,
-    required this.dishRepo,
-    required this.initial,
-    required this.onApply,
-    this.showSort = true,
-  });
-
-  final TagRepository tagRepo;
-  final DishRepository dishRepo;
-  final DishFilterState initial;
-  final ValueChanged<DishFilterState> onApply;
-
-  /// False in "Cosa posso fare?", where the order is the coverage (FR-38.4).
-  /// The sort in [initial] is kept as it is, for when the mode is left.
-  final bool showSort;
-
-  @override
-  State<_DishFilterSheet> createState() => _DishFilterSheetState();
-}
-
-class _DishFilterSheetState extends State<_DishFilterSheet> {
-  late final Set<String> _portataIds = Set.of(widget.initial.portataIds);
-  late final Set<Difficulty> _difficulties = Set.of(widget.initial.difficulties);
-  late final Set<TimeEstimate> _times = Set.of(widget.initial.times);
-  late final Set<String> _sources = Set.of(widget.initial.sources);
-  late int? _notMadeSinceWeeks = widget.initial.notMadeSinceWeeks;
-  late DishSort _sort = widget.initial.sort;
-
-  // Subscribed once, NOT inside build(): every chip tap calls setState, and a
-  // stream recreated per rebuild hands back a data-less first snapshot — which
-  // would make the section it feeds blink out from under the finger that just
-  // tapped it.
-  late final Stream<List<Tag>> _portate =
-      widget.tagRepo.watchByGroup(TagGroup.portata);
-  late final Stream<List<String>> _sourceOptions =
-      widget.dishRepo.watchDistinctSources();
-
-  void _apply() {
-    widget.onApply(DishFilterState(
-      portataIds: _portataIds,
-      difficulties: _difficulties,
-      times: _times,
-      sources: _sources,
-      notMadeSinceWeeks: _notMadeSinceWeeks,
-      sort: _sort,
-    ));
-    Navigator.of(context).pop();
-  }
-
-  void _reset() {
-    setState(() {
-      _portataIds.clear();
-      _difficulties.clear();
-      _times.clear();
-      _sources.clear();
-      _notMadeSinceWeeks = null;
-      _sort = DishSort.name;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Row(
-              children: [
-                Text(l.dishesFilterTitle,
-                    style: Theme.of(context).textTheme.titleLarge),
-                const Spacer(),
-                TextButton(onPressed: _reset, child: Text(l.dishesFilterReset)),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            Text(l.dishEditorCourse,
-                style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 8),
-            StreamBuilder<List<Tag>>(
-              stream: _portate,
-              builder: (context, snapshot) {
-                final tags = snapshot.data ?? const [];
-                if (tags.isEmpty) {
-                  return Text(
-                    l.dishEditorNoCoursesDefined,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  );
-                }
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    for (final tag in tags)
-                      GroupTagChip(
-                        kind: TagGroupKind.portata,
-                        label: tag.name,
-                        selected: _portataIds.contains(tag.id),
-                        onSelected: (sel) => setState(() {
-                          if (sel) {
-                            _portataIds.add(tag.id);
-                          } else {
-                            _portataIds.remove(tag.id);
-                          }
-                        }),
-                      ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-
-            Text(l.dishEditorDifficulty,
-                style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final d in Difficulty.values)
-                  GroupTagChip(
-                    kind: TagGroupKind.difficolta,
-                    label: d.localizedLabel(l),
-                    selected: _difficulties.contains(d),
-                    onSelected: (sel) => setState(() {
-                      if (sel) {
-                        _difficulties.add(d);
-                      } else {
-                        _difficulties.remove(d);
-                      }
-                    }),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            Text(l.dishEditorTime,
-                style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final t in TimeEstimate.values)
-                  GroupTagChip(
-                    kind: TagGroupKind.tempo,
-                    label: t.localizedLabel(l),
-                    selected: _times.contains(t),
-                    onSelected: (sel) => setState(() {
-                      if (sel) {
-                        _times.add(t);
-                      } else {
-                        _times.remove(t);
-                      }
-                    }),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            // Recipe source (FR-35). Options come from the catalog itself
-            // (watchDistinctSources), so an unlisted site is filterable as soon
-            // as one dish carries it — the section hides when nothing has one.
-            StreamBuilder<List<String>>(
-              stream: _sourceOptions,
-              builder: (context, snapshot) {
-                final sources = snapshot.data ?? const <String>[];
-                if (sources.isEmpty) return const SizedBox.shrink();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l.dishEditorRecipeSource,
-                        style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final s in sources)
-                          GroupTagChip(
-                            kind: TagGroupKind.sorgente,
-                            label: recipeSourceLabel(s),
-                            selected: _sources.contains(s),
-                            onSelected: (sel) => setState(() {
-                              if (sel) {
-                                _sources.add(s);
-                              } else {
-                                _sources.remove(s);
-                              }
-                            }),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                );
-              },
-            ),
-
-            Text(l.dishLastPlannedLabel,
-                style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final w in [2, 4, 8])
-                  ChoiceChip(
-                    label: Text('${l.dishFilterNotMadeSince} ${l.dishFilterWeeks(w)}'),
-                    selected: _notMadeSinceWeeks == w,
-                    onSelected: (sel) =>
-                        setState(() => _notMadeSinceWeeks = sel ? w : null),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            if (widget.showSort) ...[
-              Text(l.dishesSortLabel,
-                  style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ChoiceChip(
-                    label: Text(l.ingredientsSortName),
-                    selected: _sort == DishSort.name,
-                    onSelected: (_) => setState(() => _sort = DishSort.name),
-                  ),
-                  ChoiceChip(
-                    label: Text(l.dishSortLeastRecent),
-                    selected: _sort == DishSort.leastRecent,
-                    onSelected: (_) =>
-                        setState(() => _sort = DishSort.leastRecent),
-                  ),
-                ],
+            if (action case final a?) ...[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: a.onPressed,
+                icon: Icon(a.icon, size: 18),
+                label: Text(a.label),
               ),
             ],
-            const SizedBox(height: 24),
-
-            FilledButton(onPressed: _apply, child: Text(l.confirm)),
           ],
         ),
       ),
     );
   }
 }
+

@@ -327,12 +327,9 @@ test.describe('SMOKE SET', () => {
     await expect(riga).toBeVisible({ timeout: 120_000 });
     console.log(`SM-7 — il piatto nuovo è comparso in ${Date.now() - t0} ms`);
 
-    // FR-35: la riga porta il badge sorgente con la label CURATA
-    // ("GialloZafferano"), non lo slug memorizzato né il testo digitato.
-    expect(
-      await semText(riga),
-      'badge sorgente assente o non canonicalizzato sulla riga del catalogo',
-    ).toMatch(/GialloZafferano/);
+    // Qui si verificava anche il badge sorgente sulla riga. Dal FR-39
+    // (09/10/2026) la riga del catalogo non mostra più la sorgente: la label
+    // curata si verifica in SM-14, sul chip del foglio filtri.
   });
 
   test('SM-14 — il filtro per sorgente isola le ricette di quella fonte', async () => {
@@ -346,6 +343,11 @@ test.describe('SMOKE SET', () => {
     // tooltip "Filtri" della schermata.
     await s.page.getByRole('button', { name: 'Filtri' }).first().click();
 
+    // Il chip si cerca per la label CURATA ("GialloZafferano"), mentre SM-7 ha
+    // digitato "Giallo Zafferano": se la canonicalizzazione si rompe, il chip
+    // si chiama "Giallo Zafferano" e il match (sottostringa) non lo trova. È
+    // l'oracolo della label curata da quando la riga del catalogo non mostra
+    // più la sorgente (FR-39; prima stava in SM-7).
     const chip = s.page
       .getByRole('checkbox', { name: 'GialloZafferano' })
       .or(s.page.getByRole('button', { name: 'GialloZafferano' }))

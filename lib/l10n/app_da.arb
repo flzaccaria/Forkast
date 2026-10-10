@@ -298,5 +298,36 @@
   "whatCanIMakeCoverage": "{total, plural, =1{{have} af 1 ingrediens} other{{have} af {total} ingredienser}}",
   "@whatCanIMakeCoverage": { "placeholders": { "have": { "type": "int" }, "total": { "type": "int" } } },
   "whatCanIMakeMissing": "{count, plural, =1{Mangler 1} other{Mangler {count}}}",
-  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } }
+  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } },
+
+  "dishDetailOpenRecipe": "Åbn den originale opskrift",
+  "dishDetailPlan": "Planlæg…",
+  "dishDetailNotFound": "Denne ret findes ikke længere.",
+  "dishDetailOwned": "Du har den",
+  "favoriteAdd": "Tilføj til favoritter",
+  "favoriteRemove": "Fjern fra favoritter",
+
+  "planSheetTitle": "Planlæg til…",
+  "planSheetPrevWeek": "Forrige uge",
+  "planSheetNextWeek": "Næste uge",
+  "planDishDone": "Planlagt til {day}",
+  "@planDishDone": { "placeholders": { "day": { "type": "String" } } },
+  "planDishAlready": "Allerede planlagt til {day}",
+  "@planDishAlready": { "placeholders": { "day": { "type": "String" } } },
+  "planDishChecked": "Planlagt til {day} · {count, plural, =1{1 ingrediens, du har, er krydset af} other{{count} ingredienser, du har, er krydset af}}",
+  "@planDishChecked": { "placeholders": { "day": { "type": "String" }, "count": { "type": "int" } } },
+  "planDishKeptShared": "{count, plural, =1{1 ingrediens, du har, bliver på listen: en anden middag skal også bruge den} other{{count} ingredienser, du har, bliver på listen: andre middage skal også bruge dem}}",
+  "@planDishKeptShared": { "placeholders": { "count": { "type": "int" } } },
+
+  "dishScopeMine": "Mine",
+  "dishScopeFavorites": "Favoritter",
+  "dishScopeAll": "Alle",
+  "dishScopeEmptyMine": "Ingen af dine retter passer.",
+  "dishScopeEmptyFavorites": "Ingen favoritter her. Tryk på stjernen ved en ret for at tilføje den.",
+  "dishScopeShowAll": "Søg i alle",
+
+  "surpriseScopeTitle": "Overrask mig med…",
+  "surpriseScopeMineDetail": "Familiens retter, dem du har oprettet, og dine favoritter",
+  "surpriseScopeFavoritesDetail": "Kun retter med stjerne",
+  "surpriseScopeAllDetail": "Hele opskriftsamlingen, også opskrifter I aldrig har prøvet"
 }

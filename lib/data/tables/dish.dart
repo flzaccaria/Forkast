@@ -14,6 +14,11 @@ class Dishes extends Table {
   /// `lib/core/recipe_source.dart` is controlled but extensible, so a new
   /// source never needs a migration.
   TextColumn get recipeSource => text().nullable()();
+
+  /// Starred by the household (FR-41, migration 00029). Synced. Nullable like
+  /// every PowerSync column: rows that never set it (the FR-36 import) read
+  /// null, which means "not a favorite".
+  BoolColumn get isFavorite => boolean().nullable()();
   TextColumn get seedKey => text().nullable()();
   BoolColumn get nameModified => boolean().nullable()();
   DateTimeColumn get createdAt => dateTime()();

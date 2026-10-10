@@ -298,5 +298,36 @@
   "whatCanIMakeCoverage": "{total, plural, =1{{have} of 1 ingredient} other{{have} of {total} ingredients}}",
   "@whatCanIMakeCoverage": { "placeholders": { "have": { "type": "int" }, "total": { "type": "int" } } },
   "whatCanIMakeMissing": "{count, plural, =1{1 missing} other{{count} missing}}",
-  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } }
+  "@whatCanIMakeMissing": { "placeholders": { "count": { "type": "int" } } },
+
+  "dishDetailOpenRecipe": "Open the original recipe",
+  "dishDetailPlan": "Plan…",
+  "dishDetailNotFound": "This dish no longer exists.",
+  "dishDetailOwned": "You have it",
+  "favoriteAdd": "Add to favorites",
+  "favoriteRemove": "Remove from favorites",
+
+  "planSheetTitle": "Plan for…",
+  "planSheetPrevWeek": "Previous week",
+  "planSheetNextWeek": "Next week",
+  "planDishDone": "Planned for {day}",
+  "@planDishDone": { "placeholders": { "day": { "type": "String" } } },
+  "planDishAlready": "Already planned for {day}",
+  "@planDishAlready": { "placeholders": { "day": { "type": "String" } } },
+  "planDishChecked": "Planned for {day} · {count, plural, =1{1 ingredient you have is checked} other{{count} ingredients you have are checked}}",
+  "@planDishChecked": { "placeholders": { "day": { "type": "String" }, "count": { "type": "int" } } },
+  "planDishKeptShared": "{count, plural, =1{1 ingredient you have stays on the list: another dinner needs it too} other{{count} ingredients you have stay on the list: other dinners need them too}}",
+  "@planDishKeptShared": { "placeholders": { "count": { "type": "int" } } },
+
+  "dishScopeMine": "Mine",
+  "dishScopeFavorites": "Favorites",
+  "dishScopeAll": "All",
+  "dishScopeEmptyMine": "None of your dishes match.",
+  "dishScopeEmptyFavorites": "No favorites here. Tap the star on a dish to add it.",
+  "dishScopeShowAll": "Search all",
+
+  "surpriseScopeTitle": "Surprise me with…",
+  "surpriseScopeMineDetail": "Family dishes, the ones you created and your favorites",
+  "surpriseScopeFavoritesDetail": "Starred dishes only",
+  "surpriseScopeAllDetail": "The whole recipe book, untried recipes included"
 }

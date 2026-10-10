@@ -1689,6 +1689,144 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'{count, plural, =1{Manca 1} other{Mancano {count}}}'**
   String whatCanIMakeMissing(int count);
+
+  /// No description provided for @dishDetailOpenRecipe.
+  ///
+  /// In it, this message translates to:
+  /// **'Apri la ricetta originale'**
+  String get dishDetailOpenRecipe;
+
+  /// No description provided for @dishDetailPlan.
+  ///
+  /// In it, this message translates to:
+  /// **'Pianifica…'**
+  String get dishDetailPlan;
+
+  /// No description provided for @dishDetailNotFound.
+  ///
+  /// In it, this message translates to:
+  /// **'Questo piatto non c\'è più.'**
+  String get dishDetailNotFound;
+
+  /// No description provided for @dishDetailOwned.
+  ///
+  /// In it, this message translates to:
+  /// **'Ce l\'hai'**
+  String get dishDetailOwned;
+
+  /// No description provided for @favoriteAdd.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiungi ai preferiti'**
+  String get favoriteAdd;
+
+  /// No description provided for @favoriteRemove.
+  ///
+  /// In it, this message translates to:
+  /// **'Togli dai preferiti'**
+  String get favoriteRemove;
+
+  /// No description provided for @planSheetTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Pianifica per…'**
+  String get planSheetTitle;
+
+  /// No description provided for @planSheetPrevWeek.
+  ///
+  /// In it, this message translates to:
+  /// **'Settimana precedente'**
+  String get planSheetPrevWeek;
+
+  /// No description provided for @planSheetNextWeek.
+  ///
+  /// In it, this message translates to:
+  /// **'Settimana successiva'**
+  String get planSheetNextWeek;
+
+  /// No description provided for @planDishDone.
+  ///
+  /// In it, this message translates to:
+  /// **'Pianificato per {day}'**
+  String planDishDone(String day);
+
+  /// No description provided for @planDishAlready.
+  ///
+  /// In it, this message translates to:
+  /// **'Già pianificato per {day}'**
+  String planDishAlready(String day);
+
+  /// No description provided for @planDishChecked.
+  ///
+  /// In it, this message translates to:
+  /// **'Pianificato per {day} · {count, plural, =1{1 ingrediente che hai già è spuntato} other{{count} ingredienti che hai già sono spuntati}}'**
+  String planDishChecked(String day, int count);
+
+  /// No description provided for @planDishKeptShared.
+  ///
+  /// In it, this message translates to:
+  /// **'{count, plural, =1{1 ingrediente che hai resta in lista: serve anche a un\'altra cena} other{{count} ingredienti che hai restano in lista: servono anche ad altre cene}}'**
+  String planDishKeptShared(int count);
+
+  /// No description provided for @dishScopeMine.
+  ///
+  /// In it, this message translates to:
+  /// **'Miei'**
+  String get dishScopeMine;
+
+  /// No description provided for @dishScopeFavorites.
+  ///
+  /// In it, this message translates to:
+  /// **'Preferiti'**
+  String get dishScopeFavorites;
+
+  /// No description provided for @dishScopeAll.
+  ///
+  /// In it, this message translates to:
+  /// **'Tutti'**
+  String get dishScopeAll;
+
+  /// No description provided for @dishScopeEmptyMine.
+  ///
+  /// In it, this message translates to:
+  /// **'Nessuno dei tuoi piatti corrisponde.'**
+  String get dishScopeEmptyMine;
+
+  /// No description provided for @dishScopeEmptyFavorites.
+  ///
+  /// In it, this message translates to:
+  /// **'Nessun preferito qui. Tocca la stella su un piatto per aggiungerlo.'**
+  String get dishScopeEmptyFavorites;
+
+  /// No description provided for @dishScopeShowAll.
+  ///
+  /// In it, this message translates to:
+  /// **'Cerca in tutti'**
+  String get dishScopeShowAll;
+
+  /// No description provided for @surpriseScopeTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Sorprendimi con…'**
+  String get surpriseScopeTitle;
+
+  /// No description provided for @surpriseScopeMineDetail.
+  ///
+  /// In it, this message translates to:
+  /// **'I piatti di famiglia, quelli che hai creato e i preferiti'**
+  String get surpriseScopeMineDetail;
+
+  /// No description provided for @surpriseScopeFavoritesDetail.
+  ///
+  /// In it, this message translates to:
+  /// **'Solo i piatti con la stella'**
+  String get surpriseScopeFavoritesDetail;
+
+  /// No description provided for @surpriseScopeAllDetail.
+  ///
+  /// In it, this message translates to:
+  /// **'Tutto il ricettario, anche le ricette mai provate'**
+  String get surpriseScopeAllDetail;
 }
 
 class _AppLocalizationsDelegate

@@ -1,7 +1,13 @@
-import { Browser, BrowserContext, Page, Locator, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { Browser, BrowserContext, Page, Locator, Route, expect } from '@playwright/test';
+import {
+  BatchRicette,
+  ModalitaSeed,
+  descriviBatch,
+  filtraCsv,
+  modalitaSeed,
+  ricetteSenzaIngredienti,
+  scegliRicette,
+} from './campione';
 
 /**
  * Helper di sessione per la browser test suite di Forkast.
@@ -19,6 +25,106 @@ import { fileURLToPath } from 'node:url';
 
 export const APP_URL =
   process.env.FORKAST_URL ?? 'https://forkast.your-subdomain.workers.dev/';
+
+/**
+ * Volume del batch ricette per questo run: `FORKAST_SEED=campione` (default)
+ * o `completo`. Vedi `fixtures/campione.ts` e il README, "Volume dei dati".
+ */
+export const MODALITA_SEED: ModalitaSeed = modalitaSeed(process.env.FORKAST_SEED);
+
+// I due CSV dell'import FR-36, come li chiede l'app: Flutter web serve un asset
+// `assets/x` all'URL `assets/assets/x`.
+const RE_CSV_RICETTE = /\/assets\/import_ricette\.csv(\?.*)?$/;
+const RE_CSV_INGREDIENTI = /\/assets\/import_ricette_ingredienti\.csv(\?.*)?$/;
+const URL_CSV_RICETTE = new URL('assets/assets/import_ricette.csv', APP_URL).href;
+
+interface StatoBatch {
+  batch: Promise<BatchRicette>;
+  /** Incoerenze del campione viste dalle route: le riporta `waitForRecipeImport`. */
+  problemi: string[];
+}
+const statoPerContext = new WeakMap<BrowserContext, StatoBatch>();
+
+/**
+ * Il batch di questo context, calcolato una volta dal CSV **del deploy** (non
+ * dalla copia locale: è il file che l'app riceve davvero). `context.request`
+ * non passa dalle route, quindi qui si legge il file intero.
+ */
+function statoBatch(context: BrowserContext): StatoBatch {
+  let stato = statoPerContext.get(context);
+  if (!stato) {
+    const batch = (async () => {
+      const r = await context.request.get(URL_CSV_RICETTE);
+      if (!r.ok()) {
+        throw new Error(`${URL_CSV_RICETTE}: HTTP ${r.status()}`);
+      }
+      return scegliRicette(await r.text(), MODALITA_SEED);
+    })();
+    stato = { batch, problemi: [] };
+    statoPerContext.set(context, stato);
+  }
+  return stato;
+}
+
+/**
+ * Risponde all'app con il CSV vero filtrato sul campione. Gli header di
+ * lunghezza e codifica vanno tolti: `route.fetch()` restituisce il corpo già
+ * decompresso, e un `content-encoding: gzip` rimasto lì farebbe decomprimere
+ * al browser del testo in chiaro.
+ */
+async function serviFiltrato(
+  route: Route,
+  stato: StatoBatch,
+  verifica?: (testo: string, batch: BatchRicette) => void,
+): Promise<void> {
+  try {
+    const batch = await stato.batch;
+    const resp = await route.fetch();
+    if (!resp.ok()) {
+      await route.fulfill({ response: resp });
+      return;
+    }
+    const testo = await resp.text();
+    verifica?.(testo, batch);
+    const headers = { ...resp.headers() };
+    delete headers['content-length'];
+    delete headers['content-encoding'];
+    delete headers['transfer-encoding'];
+    await route.fulfill({
+      status: resp.status(),
+      headers,
+      body: filtraCsv(testo, batch.seedKeys),
+    });
+  } catch (e) {
+    // Mai `route.continue()` qui: l'app importerebbe il batch completo, cioè
+    // proprio il costo che il campione evita, e il run sembrerebbe normale.
+    // Meglio un import fallito che `waitForRecipeImport` racconta.
+    stato.problemi.push(`route ${route.request().url()}: ${String(e)}`);
+    await route.abort();
+  }
+}
+
+/**
+ * In modalità campione, l'app riceve solo le ricette del campione. Le route
+ * stanno sul context, quindi coprono ogni pagina e ogni richiesta dell'app;
+ * il service worker della build (Flutter 3.44) si disinstalla da solo e non
+ * ha un handler `fetch`, quindi non le scavalca.
+ */
+async function installaCampione(context: BrowserContext): Promise<void> {
+  const stato = statoBatch(context);
+  if (MODALITA_SEED !== 'campione') return;
+  await context.route(RE_CSV_RICETTE, (route) => serviFiltrato(route, stato));
+  await context.route(RE_CSV_INGREDIENTI, (route) =>
+    serviFiltrato(route, stato, (testo, batch) => {
+      const orfane = ricetteSenzaIngredienti(testo, batch.seedKeys);
+      if (orfane.length > 0) {
+        stato.problemi.push(
+          `ricette del campione senza righe ingrediente: ${orfane.join(', ')}`,
+        );
+      }
+    }),
+  );
+}
 
 /** Traccia di una response, raccolta a livello di context (include i worker). */
 export interface Rec {
@@ -54,6 +160,14 @@ export async function openApp(browser: Browser): Promise<Session> {
 
   const responses: Rec[] = [];
   const logs: string[] = [];
+
+  // Prima del primo byte, come i listener qui sotto: l'import parte pochi
+  // secondi dopo il boot e la prima richiesta del CSV non deve sfuggire.
+  await installaCampione(context);
+  statoBatch(context).batch.then(
+    (b) => console.log(`[seed] ${descriviBatch(b)}`),
+    (e) => logs.push(`seed: ${String(e)}`),
+  );
 
   context.on('response', (r) => {
     responses.push({
@@ -159,61 +273,81 @@ export async function waitForFirstSync(page: Page, timeout = 90_000) {
 }
 
 /**
- * Ultima ricetta del batch FR-36, **letta dall'asset** invece che copiata qui.
- *
- * È l'ultima riga di `assets/import_ricette.csv`, e quindi l'ultima che
- * l'import scrive: `tool/gz_import.dart` ordina per titolo e inserisce a
- * blocchi, quindi vederla comparire significa che l'import è FINITO, non che è
- * a metà. Derivarla dal file invece di scriverla a mano toglie una trappola:
- * rigenerare il batch con un `--max-per-portata` diverso cambia quale sia
- * l'ultima ricetta, e una costante copiata sarebbe rimasta a puntare a una
- * ricetta non più spedita — con l'attesa che scade e un messaggio che incolpa
- * la ricerca.
- */
-export const ULTIMA_RICETTA_IMPORTATA: string = (() => {
-  const csv = join(
-    dirname(fileURLToPath(import.meta.url)),
-    '..', '..', '..', 'assets', 'import_ricette.csv',
-  );
-  const righe = readFileSync(csv, 'utf8').trim().split(String.fromCharCode(10));
-  const ultima = righe[righe.length - 1].trim();
-  // Colonne: seed_key,nome,... — il nome non contiene virgole (il generatore
-  // cita solo l'URL), quindi lo split posizionale basta.
-  const nome = ultima.split(',')[1];
-  if (!nome) throw new Error(`assets/import_ricette.csv illeggibile: "${ultima}"`);
-  return nome;
-})();
-
-/**
  * Attende la fine dell'import ricette (FR-36).
  *
  * ⚠️ Serve perché un profilo vergine — cioè OGNI run, per costruzione — fa
- * bootstrap, seed e poi importa l'intero batch di ricette. Finché quell'import è
+ * bootstrap, seed e poi importa il batch di ricette (un campione di default,
+ * tutto con `FORKAST_SEED=completo`). Finché quell'import è
  * in corso il catalogo Piatti cresce sotto i piedi dei test: SM-7 cercava il
  * piatto appena creato mentre la lista mostrava ancora uno snapshot parziale, e
  * falliva. Non era un bug dell'app né del test preso singolarmente, era la
  * mancanza di un punto di sincronizzazione su un'attività di fondo che prima
  * non esisteva.
  *
- * Il segnale è l'ultima ricetta in ordine alfabetico: l'import scrive a blocchi
+ * Il segnale è l'ultima ricetta del batch di QUESTO run, in ordine di file
+ * (campione o completo, vedi `fixtures/campione.ts`): l'import scrive a blocchi
  * ordinati, quindi quella riga esiste solo quando l'ultimo blocco è committato.
- * Un conteggio di righe non funzionerebbe: la ListView è virtualizzata e mostra
- * sempre ~15 nodi.
+ * Si ricava dal CSV del deploy, non da una costante: rigenerare il batch cambia
+ * quale sia l'ultima ricetta, e una costante copiata resterebbe a puntare a una
+ * ricetta non più spedita. Un conteggio di righe non funzionerebbe: la ListView
+ * è virtualizzata e mostra sempre ~15 nodi.
  */
 export async function waitForRecipeImport(page: Page, timeout = 420_000) {
+  const stato = statoBatch(page.context());
+  const batch = await stato.batch;
+  const ultima = batch.ultima;
   await goToTab(page, 'Piatti');
+  // Le ricette importate stanno in "Tutti": "Miei", il default (FR-41), le
+  // nasconde per costruzione, e l'attesa scadrebbe accusando l'import.
+  await scegliVistaPiatti(page, 'Tutti');
   const box = page.getByRole('searchbox', { name: 'Cerca un piatto' });
   // Si cerca per una porzione del nome: la ricerca è una sottostringa
   // sul nome completo.
-  await typeInto(box, ULTIMA_RICETTA_IMPORTATA.slice(-20));
-  await expect(
-    semAny(page, ULTIMA_RICETTA_IMPORTATA).first(),
-    "l'import ricette non è arrivato all'ultimo blocco: catalogo instabile",
-  ).toBeVisible({ timeout });
+  await typeInto(box, ultima.slice(-20));
+  try {
+    await expect(
+      semAny(page, ultima).first(),
+      `l'import ricette non è arrivato all'ultimo blocco: catalogo instabile (${descriviBatch(batch)})`,
+    ).toBeVisible({ timeout });
+  } catch (e) {
+    // Un campione incoerente fa fallire l'import IN SILENZIO lato app
+    // (`importRecipesSafely` ingoia l'eccezione): qui è l'unico posto dove
+    // la causa vera può ancora venire a galla.
+    if (stato.problemi.length > 0) {
+      throw new Error(
+        `import ricette mai arrivato, e il campione ha avuto problemi: ${stato.problemi.join(' · ')}`,
+      );
+    }
+    throw e;
+  }
   // La ricerca resta condivisa con i test successivi: va svuotata.
   await box.click();
   await box.press('ControlOrMeta+a');
   await box.press('Backspace');
+  // E la vista torna al default: è una preferenza del dispositivo, condivisa
+  // col picker del Piano, e i casi successivi girano sul default dell'utente.
+  await scegliVistaPiatti(page, 'Miei');
+}
+
+export type VistaPiatti = 'Miei' | 'Preferiti' | 'Tutti';
+
+/**
+ * Seleziona la vista del catalogo Piatti — o del picker del Piano — (FR-41):
+ * un `SegmentedButton` a tre segmenti sopra la toolbar.
+ *
+ * ⚠️ Ruolo NON ancora calibrato su un deploy (09/10/2026): a seconda della
+ * versione Flutter un segmento esce come `button` (con stato selezionato),
+ * `radio` o `checkbox`. L'`.or()` li copre tutti e tre; dopo la prima run
+ * verde, restringerlo al ruolo vero e annotarlo nella tabella del README.
+ * Il nome è esatto: "Tutti" non deve prendere "Cerca in tutti".
+ */
+export async function scegliVistaPiatti(page: Page, vista: VistaPiatti) {
+  const segmento = page
+    .getByRole('button', { name: vista, exact: true })
+    .or(page.getByRole('radio', { name: vista, exact: true }))
+    .or(page.getByRole('checkbox', { name: vista, exact: true }))
+    .first();
+  await segmento.click({ timeout: 30_000 });
 }
 
 /**

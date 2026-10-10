@@ -6,6 +6,26 @@ import 'package:uuid/uuid.dart';
 import '../../core/list_generation.dart';
 import '../../core/week.dart';
 import '../database.dart';
+import 'plan_repository.dart';
+
+/// Outcome of [ListRepository.planDishCheckingOwned] (FR-43).
+class PlanWithOwnedResult {
+  const PlanWithOwnedResult({
+    required this.planned,
+    required this.checked,
+    required this.keptForOtherDinners,
+  });
+
+  /// False when the dish was already on that dinner: nothing was written.
+  final bool planned;
+
+  /// Owned ingredients now checked on the list.
+  final int checked;
+
+  /// Owned ingredients left unchecked because other planned dinners need
+  /// them too: a check would hide their need as well.
+  final int keptForOtherDinners;
+}
 
 /// Displayed row of the generated layer, with override and check applied.
 class GeneratedItemView {
@@ -784,6 +804,80 @@ class ListRepository {
             updatedAt: DateTime.now().toUtc(),
           ),
         );
+  }
+
+  // --- Plan from "Cosa posso fare?" (FR-43) ---------------------------------
+
+  /// Plans [dishId] on [day] and checks, on the list, the ingredients of that
+  /// dish the user said they have ([ownedIngredientIds], the ephemeral FR-38
+  /// selection: read here, never stored).
+  ///
+  /// ⚠️ **The order is the feature.** [generate] drops the check of every
+  /// ingredient whose need grows or that (re)appears (see
+  /// [staleManualIngredientIds]) — and planning a dish is exactly that. A
+  /// check written before regenerating would be wiped by it, either here or
+  /// by the Lista tab's own auto-regeneration racing ahead. So: plan →
+  /// explicit [generate] → then the checks, which the next regeneration
+  /// leaves alone because the need no longer changes.
+  ///
+  /// Only an ingredient this dish brings onto the list is checked. One that
+  /// was already there for another dinner stays unchecked: checks are per
+  /// ingredient, so checking it would hide that other dinner's need too —
+  /// the silent-vanishing row FR-21 was revised to prevent. The baseline is
+  /// computed read-only before planning, from the same lines [generate] uses.
+  Future<PlanWithOwnedResult> planDishCheckingOwned({
+    required String dishId,
+    required PlanWindowDay day,
+    required Set<String> ownedIngredientIds,
+    DateTime? asOf,
+  }) async {
+    final di = _db.dishIngredients;
+    final dishRows = await (_db.selectOnly(di)
+          ..addColumns([di.ingredientId])
+          ..where(di.dishId.equals(dishId) & di.householdId.equals(_householdId)))
+        .get();
+    final owned = ownedIngredientIds
+        .intersection({for (final r in dishRows) r.read(di.ingredientId)!});
+
+    final listBefore = await _getList();
+    final neededBefore = {
+      for (final r in aggregateList(
+          await _gatherAllLines(listBefore?.id, asOf: asOf)))
+        r.ingredientId,
+    };
+
+    final planned =
+        await PlanRepository(_db, _householdId).planDish(day, dishId);
+    if (!planned) {
+      return const PlanWithOwnedResult(
+          planned: false, checked: 0, keptForOtherDinners: 0);
+    }
+
+    final listId = await generate(asOf: asOf);
+    if (owned.isEmpty) {
+      return const PlanWithOwnedResult(
+          planned: true, checked: 0, keptForOtherDinners: 0);
+    }
+    final neededNow = {
+      for (final g in await (_db.select(_db.listGeneratedRows)
+            ..where((g) => g.shoppingListId.equals(listId)))
+          .get())
+        g.ingredientId,
+    };
+    var checked = 0;
+    var kept = 0;
+    for (final id in owned) {
+      // Not on the list (the day is past the horizon): nothing to check.
+      if (!neededNow.contains(id)) continue;
+      if (neededBefore.contains(id)) {
+        kept++;
+        continue;
+      }
+      await setIngredientChecked(listId, id, true);
+      checked++;
+    }
+    return PlanWithOwnedResult(
+        planned: true, checked: checked, keptForOtherDinners: kept);
   }
 
   // --- Shopping reset (FR-31 v0.7.1) ----------------------------------------

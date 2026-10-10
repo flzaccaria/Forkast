@@ -40,7 +40,7 @@ void main() {
       created_at TEXT, updated_at TEXT)''');
     await exec('''CREATE TABLE dish (
       id TEXT PRIMARY KEY, household_id TEXT, name TEXT,
-      difficulty TEXT, time_estimate TEXT, recipe_url TEXT, recipe_source TEXT,
+      difficulty TEXT, time_estimate TEXT, recipe_url TEXT, recipe_source TEXT, is_favorite INTEGER,
       seed_key TEXT, name_modified INTEGER DEFAULT 0,
       always_in_list INTEGER DEFAULT 0, default_qty REAL,
       created_at TEXT, updated_at TEXT)''');
@@ -309,5 +309,138 @@ void main() {
     final items = await repo.watchGeneratedItems(id).first;
     expect(items.single.removed, isFalse,
         reason: 'la rimozione riguardava la lista di allora, non quella nuova');
+  });
+
+  // FR-43 — «Cosa posso fare?» → "Pianifica…": pianificare il piatto E
+  // spuntare in lista gli ingredienti che l'utente ha. Pianificare fa
+  // crescere/comparire il fabbisogno, cioè esattamente ciò che fa azzerare le
+  // spunte (casi B/D): l'ordine pianifica → generate → spunte È la feature.
+  group('F — pianifica da «Cosa posso fare?» (FR-43)', () {
+    final thursday = planWindow(asOf, DateTime.monday)
+        .firstWhere((d) => d.dayOfWeek == DateTime.thursday);
+
+    Future<void> seedPizza() async {
+      for (final i in ['farina', 'mozzarella', 'pomodoro', 'basilico']) {
+        await seedIngredient(i, i);
+      }
+      await seedDish(
+          'pizza', {'farina': 500, 'mozzarella': 250, 'pomodoro': 300});
+    }
+
+    Future<Map<String, GeneratedItemView>> listItems() async {
+      final listId = (await repo.watchList().first)!.id;
+      return {
+        for (final i in await repo.watchGeneratedItems(listId).first)
+          i.ingredientId: i,
+      };
+    }
+
+    test('F1 — i posseduti del piatto sono spuntati e restano tali alla '
+        'rigenerazione successiva', () async {
+      await seedPizza();
+      final r = await repo.planDishCheckingOwned(
+        dishId: 'pizza',
+        day: thursday,
+        // basilico: scelto, ma la pizza non lo usa.
+        ownedIngredientIds: {'farina', 'mozzarella', 'basilico'},
+        asOf: asOf,
+      );
+      expect(r.planned, isTrue);
+      expect(r.checked, 2);
+      expect(r.keptForOtherDinners, 0);
+
+      var items = await listItems();
+      expect(items['farina']!.checked, isTrue);
+      expect(items['mozzarella']!.checked, isTrue);
+      expect(items['pomodoro']!.checked, isFalse, reason: 'mancante: da comprare');
+      expect(items.containsKey('basilico'), isFalse);
+
+      // La rigenerazione automatica della tab Lista arriva dopo: il
+      // fabbisogno non cambia più, quindi le spunte sopravvivono.
+      await repo.generate(asOf: asOf);
+      items = await listItems();
+      expect(items['farina']!.checked, isTrue);
+      expect(items['mozzarella']!.checked, isTrue);
+    });
+
+    test('F2 — la trappola: spuntare PRIMA di rigenerare non regge', () async {
+      // Documenta perché l'operazione non può essere "spunta, poi pianifica":
+      // la stessa sequenza a mano, nell'ordine sbagliato, perde la spunta.
+      await seedPizza();
+      final id = await repo.generate(asOf: asOf); // lista vuota
+      await planDinner(
+          year: thursday.year,
+          week: thursday.week,
+          dayOfWeek: thursday.dayOfWeek,
+          dishId: 'pizza');
+      await repo.setIngredientChecked(id, 'farina', true);
+      await repo.generate(asOf: asOf);
+      final items = await listItems();
+      expect(items['farina']!.checked, isFalse,
+          reason: 'la farina è appena comparsa: la rigenerazione azzera la '
+              'spunta scritta prima di lei');
+    });
+
+    test('F3 — un ingrediente che serve anche a un\'altra cena resta da '
+        'comprare', () async {
+      await seedPizza();
+      await seedDish('lasagne', {'mozzarella': 200});
+      await planDinner(
+          year: isoWeekYear(next),
+          week: isoWeekNumber(next),
+          dayOfWeek: DateTime.monday,
+          dishId: 'lasagne');
+      await repo.generate(asOf: asOf);
+
+      final r = await repo.planDishCheckingOwned(
+        dishId: 'pizza',
+        day: thursday,
+        ownedIngredientIds: {'farina', 'mozzarella'},
+        asOf: asOf,
+      );
+      expect(r.checked, 1);
+      expect(r.keptForOtherDinners, 1);
+
+      final items = await listItems();
+      expect(items['farina']!.checked, isTrue);
+      // Una spunta sulla mozzarella nasconderebbe anche quella delle lasagne
+      // (le spunte sono per ingrediente): resta visibile, con la somma.
+      expect(items['mozzarella']!.checked, isFalse);
+      expect(items['mozzarella']!.displayQty, 450);
+    });
+
+    test('F4 — piatto già in quella cena: niente da scrivere', () async {
+      await seedPizza();
+      await planDinner(
+          year: thursday.year,
+          week: thursday.week,
+          dayOfWeek: thursday.dayOfWeek,
+          dishId: 'pizza');
+      final r = await repo.planDishCheckingOwned(
+        dishId: 'pizza',
+        day: thursday,
+        ownedIngredientIds: {'farina'},
+        asOf: asOf,
+      );
+      expect(r.planned, isFalse);
+      expect(r.checked, 0);
+      expect(await db.select(db.listChecks).get(), isEmpty);
+    });
+
+    test('F5 — la selezione si consuma, non si salva (FR-38.6)', () async {
+      await seedPizza();
+      await repo.planDishCheckingOwned(
+        dishId: 'pizza',
+        day: thursday,
+        ownedIngredientIds: {'farina', 'basilico'},
+        asOf: asOf,
+      );
+      // L'unica traccia è la spunta della farina. Del basilico — scelto ma
+      // fuori dal piatto — non resta nulla da nessuna parte.
+      final checks = await db.select(db.listChecks).get();
+      expect(checks.map((c) => c.ingredientId), ['farina']);
+      expect(await db.select(db.listManualItems).get(), isEmpty);
+      expect(await db.select(db.listOverrides).get(), isEmpty);
+    });
   });
 }

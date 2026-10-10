@@ -57,6 +57,7 @@ const forkastSchema = Schema([
     Column.text('time_estimate'),
     Column.text('recipe_url'),
     Column.text('recipe_source'),
+    Column.integer('is_favorite'),
     Column.text('seed_key'),
     Column.integer('name_modified'),
     Column.text('created_at'),

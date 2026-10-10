@@ -971,4 +971,98 @@ class AppLocalizationsDa extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get dishDetailOpenRecipe => 'Åbn den originale opskrift';
+
+  @override
+  String get dishDetailPlan => 'Planlæg…';
+
+  @override
+  String get dishDetailNotFound => 'Denne ret findes ikke længere.';
+
+  @override
+  String get dishDetailOwned => 'Du har den';
+
+  @override
+  String get favoriteAdd => 'Tilføj til favoritter';
+
+  @override
+  String get favoriteRemove => 'Fjern fra favoritter';
+
+  @override
+  String get planSheetTitle => 'Planlæg til…';
+
+  @override
+  String get planSheetPrevWeek => 'Forrige uge';
+
+  @override
+  String get planSheetNextWeek => 'Næste uge';
+
+  @override
+  String planDishDone(String day) {
+    return 'Planlagt til $day';
+  }
+
+  @override
+  String planDishAlready(String day) {
+    return 'Allerede planlagt til $day';
+  }
+
+  @override
+  String planDishChecked(String day, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ingredienser, du har, er krydset af',
+      one: '1 ingrediens, du har, er krydset af',
+    );
+    return 'Planlagt til $day · $_temp0';
+  }
+
+  @override
+  String planDishKeptShared(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count ingredienser, du har, bliver på listen: andre middage skal også bruge dem',
+      one:
+          '1 ingrediens, du har, bliver på listen: en anden middag skal også bruge den',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dishScopeMine => 'Mine';
+
+  @override
+  String get dishScopeFavorites => 'Favoritter';
+
+  @override
+  String get dishScopeAll => 'Alle';
+
+  @override
+  String get dishScopeEmptyMine => 'Ingen af dine retter passer.';
+
+  @override
+  String get dishScopeEmptyFavorites =>
+      'Ingen favoritter her. Tryk på stjernen ved en ret for at tilføje den.';
+
+  @override
+  String get dishScopeShowAll => 'Søg i alle';
+
+  @override
+  String get surpriseScopeTitle => 'Overrask mig med…';
+
+  @override
+  String get surpriseScopeMineDetail =>
+      'Familiens retter, dem du har oprettet, og dine favoritter';
+
+  @override
+  String get surpriseScopeFavoritesDetail => 'Kun retter med stjerne';
+
+  @override
+  String get surpriseScopeAllDetail =>
+      'Hele opskriftsamlingen, også opskrifter I aldrig har prøvet';
 }

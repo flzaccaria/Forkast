@@ -977,4 +977,97 @@ class AppLocalizationsIt extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get dishDetailOpenRecipe => 'Apri la ricetta originale';
+
+  @override
+  String get dishDetailPlan => 'Pianifica…';
+
+  @override
+  String get dishDetailNotFound => 'Questo piatto non c\'è più.';
+
+  @override
+  String get dishDetailOwned => 'Ce l\'hai';
+
+  @override
+  String get favoriteAdd => 'Aggiungi ai preferiti';
+
+  @override
+  String get favoriteRemove => 'Togli dai preferiti';
+
+  @override
+  String get planSheetTitle => 'Pianifica per…';
+
+  @override
+  String get planSheetPrevWeek => 'Settimana precedente';
+
+  @override
+  String get planSheetNextWeek => 'Settimana successiva';
+
+  @override
+  String planDishDone(String day) {
+    return 'Pianificato per $day';
+  }
+
+  @override
+  String planDishAlready(String day) {
+    return 'Già pianificato per $day';
+  }
+
+  @override
+  String planDishChecked(String day, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ingredienti che hai già sono spuntati',
+      one: '1 ingrediente che hai già è spuntato',
+    );
+    return 'Pianificato per $day · $_temp0';
+  }
+
+  @override
+  String planDishKeptShared(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count ingredienti che hai restano in lista: servono anche ad altre cene',
+      one: '1 ingrediente che hai resta in lista: serve anche a un\'altra cena',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dishScopeMine => 'Miei';
+
+  @override
+  String get dishScopeFavorites => 'Preferiti';
+
+  @override
+  String get dishScopeAll => 'Tutti';
+
+  @override
+  String get dishScopeEmptyMine => 'Nessuno dei tuoi piatti corrisponde.';
+
+  @override
+  String get dishScopeEmptyFavorites =>
+      'Nessun preferito qui. Tocca la stella su un piatto per aggiungerlo.';
+
+  @override
+  String get dishScopeShowAll => 'Cerca in tutti';
+
+  @override
+  String get surpriseScopeTitle => 'Sorprendimi con…';
+
+  @override
+  String get surpriseScopeMineDetail =>
+      'I piatti di famiglia, quelli che hai creato e i preferiti';
+
+  @override
+  String get surpriseScopeFavoritesDetail => 'Solo i piatti con la stella';
+
+  @override
+  String get surpriseScopeAllDetail =>
+      'Tutto il ricettario, anche le ricette mai provate';
 }

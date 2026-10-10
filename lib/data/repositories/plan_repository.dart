@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/dish_scope.dart';
 import '../../core/surprise_me.dart';
 import '../../core/week.dart';
 import '../database.dart';
@@ -541,6 +542,23 @@ class PlanRepository {
     }
   }
 
+  /// Plans one dish on one day of a window (FR-40, "Pianifica…" from the dish
+  /// detail): creates the evening if needed — guests from the household
+  /// default via the degrading reader, never `getSingle()` — and adds the
+  /// dish. Returns false when the dish was already on that dinner (nothing is
+  /// written twice, as in [addDishes]).
+  Future<bool> planDish(PlanWindowDay day, String dishId) async {
+    final planDay = await ensurePlanDay(day.year, day.week, day.dayOfWeek);
+    final already = await (_db.select(_db.planDayDishes)
+          ..where((p) =>
+              p.planDayId.equals(planDay.id) & p.dishId.equals(dishId))
+          ..limit(1))
+        .getSingleOrNull();
+    if (already != null) return false;
+    await addDishes(planDay.id, [dishId]);
+    return true;
+  }
+
   Future<void> removeDish(String planDayDishId) {
     return (_db.delete(_db.planDayDishes)
           ..where((p) => p.id.equals(planDayDishId)))
@@ -649,13 +667,17 @@ class PlanRepository {
 
   /// Fills empty days of the week with dishes (FR-26). Returns the result
   /// with fill counts. Uses the "least recently planned" heuristic (P13).
-  Future<SurpriseMeResult> surpriseMe(int year, int week) =>
-      surpriseMeWindow(_isoWeekWindow(year, week));
+  Future<SurpriseMeResult> surpriseMe(int year, int week,
+          {DishScope scope = DishScope.mine}) =>
+      surpriseMeWindow(_isoWeekWindow(year, week), scope: scope);
 
   /// Fills the empty days of the window (FR-26), in window (= chronological)
   /// order, so the earliest dinners get the least-recently-planned picks
-  /// first. Days outside the window are never touched.
-  Future<SurpriseMeResult> surpriseMeWindow(List<PlanWindowDay> days) async {
+  /// first. Days outside the window are never touched. [scope] (FR-42)
+  /// limits the candidates: by default the household's own dishes, not the
+  /// whole imported library.
+  Future<SurpriseMeResult> surpriseMeWindow(List<PlanWindowDay> days,
+      {DishScope scope = DishScope.mine}) async {
     // Piatti già assegnati nei giorni della finestra: tutte le righe, anche
     // quelle di eventuali week_plan duplicati transitori — un duplicato non
     // deve far sembrare vuota una cena piena.
@@ -698,6 +720,7 @@ class PlanRepository {
       emptyDays: emptyDays,
       alreadyAssignedThisWeek: assigned,
       candidates: await _surpriseCandidates(),
+      scope: scope,
     );
 
     final byDow = {for (final d in days) d.dayOfWeek: d};
@@ -749,6 +772,9 @@ class PlanRepository {
               difficulty: d.difficulty,
               timeEstimate: d.timeEstimate,
               lastPlannedDate: lastPlanned[d.id],
+              seedKey: d.seedKey,
+              recipeSource: d.recipeSource,
+              isFavorite: d.isFavorite ?? false,
             ))
         .toList();
   }

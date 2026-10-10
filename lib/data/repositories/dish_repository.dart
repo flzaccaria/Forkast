@@ -29,6 +29,15 @@ class DishWithLastPlanned {
   final DateTime? lastPlannedDate;
 }
 
+/// An ingredient row of a dish with its catalog entry, for read-only display
+/// (dish detail, FR-40). `qtyBase4` is null for "quanto basta" ingredients.
+class DishIngredientLine {
+  DishIngredientLine({required this.ingredient, required this.qtyBase4});
+
+  final Ingredient ingredient;
+  final double? qtyBase4;
+}
+
 /// An ingredient row while editing a dish.
 /// `qtyBase4` is null for "quanto basta" ingredients.
 class DishIngredientDraft {
@@ -303,6 +312,76 @@ class DishRepository {
         )));
   }
 
+  /// One dish, reactive (dish detail, FR-40). Household-scoped: an id from
+  /// another household reads as absent.
+  Stream<Dish?> watchDish(String dishId) {
+    return (_db.select(_db.dishes)
+          ..where(
+              (d) => d.id.equals(dishId) & d.householdId.equals(_householdId)))
+        .watchSingleOrNull();
+  }
+
+  /// A dish's ingredient rows joined to their catalog entries (FR-40). The
+  /// WHERE on `dish_id` drives the query, so it uses PowerSync's
+  /// `dish_ingredient_dish` index (see `powersync_query_plan_test`). Inner
+  /// join: a row whose ingredient hasn't synced yet is left out, like the
+  /// coverage index does.
+  Stream<List<DishIngredientLine>> watchIngredientLines(String dishId) {
+    final di = _db.dishIngredients;
+    final ing = _db.ingredients;
+    final query = _db.select(di).join([
+      innerJoin(ing, ing.id.equalsExp(di.ingredientId)),
+    ])
+      ..where(di.dishId.equals(dishId) & di.householdId.equals(_householdId));
+    return query.watch().map((rows) => [
+          for (final r in rows)
+            DishIngredientLine(
+              ingredient: r.readTable(ing),
+              qtyBase4: r.readTable(di).qtyBase4,
+            ),
+        ]);
+  }
+
+  /// When this one dish was last planned (FR-24), as [watchLastPlannedMap]
+  /// computes it for the whole catalog: the Monday of the most recent past or
+  /// current ISO week it appears in; null if never.
+  Stream<DateTime?> watchLastPlannedDate(String dishId) {
+    final now = DateTime.now();
+    final cy = isoWeekYear(now);
+    final cw = isoWeekNumber(now);
+    return _db.customSelect(
+      'SELECT MAX(wp.year * 100 + wp.week) AS last_yw '
+      'FROM plan_day_dish pdd '
+      'JOIN plan_day pd ON pd.id = pdd.plan_day_id '
+      'JOIN week_plan wp ON wp.id = pd.week_plan_id '
+      'WHERE pdd.dish_id = ? AND wp.household_id = ? '
+      'AND (wp.year < ? OR (wp.year = ? AND wp.week <= ?))',
+      variables: [
+        Variable.withString(dishId),
+        Variable.withString(_householdId),
+        Variable.withInt(cy),
+        Variable.withInt(cy),
+        Variable.withInt(cw),
+      ],
+      readsFrom: {_db.planDayDishes, _db.planDays, _db.weekPlans},
+    ).watch().map((rows) {
+      final yw = rows.isEmpty ? null : rows.first.readNullable<int>('last_yw');
+      return yw == null ? null : dateOfIsoWeek(yw ~/ 100, yw % 100, DateTime.monday);
+    });
+  }
+
+  /// Stars or un-stars a dish (FR-41). Household data, synced: last write
+  /// wins per field (ADR-003).
+  Future<void> setFavorite(String dishId, bool isFavorite) {
+    return (_db.update(_db.dishes)
+          ..where(
+              (d) => d.id.equals(dishId) & d.householdId.equals(_householdId)))
+        .write(DishesCompanion(
+      isFavorite: Value(isFavorite),
+      updatedAt: Value(DateTime.now().toUtc()),
+    ));
+  }
+
   /// Ingredient rows of a dish.
   Stream<List<DishIngredient>> watchIngredients(String dishId) {
     return (_db.select(_db.dishIngredients)
@@ -347,6 +426,7 @@ class DishRepository {
               timeEstimate: Value(timeEstimate),
               recipeUrl: Value(recipeUrl),
               recipeSource: Value(recipeSource),
+              isFavorite: const Value(false),
               nameModified: const Value(false),
               createdAt: now,
               updatedAt: now,
