@@ -612,43 +612,58 @@ class _DishRow extends StatelessWidget {
         ),
       ),
       confirmDismiss: (_) => onDismiss(),
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 8, 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: DishRowContent(
-                  dish: dish,
-                  tags: tags,
-                  lastPlannedDate: lastPlannedDate,
-                  coverage: coverage,
-                  footer: onPlan == null
-                      ? null
-                      : Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: onPlan,
-                            icon: const Icon(Icons.event_outlined, size: 18),
-                            label: Text(l.dishDetailPlan),
-                            style: TextButton.styleFrom(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              visualDensity: VisualDensity.compact,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Row(
+          children: [
+            // The content is its own semantics node and the star its SIBLING,
+            // not its child. Flutter web exposes a tappable node with no child
+            // nodes as `button`, and one that contains the star as `group`:
+            // that says "opens the dish" to a screen reader no better than it
+            // matches the browser suite's `getByRole('button')` (SM-7 failed
+            // on exactly this on 10/10/2026). Without `container` the InkWell
+            // would not form a node of its own, and its tap and text would
+            // land on the same ancestor that holds the star.
+            Expanded(
+              child: Semantics(
+                container: true,
+                child: InkWell(
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 8, 14),
+                    child: DishRowContent(
+                      dish: dish,
+                      tags: tags,
+                      lastPlannedDate: lastPlannedDate,
+                      coverage: coverage,
+                      footer: onPlan == null
+                          ? null
+                          : Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: onPlan,
+                                icon:
+                                    const Icon(Icons.event_outlined, size: 18),
+                                label: Text(l.dishDetailPlan),
+                                style: TextButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
+                    ),
+                  ),
                 ),
               ),
-              // The star takes the chevron's place: the whole row still opens
-              // the dish, and the star is a full-size target of its own.
-              FavoriteStarButton(
-                isFavorite: isFavorite,
-                onChanged: onFavoriteChanged,
-              ),
-            ],
-          ),
+            ),
+            // The star takes the chevron's place, as a full-size target of
+            // its own.
+            FavoriteStarButton(
+              isFavorite: isFavorite,
+              onChanged: onFavoriteChanged,
+            ),
+          ],
         ),
       ),
     );

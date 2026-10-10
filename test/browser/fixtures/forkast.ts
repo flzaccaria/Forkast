@@ -335,18 +335,13 @@ export type VistaPiatti = 'Miei' | 'Preferiti' | 'Tutti';
  * Seleziona la vista del catalogo Piatti — o del picker del Piano — (FR-41):
  * un `SegmentedButton` a tre segmenti sopra la toolbar.
  *
- * ⚠️ Ruolo NON ancora calibrato su un deploy (09/10/2026): a seconda della
- * versione Flutter un segmento esce come `button` (con stato selezionato),
- * `radio` o `checkbox`. L'`.or()` li copre tutti e tre; dopo la prima run
- * verde, restringerlo al ruolo vero e annotarlo nella tabella del README.
- * Il nome è esatto: "Tutti" non deve prendere "Cerca in tutti".
+ * Calibrato sul deploy il 10/10/2026 (snapshot di accessibilità della run
+ * 38080382233): ogni segmento è un `button` col nome della vista — "Miei",
+ * "Preferiti" (l'icona stella non entra nel nome), "Tutti". Il nome è esatto:
+ * "Tutti" non deve prendere "Cerca in tutti".
  */
 export async function scegliVistaPiatti(page: Page, vista: VistaPiatti) {
-  const segmento = page
-    .getByRole('button', { name: vista, exact: true })
-    .or(page.getByRole('radio', { name: vista, exact: true }))
-    .or(page.getByRole('checkbox', { name: vista, exact: true }))
-    .first();
+  const segmento = page.getByRole('button', { name: vista, exact: true }).first();
   await segmento.click({ timeout: 30_000 });
 }
 

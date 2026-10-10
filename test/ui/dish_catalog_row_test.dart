@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forkast/core/dish_scope.dart';
 import 'package:forkast/core/week.dart';
@@ -160,6 +161,37 @@ void main() {
     expect(find.text('3 settimane fa'), findsOneWidget);
 
     await unmount(tester);
+  });
+
+  // SM-7 in the browser suite finds the row as role `button`. Flutter web
+  // gives that role to a tappable node with NO child nodes; a tappable node
+  // that contains the star button is exposed as `group` instead — which is
+  // what happened when the star took the chevron's place inside the row's
+  // InkWell (run of 10/10/2026: the dish was on screen, the locator found no
+  // button). It is also worse for a screen reader: a "group" does not say it
+  // can be opened. So the content is its own leaf node, the star its sibling.
+  testWidgets('the row is one tappable leaf node, the star its sibling',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpScreen(tester);
+
+    final row = tester.getSemantics(find.text('Carbonara'));
+    final data = row.getSemanticsData();
+    expect(data.hasAction(SemanticsAction.tap), isTrue,
+        reason: 'the row opens the dish');
+    expect(data.label, contains('Carbonara'));
+    expect(row.childrenCount, 0,
+        reason: 'a tappable node with children is a `group` on the web, '
+            'not a `button`: the star must not be nested in the row');
+    // The star is still there, as a button of its own (its name is the
+    // tooltip, which is what the browser exposes as the accessible name).
+    final star =
+        tester.getSemantics(find.byTooltip('Aggiungi ai preferiti').last);
+    expect(star.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    expect(identical(star, row), isFalse);
+
+    await unmount(tester);
+    semantics.dispose();
   });
 
   testWidgets('the source stays available in the filter sheet (FR-35)',
