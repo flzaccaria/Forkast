@@ -568,13 +568,28 @@ test.describe('SMOKE SET', () => {
     //
     // L'attesa è volutamente lunga: il sintomo NON è "non si scrive", è "si
     // scrive e poi torna indietro" al giro di sync successivo.
+    //
+    // La domenica è quella di DUE settimane avanti, non la corrente (11/10/2026,
+    // run rosso di domenica): SM-10 pianifica il piatto sulla cena di OGGI e la
+    // copia sulla settimana dopo. Di domenica, quindi, la domenica corrente e la
+    // successiva hanno già il piatto: il picker lo mostra spuntato e
+    // disabilitato ("Già in questa cena") e il click aspettava fino al timeout
+    // del test, 10 minuti. Il "Nessun piatto" nel nome è la precondizione
+    // esplicita, e i timeout sui click fanno fallire in secondi, non in minuti.
     await goToTab(s.page, 'Piano');
     await s.page.getByRole('button', { name: 'Oggi' }).click();
-    await s.page.getByRole('button', { name: /^dom\b/ }).first().click();
+    const frecce = s.page.locator('flt-semantics[role="button"]').filter({ hasNotText: /\S/ });
+    await expect(frecce, 'le frecce settimana non sono più 2 bottoni anonimi').toHaveCount(2);
+    await frecce.nth(1).click();
+    await frecce.nth(1).click();
+    await s.page
+      .getByRole('button', { name: /^dom\b[\s\S]*Nessun piatto/ })
+      .first()
+      .click({ timeout: 15_000 });
 
     await s.page.getByRole('button', { name: 'Aggiungi piatto' }).first().click();
     await cerca(s.page, RUN_STAMP);
-    await s.page.getByRole('checkbox', { name: rePiatto }).first().click();
+    await s.page.getByRole('checkbox', { name: rePiatto }).first().click({ timeout: 15_000 });
     await s.page.getByRole('button', { name: 'Aggiungi (1)' }).click({ timeout: 15_000 });
 
     await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 10_000 });
