@@ -1090,6 +1090,54 @@ abstract class AppLocalizations {
   /// **'Unisciti'**
   String get pairingJoin;
 
+  /// No description provided for @pairingHasDataTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Questo telefono ha già dei dati'**
+  String get pairingHasDataTitle;
+
+  /// No description provided for @pairingHasDataDishes.
+  ///
+  /// In it, this message translates to:
+  /// **'{count, plural, =1{1 piatto creato a mano} other{{count} piatti creati a mano}}'**
+  String pairingHasDataDishes(int count);
+
+  /// No description provided for @pairingHasDataDinners.
+  ///
+  /// In it, this message translates to:
+  /// **'{count, plural, =1{1 cena pianificata} other{{count} cene pianificate}}'**
+  String pairingHasDataDinners(int count);
+
+  /// No description provided for @pairingHasDataDiscard.
+  ///
+  /// In it, this message translates to:
+  /// **'Unendoti all\'altro telefono, i dati di questo telefono verranno eliminati definitivamente e vedrai quelli dell\'altro.'**
+  String get pairingHasDataDiscard;
+
+  /// No description provided for @pairingHasDataShared.
+  ///
+  /// In it, this message translates to:
+  /// **'{count, plural, =1{Questi dati non verranno eliminati: restano sull\'altro dispositivo che li condivide, ma da questo telefono non li vedrai più.} other{Questi dati non verranno eliminati: restano sugli altri {count} dispositivi che li condividono, ma da questo telefono non li vedrai più.}}'**
+  String pairingHasDataShared(int count);
+
+  /// No description provided for @pairingHasDataWrongPhone.
+  ///
+  /// In it, this message translates to:
+  /// **'Se sono questi i dati da tenere, annulla e fai il contrario: genera il codice su questo telefono e inseriscilo sull\'altro.'**
+  String get pairingHasDataWrongPhone;
+
+  /// No description provided for @pairingDiscardAndJoin.
+  ///
+  /// In it, this message translates to:
+  /// **'Elimina e unisciti'**
+  String get pairingDiscardAndJoin;
+
+  /// No description provided for @pairingLeaveAndJoin.
+  ///
+  /// In it, this message translates to:
+  /// **'Lascia e unisciti'**
+  String get pairingLeaveAndJoin;
+
   /// No description provided for @syncTitle.
   ///
   /// In it, this message translates to:

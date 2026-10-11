@@ -608,6 +608,58 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pairingJoin => 'Unisciti';
 
   @override
+  String get pairingHasDataTitle => 'Questo telefono ha già dei dati';
+
+  @override
+  String pairingHasDataDishes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count piatti creati a mano',
+      one: '1 piatto creato a mano',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pairingHasDataDinners(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cene pianificate',
+      one: '1 cena pianificata',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pairingHasDataDiscard =>
+      'Unendoti all\'altro telefono, i dati di questo telefono verranno eliminati definitivamente e vedrai quelli dell\'altro.';
+
+  @override
+  String pairingHasDataShared(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Questi dati non verranno eliminati: restano sugli altri $count dispositivi che li condividono, ma da questo telefono non li vedrai più.',
+      one:
+          'Questi dati non verranno eliminati: restano sull\'altro dispositivo che li condivide, ma da questo telefono non li vedrai più.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pairingHasDataWrongPhone =>
+      'Se sono questi i dati da tenere, annulla e fai il contrario: genera il codice su questo telefono e inseriscilo sull\'altro.';
+
+  @override
+  String get pairingDiscardAndJoin => 'Elimina e unisciti';
+
+  @override
+  String get pairingLeaveAndJoin => 'Lascia e unisciti';
+
+  @override
   String get syncTitle => 'Sincronizzazione';
 
   @override

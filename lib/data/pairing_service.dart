@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Device pairing (ADR-006). Wraps the calls to the Postgres
@@ -29,11 +31,21 @@ class PairingService {
   /// success, **null** on an invalid/expired code (deliberate — the server must
   /// commit its brute-force counter, and a raised exception would roll it back),
   /// and raises `too_many_attempts` while the device is throttled.
-  Future<String> redeemCode(String code) async {
+  ///
+  /// A device with content of its own gets a [DeviceHasDataException]
+  /// (migration 00031). After the user has confirmed, call again with
+  /// [discardOwnData]: the server then tears that content down (or, if
+  /// other devices share it, just leaves it to them) and joins.
+  Future<String> redeemCode(String code, {bool discardOwnData = false}) async {
     try {
       final res = await _client.rpc(
         'redeem_pairing_code',
-        params: {'p_code': normalizeCode(code)},
+        params: {
+          'p_code': normalizeCode(code),
+          // Sent only when true, so the normal redeem keeps working against
+          // a server that predates 00031.
+          if (discardOwnData) 'p_discard_data': true,
+        },
       );
       if (res == null) {
         throw PairingException('Codice non valido o scaduto.');
@@ -84,9 +96,7 @@ class PairingException implements Exception {
       return PairingException('Codice non valido o scaduto.');
     }
     if (reason.contains('device_has_data')) {
-      return PairingException(
-          'Questo dispositivo ha già dati propri: l\'abbinamento li '
-          'scarterebbe. Usa un dispositivo senza dati per unirti.');
+      return DeviceHasDataException.fromDetails(e.details);
     }
     if (reason.contains('no_household')) {
       return PairingException('Nessun household su questo dispositivo.');
@@ -99,4 +109,52 @@ class PairingException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The joining device has content of its own: dishes created by hand or
+/// planned dinners (migration 00031). Not a dead end: the UI shows the
+/// counts and, on confirmation, redeems again with `discardOwnData`.
+///
+/// The counts come from the server's error DETAIL, a JSON object
+/// `{"user_dishes", "planned_dinners", "other_members"}`. They are null when
+/// it is missing or unreadable (a server that predates 00031): the dialog
+/// then speaks without numbers rather than failing.
+class DeviceHasDataException extends PairingException {
+  DeviceHasDataException({
+    this.userDishes,
+    this.plannedDinners,
+    this.otherMembers,
+  }) : super('Questo dispositivo ha già dati propri: l\'abbinamento li '
+            'scarterebbe.');
+
+  factory DeviceHasDataException.fromDetails(Object? details) {
+    Object? decoded = details;
+    if (details is String) {
+      try {
+        decoded = jsonDecode(details);
+      } on FormatException {
+        decoded = null;
+      }
+    }
+    if (decoded is! Map) return DeviceHasDataException();
+    final map = decoded;
+    int? count(String key) => switch (map[key]) {
+          final num n => n.toInt(),
+          _ => null,
+        };
+    return DeviceHasDataException(
+      userDishes: count('user_dishes'),
+      plannedDinners: count('planned_dinners'),
+      otherMembers: count('other_members'),
+    );
+  }
+
+  final int? userDishes;
+  final int? plannedDinners;
+
+  /// Other devices in the household this one would leave. When > 0 nothing
+  /// is deleted: the content stays with them.
+  final int? otherMembers;
+
+  bool get isShared => (otherMembers ?? 0) > 0;
 }

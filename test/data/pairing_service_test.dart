@@ -41,4 +41,45 @@ void main() {
       expect(ex.message, contains('dati propri'));
     });
   });
+
+  // Migration 00031 (11/10/2026): device_has_data is no longer a dead end. It
+  // carries what the device would lose in the error DETAIL, which the UI
+  // shows before offering "Elimina e unisciti".
+  group('DeviceHasDataException', () {
+    test('reads the counts from the DETAIL string PostgREST returns', () {
+      final ex = PairingException.fromPostgrest(const PostgrestException(
+        message: 'device_has_data',
+        code: 'P0001',
+        // Verbatim shape seen on the local stack: json_build_object's text
+        // (note the " : " spacing), as a string.
+        details:
+            '{"user_dishes" : 1, "planned_dinners" : 3, "other_members" : 0}',
+      ));
+      expect(ex, isA<DeviceHasDataException>());
+      final data = ex as DeviceHasDataException;
+      expect(data.userDishes, 1);
+      expect(data.plannedDinners, 3);
+      expect(data.otherMembers, 0);
+      expect(data.isShared, isFalse);
+    });
+
+    test('accepts details already decoded as a map', () {
+      final ex = DeviceHasDataException.fromDetails(const {
+        'user_dishes': 0,
+        'planned_dinners': 5,
+        'other_members': 2,
+      });
+      expect(ex.plannedDinners, 5);
+      expect(ex.isShared, isTrue);
+    });
+
+    test('missing or unreadable details give null counts, not a crash', () {
+      for (final details in [null, 'not json', '[1, 2]', '{"user_dishes": "x"}']) {
+        final ex = DeviceHasDataException.fromDetails(details);
+        expect(ex.userDishes, isNull, reason: '$details');
+        expect(ex.plannedDinners, isNull, reason: '$details');
+        expect(ex.isShared, isFalse, reason: '$details');
+      }
+    });
+  });
 }

@@ -14,7 +14,9 @@
 -- COME RICONOSCE UN ORFANO (tutte le condizioni)
 --   1. al massimo UNA membership (l'household di famiglia ne ha ≥2);
 --   2. nessun contenuto utente: nessun dish con seed_key IS NULL e nessuna
---      week_plan (stesso criterio del guard device_has_data, migration 00020);
+--      cena pianificata (plan_day_dish) — stesso criterio del guard
+--      device_has_data (migration 00031; prima contava qualunque week_plan,
+--      ma basta aprire una cena per crearne una vuota);
 --   3. più vecchio di c_min_age — per non toccare un bootstrap in corso
 --      (uno smoke run Playwright, o un device reale appena installato).
 --
@@ -49,7 +51,7 @@ SELECT h.id,
    AND (SELECT count(*) FROM membership m WHERE m.household_id = h.id) <= 1
    AND NOT EXISTS (SELECT 1 FROM dish d
                     WHERE d.household_id = h.id AND d.seed_key IS NULL)
-   AND NOT EXISTS (SELECT 1 FROM week_plan w WHERE w.household_id = h.id)
+   AND NOT EXISTS (SELECT 1 FROM plan_day_dish p WHERE p.household_id = h.id)
  ORDER BY h.created_at;
 
 -- ----------------------------------------------------------------------------
@@ -109,7 +111,7 @@ BEGIN
        AND (SELECT count(*) FROM membership m WHERE m.household_id = h.id) <= 1
        AND NOT EXISTS (SELECT 1 FROM dish d
                         WHERE d.household_id = h.id AND d.seed_key IS NULL)
-       AND NOT EXISTS (SELECT 1 FROM week_plan w WHERE w.household_id = h.id);
+       AND NOT EXISTS (SELECT 1 FROM plan_day_dish p WHERE p.household_id = h.id);
 
     v_n := coalesce(array_length(v_targets, 1), 0);
 

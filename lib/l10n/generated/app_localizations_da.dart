@@ -603,6 +603,58 @@ class AppLocalizationsDa extends AppLocalizations {
   String get pairingJoin => 'Tilslut';
 
   @override
+  String get pairingHasDataTitle => 'Denne telefon har allerede data';
+
+  @override
+  String pairingHasDataDishes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count retter oprettet manuelt',
+      one: '1 ret oprettet manuelt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pairingHasDataDinners(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count planlagte middage',
+      one: '1 planlagt middag',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pairingHasDataDiscard =>
+      'Hvis du tilslutter dig den anden telefon, bliver denne telefons data slettet permanent, og du ser i stedet den anden telefons data.';
+
+  @override
+  String pairingHasDataShared(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Disse data bliver ikke slettet: de bliver på de $count andre enheder, der deler dem, men du kan ikke længere se dem på denne telefon.',
+      one:
+          'Disse data bliver ikke slettet: de bliver på den anden enhed, der deler dem, men du kan ikke længere se dem på denne telefon.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pairingHasDataWrongPhone =>
+      'Hvis det er disse data, du vil beholde, så annuller og gør det omvendt: generer koden på denne telefon og indtast den på den anden.';
+
+  @override
+  String get pairingDiscardAndJoin => 'Slet og tilslut';
+
+  @override
+  String get pairingLeaveAndJoin => 'Forlad og tilslut';
+
+  @override
   String get syncTitle => 'Synkronisering';
 
   @override

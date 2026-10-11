@@ -9,11 +9,15 @@ import '../../config.dart';
 import '../../data/pairing_service.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
+import '../haptics.dart';
 
 class PairingScreen extends StatefulWidget {
-  const PairingScreen({super.key, this.initialCode});
+  const PairingScreen({super.key, this.initialCode, this.service});
 
   final String? initialCode;
+
+  /// Injected by widget tests; the app uses the Supabase-backed one.
+  final PairingService? service;
 
   @override
   State<PairingScreen> createState() => _PairingScreenState();
@@ -28,7 +32,7 @@ class _PairingScreenState extends State<PairingScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _service = PairingService(Supabase.instance.client);
+    _service = widget.service ?? PairingService(Supabase.instance.client);
   }
 
   @override
@@ -227,7 +231,23 @@ class _EnterCodeTabState extends State<_EnterCodeTab> {
       _error = null;
     });
     try {
-      final householdId = await widget.service.redeemCode(code);
+      String householdId;
+      try {
+        householdId = await widget.service.redeemCode(code);
+      } on DeviceHasDataException catch (e) {
+        // Phone used before pairing (11/10/2026): not a dead end any more.
+        // Show what would be lost and redeem again only on an explicit yes;
+        // the same code is still valid, the refused redeem changed nothing.
+        // No spinner under the question: the app is waiting for the user.
+        if (!mounted) return;
+        setState(() => _loading = false);
+        if (!await _confirmDiscardOwnData(context, e)) return;
+        if (!mounted) return;
+        setState(() => _loading = true);
+        Haptics.destructive();
+        householdId =
+            await widget.service.redeemCode(code, discardOwnData: true);
+      }
       if (!mounted) return;
       appScope.onHouseholdChanged?.call(householdId);
       messenger.showSnackBar(
@@ -292,4 +312,57 @@ class _EnterCodeTabState extends State<_EnterCodeTab> {
       ),
     );
   }
+}
+
+/// Asks before a pairing that discards this phone's own content, or leaves it
+/// to the other devices sharing it (migration 00031). The counts are the
+/// point: "12 cene pianificate" is how a user notices they are holding the
+/// phone with the family's data, and the last paragraph says how to go the
+/// other way instead.
+Future<bool> _confirmDiscardOwnData(
+    BuildContext context, DeviceHasDataException e) async {
+  final l = AppLocalizations.of(context);
+  final scheme = Theme.of(context).colorScheme;
+  final counts = [
+    if ((e.userDishes ?? 0) > 0) l.pairingHasDataDishes(e.userDishes!),
+    if ((e.plannedDinners ?? 0) > 0)
+      l.pairingHasDataDinners(e.plannedDinners!),
+  ];
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l.pairingHasDataTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final line in counts) Text('• $line'),
+            if (counts.isNotEmpty) const SizedBox(height: 12),
+            Text(e.isShared
+                ? l.pairingHasDataShared(e.otherMembers!)
+                : l.pairingHasDataDiscard),
+            const SizedBox(height: 12),
+            Text(l.pairingHasDataWrongPhone),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(
+              e.isShared ? l.pairingLeaveAndJoin : l.pairingDiscardAndJoin),
+        ),
+      ],
+    ),
+  );
+  return confirmed ?? false;
 }

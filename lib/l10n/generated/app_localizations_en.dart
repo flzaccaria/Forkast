@@ -600,6 +600,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pairingJoin => 'Join';
 
   @override
+  String get pairingHasDataTitle => 'This phone already has data';
+
+  @override
+  String pairingHasDataDishes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count dishes created by hand',
+      one: '1 dish created by hand',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pairingHasDataDinners(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count planned dinners',
+      one: '1 planned dinner',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pairingHasDataDiscard =>
+      'If you join the other phone, this phone\'s data will be permanently deleted and you will see the other phone\'s data instead.';
+
+  @override
+  String pairingHasDataShared(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'This data will not be deleted: it stays on the other $count devices that share it, but you will no longer see it on this phone.',
+      one:
+          'This data will not be deleted: it stays on the other device that shares it, but you will no longer see it on this phone.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pairingHasDataWrongPhone =>
+      'If this is the data you want to keep, cancel and do it the other way round: generate the code on this phone and enter it on the other one.';
+
+  @override
+  String get pairingDiscardAndJoin => 'Delete and join';
+
+  @override
+  String get pairingLeaveAndJoin => 'Leave and join';
+
+  @override
   String get syncTitle => 'Sync';
 
   @override
