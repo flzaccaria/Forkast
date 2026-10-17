@@ -896,7 +896,7 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String get listResetConfirm =>
-      'Vil du starte en ny indkøbsrunde? Flueben nulstilles, og ekskluderede faste varer kommer tilbage. Plan, genererede rækker, tilpasninger og manuelle poster forbliver uændrede.';
+      'Vil du starte en ny indkøbsrunde? Flueben nulstilles, og ekskluderede faste varer kommer tilbage. Manuelt tilføjede varer med flueben regnes som købt og forsvinder fra listen; dem, der stadig skal købes, bliver. Plan, genererede rækker og tilpasninger forbliver uændrede.';
 
   @override
   String get listResetDone => 'Indkøb nulstillet.';

@@ -443,4 +443,177 @@ void main() {
       expect(await db.select(db.listOverrides).get(), isEmpty);
     });
   });
+
+  // 17/10/2026 — "la lista mi dice 700 g di carote": 500 g aggiunti a mano
+  // lunedì e già comprati + 200 g di polenta e brasato pianificata per la
+  // settimana dopo. Le voci manuali non uscivano mai dalla lista globale e si
+  // sommavano a ogni piatto futuro con lo stesso ingrediente; la spunta,
+  // azzerata perché il fabbisogno cresceva, riportava a galla anche la parte
+  // già comprata. Vedi `boughtManualItemIds`.
+  group('G — voci manuali già comprate', () {
+    // Istanti espliciti: l'ordine aggiunta → spunta è la regola, e due
+    // DateTime.now() consecutivi possono coincidere.
+    final addedAt = DateTime.utc(2026, 7, 13, 10);
+    final checkedAt = DateTime.utc(2026, 7, 13, 18);
+    final addedLater = DateTime.utc(2026, 7, 14, 9);
+
+    Future<void> setAddedAt(String ingredientId, double qty, DateTime t) =>
+        (db.update(db.listManualItems)
+              ..where((m) => m.ingredientId.equals(ingredientId) & m.qty.equals(qty)))
+            .write(ListManualItemsCompanion(createdAt: Value(t)));
+
+    Future<void> setCheckedAt(String ingredientId, DateTime t) =>
+        (db.update(db.listChecks)..where((c) => c.ingredientId.equals(ingredientId)))
+            .write(ListChecksCompanion(updatedAt: Value(t)));
+
+    Future<void> addManual(String listId, String ingredientId, double qty,
+        DateTime at) async {
+      await repo.addManualItem(listId,
+          name: ingredientId, qty: qty, unit: 'g', ingredientId: ingredientId);
+      await setAddedAt(ingredientId, qty, at);
+      await repo.generate(asOf: asOf);
+    }
+
+    Future<String> carrotsAddedByHand({required bool bought}) async {
+      await seedIngredient('carote', 'Carote');
+      await seedDish('polenta', {'carote': 200});
+      final id = await repo.generate(asOf: asOf);
+      await addManual(id, 'carote', 500, addedAt);
+      if (bought) {
+        await repo.setIngredientChecked(id, 'carote', true);
+        await setCheckedAt('carote', checkedAt);
+      }
+      return id;
+    }
+
+    Future<void> planPolentaNextMonday() => planDinner(
+        year: isoWeekYear(next),
+        week: isoWeekNumber(next),
+        dayOfWeek: DateTime.monday,
+        dishId: 'polenta');
+
+    Future<GeneratedItemView> carrots(String id) async =>
+        (await repo.watchGeneratedItems(id).first)
+            .firstWhere((i) => i.ingredientId == 'carote');
+
+    test('G1 — il caso segnalato: 200 g da comprare, non 700', () async {
+      final id = await carrotsAddedByHand(bought: true);
+
+      await planPolentaNextMonday();
+      await repo.generate(asOf: asOf);
+
+      final row = await carrots(id);
+      expect(row.displayQty, 200,
+          reason: 'i 500 g aggiunti a mano erano già comprati');
+      expect(row.checked, isFalse,
+          reason: 'i 200 g della polenta sono ancora da comprare');
+      expect(await db.select(db.listManualItems).get(), isEmpty,
+          reason: 'la voce comprata esce dalla lista');
+    });
+
+    test('G2 — voce non ancora comprata: si somma e resta', () async {
+      final id = await carrotsAddedByHand(bought: false);
+
+      await planPolentaNextMonday();
+      await repo.generate(asOf: asOf);
+
+      final row = await carrots(id);
+      expect(row.displayQty, 700, reason: '500 a mano + 200 di polenta (FR-12)');
+      expect(row.checked, isFalse);
+      expect((await db.select(db.listManualItems).get()).single.qty, 500);
+    });
+
+    test('G3 — voce aggiunta DOPO la spunta: è un fabbisogno nuovo', () async {
+      final id = await carrotsAddedByHand(bought: true);
+
+      await addManual(id, 'carote', 300, addedLater);
+
+      final row = await carrots(id);
+      expect(row.displayQty, 300, reason: 'i 500 g erano comprati, i 300 no');
+      expect(row.checked, isFalse);
+      expect((await db.select(db.listManualItems).get()).single.qty, 300);
+    });
+
+    test('G4 — fabbisogno invariato: spunta e voce restano (FR-21)', () async {
+      final id = await carrotsAddedByHand(bought: true);
+      await seedIngredient('farina', 'Farina');
+      await seedDish('pizza', {'farina': 500});
+
+      await planDinner(
+          year: isoWeekYear(next),
+          week: isoWeekNumber(next),
+          dayOfWeek: DateTime.monday,
+          dishId: 'pizza');
+      await repo.generate(asOf: asOf);
+
+      final row = await carrots(id);
+      expect(row.displayQty, 500);
+      expect(row.checked, isTrue);
+      expect(await db.select(db.listManualItems).get(), hasLength(1),
+          reason: 'esce con "Reset spesa" o quando il fabbisogno cambia');
+    });
+
+    test('G5 — dopo aver tolto la voce comprata la lista non diverge',
+        () async {
+      // L'hash salvato deve escludere la voce cancellata: altrimenti la tab
+      // Lista vede un fingerprint diverso a ogni notifica e rigenera in loop.
+      final id = await carrotsAddedByHand(bought: true);
+
+      await planPolentaNextMonday();
+      await repo.generate(asOf: asOf);
+
+      final saved = (await repo.watchList().first)!.planHash;
+      expect(await repo.currentPlanHash(listId: id, asOf: asOf), saved);
+      expect(await repo.watchPlanHash(listId: id).first,
+          await repo.currentPlanHash(listId: id),
+          reason: 'stream e lettura one-shot vedono lo stesso insieme');
+    });
+
+    test('G6 — "Reset spesa" toglie le voci comprate, tiene le altre',
+        () async {
+      await seedIngredient('carote', 'Carote');
+      await seedIngredient('latte', 'Latte');
+      final id = await repo.generate(asOf: asOf);
+      await addManual(id, 'carote', 500, addedAt);
+      await addManual(id, 'latte', 1000, addedAt);
+      await repo.addManualItem(id, name: 'Tovaglioli');
+      await repo.addManualItem(id, name: 'Spugne');
+
+      await repo.setIngredientChecked(id, 'carote', true);
+      await setCheckedAt('carote', checkedAt);
+      final tovaglioli = (await repo.watchManualItems(id).first)
+          .firstWhere((m) => m.name == 'Tovaglioli');
+      await repo.setManualChecked(id, tovaglioli.id, true);
+
+      await repo.resetChecks(id);
+      await repo.generate(asOf: asOf);
+
+      final left = await db.select(db.listManualItems).get();
+      expect(left.map((m) => m.name).toSet(), {'latte', 'Spugne'});
+      final items = await repo.watchGeneratedItems(id).first;
+      expect(items.map((i) => i.ingredientId), ['latte']);
+      expect(await db.select(db.listChecks).get(), isEmpty);
+    });
+
+    test('G7 — «Pianifica…» (FR-43): una voce già comprata non blocca la '
+        'spunta del posseduto', () async {
+      final id = await carrotsAddedByHand(bought: true);
+      final thursday = planWindow(asOf, DateTime.monday)
+          .firstWhere((d) => d.dayOfWeek == DateTime.thursday);
+
+      final r = await repo.planDishCheckingOwned(
+        dishId: 'polenta',
+        day: thursday,
+        ownedIngredientIds: {'carote'},
+        asOf: asOf,
+      );
+      expect(r.checked, 1);
+      expect(r.keptForOtherDinners, 0,
+          reason: 'le carote a mano erano comprate, non di un\'altra cena');
+
+      final row = await carrots(id);
+      expect(row.displayQty, 200);
+      expect(row.checked, isTrue);
+    });
+  });
 }

@@ -146,6 +146,53 @@ Set<String> staleManualIngredientIds({
   return stale;
 }
 
+/// Identità minima di una voce manuale per [boughtManualItemIds].
+/// [ingredientId] null = voce legacy a testo libero.
+typedef ManualItemRef = ({String id, String? ingredientId, DateTime createdAt});
+
+/// Voci manuali **già comprate**, che quindi escono dalla lista (FR-13/21,
+/// rivisto 17/10/2026).
+///
+/// Serve per la stessa ragione di [staleManualIngredientIds]: la lista globale
+/// (v0.7.1) ha ereditato dal modello per settimana un livello manuale
+/// permanente. Prima una voce aggiunta a mano moriva con la sua settimana; oggi
+/// nessuno la toglie più — la ✕ esiste solo sulle voci a testo libero e "Reset
+/// spesa" le conservava. Una voce comprata e spuntata restava lì, nascosta
+/// dall'imbuto, e si **sommava** a ogni piatto futuro con lo stesso
+/// ingrediente: 500 g di carote aggiunti a mano lunedì e comprati, più 200 g
+/// di polenta e brasato pianificata sabato per la settimana dopo, facevano
+/// "Carote 700 g" — e la spunta, azzerata perché il fabbisogno cresceva,
+/// riportava a galla anche i 500 g già in dispensa (segnalato 17/10/2026).
+///
+/// Una voce è comprata quando la spunta la copre:
+/// - **da catalogo**: il suo ingrediente è spuntato e la voce **esisteva già**
+///   al momento della spunta ([ingredientCheckedAt], istante della spunta).
+///   Una voce aggiunta dopo la spunta è un fabbisogno nuovo, non ancora
+///   comprato, e resta;
+/// - **a testo libero**: la voce stessa è spuntata ([checkedItemIds]).
+///
+/// Il chiamante decide *quando* applicarla: alla rigenerazione solo per gli
+/// ingredienti il cui fabbisogno è cambiato (la spunta sta per essere
+/// azzerata, e la parte comprata non deve tornare a galla con lei); a "Reset
+/// spesa" per tutte le spunte.
+Set<String> boughtManualItemIds({
+  required Iterable<ManualItemRef> items,
+  required Map<String, DateTime> ingredientCheckedAt,
+  Set<String> checkedItemIds = const {},
+}) {
+  final bought = <String>{};
+  for (final m in items) {
+    if (checkedItemIds.contains(m.id)) {
+      bought.add(m.id);
+      continue;
+    }
+    final checkedAt =
+        m.ingredientId == null ? null : ingredientCheckedAt[m.ingredientId];
+    if (checkedAt != null && !m.createdAt.isAfter(checkedAt)) bought.add(m.id);
+  }
+  return bought;
+}
+
 /// Deterministic fingerprint of the source plan (CLAUDE.md, FR-21). Reflects
 /// everything that affects the generated list — evenings, guests and dish
 /// content — so that the list is considered "divergent" when, and only when,

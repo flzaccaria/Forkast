@@ -894,7 +894,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get listResetConfirm =>
-      'Start a new shopping run? Check marks are cleared and excluded recurring items come back. Plan, generated rows, overrides and manual items stay untouched.';
+      'Start a new shopping run? Check marks are cleared and excluded recurring items come back. Manually added items already checked count as bought and leave the list; the ones still to buy stay. Plan, generated rows and overrides stay untouched.';
 
   @override
   String get listResetDone => 'Shopping reset.';

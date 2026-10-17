@@ -1567,7 +1567,7 @@ abstract class AppLocalizations {
   /// No description provided for @listResetConfirm.
   ///
   /// In it, this message translates to:
-  /// **'Vuoi iniziare un nuovo giro di spesa? Le spunte vengono azzerate e i ricorrenti esclusi tornano in lista. Piano, righe generate, override e voci manuali restano invariati.'**
+  /// **'Vuoi iniziare un nuovo giro di spesa? Le spunte vengono azzerate e i ricorrenti esclusi tornano in lista. Le voci aggiunte a mano già spuntate risultano comprate ed escono dalla lista; quelle da comprare restano. Piano, righe generate e override restano invariati.'**
   String get listResetConfirm;
 
   /// No description provided for @listResetDone.

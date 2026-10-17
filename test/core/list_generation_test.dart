@@ -187,4 +187,73 @@ void main() {
       expect(stale({'a': 0.3}, [row('a', 0.1 + 0.2)]), isEmpty);
     });
   });
+
+  group('boughtManualItemIds', () {
+    final t0 = DateTime.utc(2026, 10, 12, 13, 21);
+    final checkAt = DateTime.utc(2026, 10, 12, 18, 0);
+
+    ManualItemRef item(String id, String? ingredientId, DateTime createdAt) =>
+        (id: id, ingredientId: ingredientId, createdAt: createdAt);
+
+    test('voce da catalogo aggiunta prima della spunta: comprata', () {
+      expect(
+        boughtManualItemIds(
+          items: [item('m1', 'carote', t0)],
+          ingredientCheckedAt: {'carote': checkAt},
+        ),
+        {'m1'},
+      );
+    });
+
+    test('stesso istante della spunta: comprata', () {
+      expect(
+        boughtManualItemIds(
+          items: [item('m1', 'carote', checkAt)],
+          ingredientCheckedAt: {'carote': checkAt},
+        ),
+        {'m1'},
+      );
+    });
+
+    test('voce aggiunta DOPO la spunta: fabbisogno nuovo, resta', () {
+      expect(
+        boughtManualItemIds(
+          items: [item('m2', 'carote', checkAt.add(const Duration(hours: 1)))],
+          ingredientCheckedAt: {'carote': checkAt},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('ingrediente non spuntato: niente da togliere', () {
+      expect(
+        boughtManualItemIds(
+          items: [item('m1', 'carote', t0)],
+          ingredientCheckedAt: {'latte': checkAt},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('voce a testo libero: conta la sua spunta, non il tempo', () {
+      expect(
+        boughtManualItemIds(
+          items: [item('f1', null, t0), item('f2', null, t0)],
+          ingredientCheckedAt: const {},
+          checkedItemIds: {'f1'},
+        ),
+        {'f1'},
+      );
+    });
+
+    test('voce a testo libero ignora le spunte per ingrediente', () {
+      expect(
+        boughtManualItemIds(
+          items: [item('f1', null, t0)],
+          ingredientCheckedAt: {'carote': checkAt},
+        ),
+        isEmpty,
+      );
+    });
+  });
 }

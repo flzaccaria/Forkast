@@ -270,7 +270,7 @@
   "ingredientsFilterNonRecurring": "Ikke tilbagevendende",
 
   "listResetChecks": "Nulstil indkøb",
-  "listResetConfirm": "Vil du starte en ny indkøbsrunde? Flueben nulstilles, og ekskluderede faste varer kommer tilbage. Plan, genererede rækker, tilpasninger og manuelle poster forbliver uændrede.",
+  "listResetConfirm": "Vil du starte en ny indkøbsrunde? Flueben nulstilles, og ekskluderede faste varer kommer tilbage. Manuelt tilføjede varer med flueben regnes som købt og forsvinder fra listen; dem, der stadig skal købes, bliver. Plan, genererede rækker og tilpasninger forbliver uændrede.",
   "listResetDone": "Indkøb nulstillet.",
   "listExcludeThisWeek": "Ekskluder denne uge",
   "listExcludeFromList": "Ekskluder fra listen",

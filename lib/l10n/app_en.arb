@@ -270,7 +270,7 @@
   "ingredientsFilterNonRecurring": "Non-recurring",
 
   "listResetChecks": "Reset shopping",
-  "listResetConfirm": "Start a new shopping run? Check marks are cleared and excluded recurring items come back. Plan, generated rows, overrides and manual items stay untouched.",
+  "listResetConfirm": "Start a new shopping run? Check marks are cleared and excluded recurring items come back. Manually added items already checked count as bought and leave the list; the ones still to buy stay. Plan, generated rows and overrides stay untouched.",
   "listResetDone": "Shopping reset.",
   "listExcludeThisWeek": "Exclude this week",
   "listExcludeFromList": "Exclude from list",

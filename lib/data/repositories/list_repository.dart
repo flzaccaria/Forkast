@@ -239,7 +239,7 @@ class ListRepository {
   // ingredient (FR-12) and it inherits the ingredient's reparto/unit (FR-22).
   // Free-text items (ingredient_id NULL) stay in the separate manual section.
   static const _manualCatalogSql =
-      'SELECT m.ingredient_id AS ingredient_id, m.qty AS qty, '
+      'SELECT m.id AS id, m.ingredient_id AS ingredient_id, m.qty AS qty, '
       'i.unit AS unit, i.rounding_kind AS rounding_kind, i.is_qb AS is_qb '
       'FROM list_manual_item m '
       'JOIN ingredient i ON i.id = m.ingredient_id '
@@ -257,7 +257,10 @@ class ListRepository {
     );
   }
 
-  Future<List<ListLineInput>> _gatherManualCatalogLines(String? listId) async {
+  /// Catalog manual items with their id, so that [generate] can leave out the
+  /// ones already bought (see [boughtManualItemIds]).
+  Future<List<({String id, ListLineInput line})>> _gatherManualCatalogItems(
+      String? listId) async {
     if (listId == null) return const [];
     final rows = await _db
         .customSelect(
@@ -266,16 +269,24 @@ class ListRepository {
           readsFrom: {_db.listManualItems, _db.ingredients},
         )
         .get();
-    return rows.map(_manualRowToLine).toList();
+    return [
+      for (final r in rows) (id: r.read<String>('id'), line: _manualRowToLine(r))
+    ];
   }
 
+  /// [excludeManualIds]: catalog manual items to leave out of the lines.
   Future<List<ListLineInput>> _gatherAllLines(String? listId,
-      {DateTime? asOf}) async {
+      {DateTime? asOf, Set<String> excludeManualIds = const {}}) async {
     final now = asOf ?? DateTime.now();
     final plan = await _gatherPlanLines(now);
     final recurring = await _gatherRecurringLines(listId);
-    final manual = await _gatherManualCatalogLines(listId);
-    return [...plan, ...recurring, ...manual];
+    final manual = await _gatherManualCatalogItems(listId);
+    return [
+      ...plan,
+      ...recurring,
+      for (final m in manual)
+        if (!excludeManualIds.contains(m.id)) m.line,
+    ];
   }
 
   /// Current plan fingerprint over all future plan days + recurring + catalog
@@ -407,16 +418,58 @@ class ListRepository {
   /// di un ingrediente il cui fabbisogno è cresciuto — o che è appena
   /// (ri)comparso in lista — vengono azzerate, perché descrivevano una spesa
   /// diversa da quella attuale. Vedi [staleManualIngredientIds] per il perché.
+  /// E, per quegli stessi ingredienti, le voci manuali che la spunta copriva
+  /// sono **comprate** ed escono dalla lista ([boughtManualItemIds]): senza,
+  /// azzerare la spunta riportava a galla anche la quantità già comprata,
+  /// sommata a quella nuova.
   Future<String> generate({DateTime? asOf}) async {
     final existing = await _getList();
     final listId = existing?.id ?? _uuid.v4();
 
-    final lines = await _gatherAllLines(existing?.id, asOf: asOf);
-    final rows = aggregateList(lines);
-    final hash = planHash(lines);
+    final at = asOf ?? DateTime.now();
+    final fixedLines = [
+      ...await _gatherPlanLines(at),
+      ...await _gatherRecurringLines(existing?.id),
+    ];
+    final manual = await _gatherManualCatalogItems(existing?.id);
     final now = DateTime.now().toUtc();
 
     await _db.transaction(() async {
+      // Snapshot precedente, letto PRIMA della delete: è il termine di
+      // paragone per capire quali spunte/rimozioni non descrivono più il
+      // fabbisogno corrente.
+      final previous = await (_db.select(_db.listGeneratedRows)
+            ..where((g) => g.shoppingListId.equals(listId)))
+          .get();
+      final previousQty = {
+        for (final p in previous) p.ingredientId: p.isQb ? null : p.qty,
+      };
+
+      var lines = [...fixedLines, for (final m in manual) m.line];
+      var rows = aggregateList(lines);
+      final stale =
+          staleManualIngredientIds(previousQty: previousQty, current: rows);
+
+      // La spunta di questi ingredienti sta per essere azzerata: la parte
+      // manuale che copriva è già in dispensa e si toglie PRIMA di
+      // aggregare, altrimenti torna in lista sommata al fabbisogno nuovo.
+      final bought = existing == null || stale.isEmpty
+          ? const <String>{}
+          : await _boughtManualItemIds(listId, onlyIngredients: stale);
+      if (bought.isNotEmpty) {
+        lines = [
+          ...fixedLines,
+          for (final m in manual)
+            if (!bought.contains(m.id)) m.line,
+        ];
+        rows = aggregateList(lines);
+      }
+      // Hash delle righe SENZA le voci comprate, che qui sotto vengono
+      // cancellate: è lo stesso che currentPlanHash/watchPlanHash
+      // calcoleranno dopo il commit. Con le voci dentro, la lista
+      // risulterebbe divergente a ogni notifica e si rigenererebbe in loop.
+      final hash = planHash(lines);
+
       if (existing == null) {
         await _db.into(_db.shoppingLists).insert(
               ShoppingListsCompanion.insert(
@@ -437,16 +490,6 @@ class ListRepository {
           updatedAt: Value(now),
         ));
       }
-
-      // Snapshot precedente, letto PRIMA della delete: è il termine di
-      // paragone per capire quali spunte/rimozioni non descrivono più il
-      // fabbisogno corrente.
-      final previous = await (_db.select(_db.listGeneratedRows)
-            ..where((g) => g.shoppingListId.equals(listId)))
-          .get();
-      final previousQty = {
-        for (final p in previous) p.ingredientId: p.isQb ? null : p.qty,
-      };
 
       await (_db.delete(_db.listGeneratedRows)
             ..where((g) => g.shoppingListId.equals(listId)))
@@ -473,10 +516,72 @@ class ListRepository {
             );
       }
 
-      await _clearStaleManualState(listId, previousQty, rows);
+      await _deleteManualItems(listId, bought);
+      await _clearStaleManualState(listId, stale);
     });
 
     return listId;
+  }
+
+  /// Voci manuali di [listId] già coperte da una spunta (vedi
+  /// [boughtManualItemIds]).
+  ///
+  /// [onlyIngredients] limita alle spunte di quegli ingredienti, e quindi
+  /// alle sole voci da catalogo: è il caso della rigenerazione. Null = tutte
+  /// le spunte, voci a testo libero comprese: "Reset spesa".
+  Future<Set<String>> _boughtManualItemIds(String listId,
+      {Set<String>? onlyIngredients}) async {
+    final checks = await (_db.select(_db.listChecks)
+          ..where((c) => c.shoppingListId.equals(listId)))
+        .get();
+    final ingredientCheckedAt = <String, DateTime>{};
+    final checkedItemIds = <String>{};
+    for (final c in checks) {
+      if (!c.checked) continue;
+      final ingredientId = c.ingredientId;
+      if (ingredientId != null &&
+          (onlyIngredients == null || onlyIngredients.contains(ingredientId))) {
+        // Due spunte sullo stesso ingrediente (finestra di sync fra
+        // dispositivi): vale la più recente, che copre tutto ciò che c'era.
+        final prev = ingredientCheckedAt[ingredientId];
+        if (prev == null || c.updatedAt.isAfter(prev)) {
+          ingredientCheckedAt[ingredientId] = c.updatedAt;
+        }
+      }
+      final manualItemId = c.manualItemId;
+      if (manualItemId != null && onlyIngredients == null) {
+        checkedItemIds.add(manualItemId);
+      }
+    }
+    if (ingredientCheckedAt.isEmpty && checkedItemIds.isEmpty) return const {};
+
+    final items = await (_db.select(_db.listManualItems)
+          ..where((m) => m.shoppingListId.equals(listId)))
+        .get();
+    return boughtManualItemIds(
+      items: [
+        for (final m in items)
+          (id: m.id, ingredientId: m.ingredientId, createdAt: m.createdAt),
+      ],
+      ingredientCheckedAt: ingredientCheckedAt,
+      checkedItemIds: checkedItemIds,
+    );
+  }
+
+  /// Cancella voci manuali comprate. Non è un'azione dell'utente sulla
+  /// singola voce, quindi non entra nel log (FR-34), come la rigenerazione.
+  Future<void> _deleteManualItems(String listId, Set<String> ids) async {
+    if (ids.isEmpty) return;
+    final idList = ids.toList();
+    // Prima le spunte che le referenziano, come in [removeManualItem].
+    await (_db.delete(_db.listChecks)
+          ..where((c) =>
+              c.shoppingListId.equals(listId) & c.manualItemId.isIn(idList)))
+        .go();
+    await (_db.delete(_db.listManualItems)
+          ..where((m) =>
+              m.shoppingListId.equals(listId) & m.id.isIn(idList)))
+        .go();
   }
 
   /// Azzera spunte e rimozioni che non descrivono più il fabbisogno corrente
@@ -493,15 +598,7 @@ class ListRepository {
   /// proprio snapshot locale, quindi in una finestra di sync può azzerare una
   /// spunta in anticipo. Errare per eccesso di visibilità è il verso giusto —
   /// il guasto che questo corregge era una riga che spariva in silenzio.
-  Future<void> _clearStaleManualState(
-    String listId,
-    Map<String, double?> previousQty,
-    List<GeneratedListRow> rows,
-  ) async {
-    final stale = staleManualIngredientIds(
-      previousQty: previousQty,
-      current: rows,
-    );
+  Future<void> _clearStaleManualState(String listId, Set<String> stale) async {
     if (stale.isEmpty) return;
     final ids = stale.toList();
 
@@ -840,9 +937,15 @@ class ListRepository {
         .intersection({for (final r in dishRows) r.read(di.ingredientId)!});
 
     final listBefore = await _getList();
+    // Una voce manuale già comprata non è il fabbisogno di un'altra cena: la
+    // rigenerazione qui sotto la toglie (il piatto fa crescere quel
+    // fabbisogno), quindi non deve impedire la spunta del posseduto.
+    final boughtBefore = listBefore == null || owned.isEmpty
+        ? const <String>{}
+        : await _boughtManualItemIds(listBefore.id, onlyIngredients: owned);
     final neededBefore = {
-      for (final r in aggregateList(
-          await _gatherAllLines(listBefore?.id, asOf: asOf)))
+      for (final r in aggregateList(await _gatherAllLines(listBefore?.id,
+          asOf: asOf, excludeManualIds: boughtBefore)))
         r.ingredientId,
     };
 
@@ -884,9 +987,13 @@ class ListRepository {
 
   /// "Reset spesa": starts a new shopping cycle by clearing all purchase
   /// checks and re-activating every excluded recurring ingredient (FR-29).
-  /// Preserves generated rows, overrides, and manual items.
+  /// Manual items already checked were bought and leave with the cycle
+  /// (17/10/2026, see [boughtManualItemIds]); unchecked ones stay. Preserves
+  /// generated rows and overrides. The caller regenerates afterwards.
   Future<void> resetChecks(String listId) async {
     await _db.transaction(() async {
+      // Letto PRIMA di cancellare le spunte: sono loro a dire cosa è comprato.
+      await _deleteManualItems(listId, await _boughtManualItemIds(listId));
       await (_db.delete(_db.listChecks)
             ..where((c) => c.shoppingListId.equals(listId)))
           .go();
