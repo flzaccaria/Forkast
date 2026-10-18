@@ -19,7 +19,9 @@ import 'package:forkast/data/seed_dishes.dart' show dishSeedKey;
 ///
 /// The real asset files are read straight from disk (`flutter test` runs with
 /// the package root as the working directory), so this validates exactly what
-/// ships — not a fixture.
+/// ships — not a fixture. The one exception is the FR-36 recipe batch, which is
+/// not in the repository: its checks run on the committed synthetic fixture,
+/// and on a real batch only when one is present locally.
 void main() {
   final ingredients = parseSeedCsv(_read('assets/seed_ingredienti.csv'));
   final dishes = _parseDishes(_read('assets/seed_piatti_template.csv'));
@@ -135,30 +137,30 @@ void main() {
   // "2 carote") nessuna soglia separa l'errore dal legittimo, perché 2 g di
   // zenzero grattugiato è una quantità vera. Quei casi si trovano a occhio;
   // questo no, e infatti è sopravvissuto.
-  group('seed integrity — quantità coerenti con l\'unità', () {
-    final unitByName = {for (final r in ingredients) r.name: r.unit};
+  final unitByName = {for (final r in ingredients) r.name: r.unit};
 
-    // Soglia volutamente LARGA: separa l'errore di unità (250, 500) dal
-    // conteggio grande ma vero. Margine misurato sugli asset committati — il
-    // massimo legittimo è 8 nel seed piatti e 40 nel batch FR-36 (40 fiori di
-    // zucca). Non è un limite di ricetta: se un batch futuro ne supera 50 per
-    // davvero, si alza la soglia dopo aver *guardato* la riga.
-    const maxPezzi = 50;
+  // Soglia volutamente LARGA: separa l'errore di unità (250, 500) dal
+  // conteggio grande ma vero. Margine misurato sugli asset committati — il
+  // massimo legittimo è 8 nel seed piatti e 40 nel batch FR-36 (40 fiori di
+  // zucca). Non è un limite di ricetta: se un batch futuro ne supera 50 per
+  // davvero, si alza la soglia dopo aver *guardato* la riga.
+  const maxPezzi = 50;
 
-    List<String> troppiPezzi(
-      Iterable<({String dish, String ingredient, String qty})> rows,
-    ) {
-      final bad = <String>[];
-      for (final r in rows) {
-        if (unitByName[r.ingredient] != Unit.pezzo.dbValue) continue;
-        final q = double.tryParse(r.qty);
-        if (q != null && q > maxPezzi) {
-          bad.add('${r.dish} -> ${r.ingredient}: ${r.qty} pz');
-        }
+  List<String> troppiPezzi(
+    Iterable<({String dish, String ingredient, String qty})> rows,
+  ) {
+    final bad = <String>[];
+    for (final r in rows) {
+      if (unitByName[r.ingredient] != Unit.pezzo.dbValue) continue;
+      final q = double.tryParse(r.qty);
+      if (q != null && q > maxPezzi) {
+        bad.add('${r.dish} -> ${r.ingredient}: ${r.qty} pz');
       }
-      return bad;
     }
+    return bad;
+  }
 
+  group('seed integrity — quantità coerenti con l\'unità', () {
     test('seed piatti: nessuna quantità in grammi su un ingrediente a pezzi', () {
       final bad = troppiPezzi(mapping.map(
           (m) => (dish: m.dish, ingredient: m.ingredient, qty: m.qty)));
@@ -166,88 +168,107 @@ void main() {
           reason: 'quantità incompatibili con unità "pz" '
               '(probabilmente grammi): $bad');
     });
-
-    test('batch FR-36: nessuna quantità in grammi su un ingrediente a pezzi', () {
-      // `quantita_origine` è nelle dosi della ricetta, non in base 4: il
-      // riscalo divide per `dosi_per`, quindi il grezzo è il valore più alto
-      // possibile e il controllo qui è il più severo dei due.
-      final rows = parseRecipeImportIngredientsCsv(
-          _read('assets/import_ricette_ingredienti.csv'));
-      final bad = troppiPezzi(rows.map((r) =>
-          (dish: r.recipeSeedKey, ingredient: r.ingredient, qty: r.rawQty)));
-      expect(bad, isEmpty,
-          reason: 'quantità incompatibili con unità "pz" '
-              '(rivedi piece_weights in tool/gz_mapping.json): $bad');
-    });
   });
 
-  // FR-36: the curated recipe-import batch (a *separate* asset pair from the
-  // run-once seed above) must be valid before it can reach a device. The
-  // importer's own validator is the oracle, so this group can never drift from
-  // the rules the import actually enforces — units in the enum, reparto present,
-  // dosi_per > 0, difficoltà/tempo in their enums, http(s) URL, every referenced
-  // ingredient resolvable, unique slug seed_keys, no q.b. with a quantity.
-  group('seed integrity — CSV recipe import (FR-36)', () {
-    final recipes = parseRecipeImportCsv(_read('assets/import_ricette.csv'));
-    final ingredientRows = parseRecipeImportIngredientsCsv(
-        _read('assets/import_ricette_ingredienti.csv'));
+  // FR-36: a recipe-import batch (a *separate* asset pair from the run-once
+  // seed above) must be valid before it can reach a device. The importer's own
+  // validator is the oracle, so these checks can never drift from the rules the
+  // import actually enforces — units in the enum, reparto present, dosi_per > 0,
+  // difficoltà/tempo in their enums, http(s) URL, every referenced ingredient
+  // resolvable, unique slug seed_keys, no q.b. with a quantity.
+  //
+  // They run on the committed synthetic fixture always, and on the real batch
+  // only when it is present locally: it is not in the repository (each
+  // deployer generates their own with tool/recipe_import.dart).
+  void recipeBatchChecks(String label, String dir, {Object? skip}) {
+    group('seed integrity — CSV recipe import (FR-36), $label', () {
+      List<RecipeImportRow> recipes() =>
+          parseRecipeImportCsv(_read('$dir/import_ricette.csv'));
+      List<RecipeImportIngredientRow> ingredientRows() =>
+          parseRecipeImportIngredientsCsv(
+              _read('$dir/import_ricette_ingredienti.csv'));
 
-    test('the committed batch passes the importer validator', () {
-      final plan = buildRecipeImportPlan(
-        householdId: 'integrity-check',
-        recipes: recipes,
-        ingredientRows: ingredientRows,
-        // Deliberately an EMPTY local catalog: every ingredient a recipe
-        // references must be resolvable from `seed_ingredienti.csv` alone, which
-        // is the stricter check and the one that holds on a fresh device.
-        catalog: const [],
-        seedCatalog: ingredients,
-      );
-      expect(plan.problems, isEmpty,
-          reason: 'assets/import_ricette*.csv is invalid:\n'
-              '${plan.problems.join("\n")}');
-      expect(plan.dishes, hasLength(recipes.length));
-    });
+      test('the batch passes the importer validator', () {
+        final rows = recipes();
+        final plan = buildRecipeImportPlan(
+          householdId: 'integrity-check',
+          recipes: rows,
+          ingredientRows: ingredientRows(),
+          // Deliberately an EMPTY local catalog: every ingredient a recipe
+          // references must be resolvable from `seed_ingredienti.csv` alone,
+          // which is the stricter check and the one that holds on a fresh
+          // device.
+          catalog: const [],
+          seedCatalog: ingredients,
+        );
+        expect(plan.problems, isEmpty,
+            reason: '$dir/import_ricette*.csv is invalid:\n'
+                '${plan.problems.join("\n")}');
+        expect(plan.dishes, hasLength(rows.length));
+      }, skip: skip);
 
-    test('recipe seed_keys do not collide with the seeded dish catalog', () {
-      // A collision is not corruption — the import would skip the recipe as
-      // "already present" — but it silently drops a curated recipe, so it must
-      // be deliberate, never accidental.
-      final seededKeys = dishNames.map(dishSeedKey).toSet();
-      final clashing =
-          recipes.map((r) => r.seedKey).where(seededKeys.contains).toSet();
-      expect(clashing, isEmpty,
-          reason: 'import recipes shadowed by seeded dishes: $clashing');
-    });
+      test('nessuna quantità in grammi su un ingrediente a pezzi', () {
+        // `quantita_origine` è nelle dosi della ricetta, non in base 4: il
+        // riscalo divide per `dosi_per`, quindi il grezzo è il valore più alto
+        // possibile e il controllo qui è il più severo dei due.
+        final bad = troppiPezzi(ingredientRows().map((r) =>
+            (dish: r.recipeSeedKey, ingredient: r.ingredient, qty: r.rawQty)));
+        expect(bad, isEmpty,
+            reason: 'quantità incompatibili con unità "pz" '
+                '(rivedi piece_weights in tool/gz_mapping.json): $bad');
+      }, skip: skip);
 
-    test('no recipe seed_key collides with an INGREDIENT seed_key', () {
-      // `SeedNameResolver` resolves both ingredients and dishes out of ONE
-      // shared seed_key map (assets/seed_translations.json has no type
-      // dimension). A recipe sharing a key with an ingredient would therefore
-      // render the *ingredient's* translated name in en/da — the dish
-      // "Brodo vegetale" would display as "Vegetable stock". Caught here
-      // because it is invisible in Italian, where stored name and translation
-      // coincide.
-      final clashing = recipes
-          .map((r) => r.seedKey)
-          .where(ingredientKeys.contains)
-          .toSet();
-      expect(clashing, isEmpty,
-          reason: 'recipe seed_keys shadowed by ingredient translations: '
-              '$clashing');
-    });
+      test('recipe seed_keys do not collide with the seeded dish catalog', () {
+        // A collision is not corruption — the import would skip the recipe as
+        // "already present" — but it silently drops a curated recipe, so it
+        // must be deliberate, never accidental.
+        final seededKeys = dishNames.map(dishSeedKey).toSet();
+        final clashing =
+            recipes().map((r) => r.seedKey).where(seededKeys.contains).toSet();
+        expect(clashing, isEmpty,
+            reason: 'import recipes shadowed by seeded dishes: $clashing');
+      }, skip: skip);
 
-    test('every recipe source normalizes to a stable key', () {
-      final bad = <String>[];
-      for (final r in recipes) {
-        final source = r.recipeSource;
-        if (source == null) continue;
-        final key = recipeSourceKey(source);
-        if (key == null) bad.add('${r.seedKey} -> "$source"');
-      }
-      expect(bad, isEmpty, reason: 'unusable recipe_source values: $bad');
+      test('no recipe seed_key collides with an INGREDIENT seed_key', () {
+        // `SeedNameResolver` resolves both ingredients and dishes out of ONE
+        // shared seed_key map (assets/seed_translations.json has no type
+        // dimension). A recipe sharing a key with an ingredient would therefore
+        // render the *ingredient's* translated name in en/da — the dish
+        // "Brodo vegetale" would display as "Vegetable stock". Caught here
+        // because it is invisible in Italian, where stored name and translation
+        // coincide.
+        final clashing = recipes()
+            .map((r) => r.seedKey)
+            .where(ingredientKeys.contains)
+            .toSet();
+        expect(clashing, isEmpty,
+            reason: 'recipe seed_keys shadowed by ingredient translations: '
+                '$clashing');
+      }, skip: skip);
+
+      test('every recipe source normalizes to a stable key', () {
+        final bad = <String>[];
+        for (final r in recipes()) {
+          final source = r.recipeSource;
+          if (source == null) continue;
+          final key = recipeSourceKey(source);
+          if (key == null) bad.add('${r.seedKey} -> "$source"');
+        }
+        expect(bad, isEmpty, reason: 'unusable recipe_source values: $bad');
+      }, skip: skip);
     });
-  });
+  }
+
+  recipeBatchChecks('synthetic fixture', 'test/fixtures/recipe_batch');
+  recipeBatchChecks(
+    'local real batch',
+    'assets',
+    skip: File(kRecipeBatchAsset).existsSync() &&
+            File(kRecipeBatchIngredientsAsset).existsSync()
+        ? null
+        : 'no real recipe batch in assets/ (it is not in the repository; '
+            'generate one with tool/recipe_import.dart to check it)',
+  );
 }
 
 String _read(String relativePath) => File(relativePath).readAsStringSync();

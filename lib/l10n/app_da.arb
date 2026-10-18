@@ -46,6 +46,7 @@
   "settingsReimportRecipesSubtitle": "Tilføjer de medfølgende opskrifter, der mangler",
   "settingsReimportRunning": "Importerer…",
   "settingsReimportNothing": "Ingen nye opskrifter: de er alle i kataloget i forvejen.",
+  "settingsReimportNoBatch": "Denne build indeholder ingen opskriftspakke: der er intet at importere.",
   "settingsReimportError": "Import mislykkedes. Se konsollen for detaljer.",
   "settingsReimportDone": "{created, plural, =1{1 opskrift tilføjet} other{{created} opskrifter tilføjet}}, {skipped} fandtes allerede.",
   "@settingsReimportDone": { "placeholders": { "created": { "type": "int" }, "skipped": { "type": "int" } } },

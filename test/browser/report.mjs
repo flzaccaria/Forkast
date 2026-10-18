@@ -75,12 +75,26 @@ const seed =
     ? seedRaw || 'campione'
     : `non valido: "${process.env.FORKAST_SEED}"`;
 
+// A deploy built from the repository carries no recipe batch (it is not
+// committed): the CSV URL then answers with index.html, and the seed mode above
+// describes nothing. Same check as isRecipeBatchCsv in fixtures/campione.ts.
+// Unknown (null) when the target can't be reached from here.
+let deployHasBatch = null;
+try {
+  const r = await fetch(new URL('assets/assets/import_ricette.csv', url));
+  const text = r.ok ? await r.text() : '';
+  deployHasBatch = r.ok && (text.split('\n')[0] ?? '').trim().startsWith('seed_key,');
+} catch {
+  // offline or target unreachable: leave it unknown
+}
+const dati = deployHasBatch === false ? 'nessun batch ricette nel deploy' : seed;
+
 const out = [];
 out.push(`# Forkast — Smoke set automatizzato`);
 out.push('');
-out.push(`**${when} UTC** · target \`${url}\` · build \`${build}\` · dati **${seed}**`);
+out.push(`**${when} UTC** · target \`${url}\` · build \`${build}\` · dati **${dati}**`);
 out.push('');
-if (seed === 'campione') {
+if (seed === 'campione' && deployHasBatch !== false) {
   out.push(
     '> Batch ricette a **campione** (4 ricette per fonte): questo run non misura il comportamento a ' +
       'volume reale. Per quello: variabile `BROWSER_SMOKE_SEED=completo`, oppure input `seed` del lancio manuale.',
@@ -109,7 +123,7 @@ out.push('');
 out.push('| Data | Build / Version ID | Smoke | Note / fail |');
 out.push('| --- | --- | --- | --- |');
 out.push(
-  `| ${when.slice(0, 10)} | ${build} | ${failed === 0 ? '✅ verde' : `❌ ${failed} fail`} | dati ${seed} · ${
+  `| ${when.slice(0, 10)} | ${build} | ${failed === 0 ? '✅ verde' : `❌ ${failed} fail`} | dati ${dati} · ${
     rows
       .filter((r) => !r.ok && r.status !== 'skipped')
       .map((r) => r.title.split(' — ')[0])

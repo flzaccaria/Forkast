@@ -51,9 +51,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String message;
     try {
       final r = await importRecipesFromCsv(_db, _householdId);
-      message = r.dishesCreated == 0
-          ? l.settingsReimportNothing
-          : l.settingsReimportDone(r.dishesCreated, r.dishesSkipped);
+      message = !r.batchBundled
+          ? l.settingsReimportNoBatch
+          : r.dishesCreated == 0
+              ? l.settingsReimportNothing
+              : l.settingsReimportDone(r.dishesCreated, r.dishesSkipped);
     } catch (e, st) {
       debugPrint('reimportRecipes: $e\n$st');
       message = l.settingsReimportError;

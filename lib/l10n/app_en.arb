@@ -46,6 +46,7 @@
   "settingsReimportRecipesSubtitle": "Adds any bundled recipes that are missing",
   "settingsReimportRunning": "Importing…",
   "settingsReimportNothing": "No new recipes: they are all in the catalog already.",
+  "settingsReimportNoBatch": "This build includes no recipe batch: there is nothing to import.",
   "settingsReimportError": "Import failed. Check the console for details.",
   "settingsReimportDone": "{created, plural, =1{1 recipe added} other{{created} recipes added}}, {skipped} already there.",
   "@settingsReimportDone": { "placeholders": { "created": { "type": "int" }, "skipped": { "type": "int" } } },

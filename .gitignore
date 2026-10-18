@@ -62,6 +62,13 @@ supabase/.temp/test-results/
 # dump normalizzati. Contenuto di siti terzi — non si committa mai.
 tool/.cache/
 
+# Generated recipe batch (FR-36/37, tool/recipe_import.dart --apply). Built
+# from third-party sites for private use: each deployer generates their own,
+# and it is never committed. The app runs without it (the import is a no-op)
+# and the tests use test/fixtures/recipe_batch instead.
+assets/import_ricette.csv
+assets/import_ricette_ingredienti.csv
+
 # Artefatti dei run Playwright (test/browser)
 test-results/
 test/browser/test-results/

@@ -1,8 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forkast/core/deterministic_id.dart';
+import 'package:forkast/core/unit.dart';
 import 'package:forkast/data/database.dart';
 import 'package:forkast/data/import_recipes.dart';
 import 'package:forkast/data/repositories/tag_repository.dart';
@@ -607,39 +611,245 @@ void main() {
     });
   });
 
-  // The committed batch's *data* is validated in seed_integrity_test (it runs
-  // the same validator over the real assets). This group instead runs the real
-  // batch all the way into a database: it is the only place that exercises the
-  // deterministic ids at the shipped scale, where a collision would surface as
-  // a primary-key failure rather than as a validation problem.
-  group('real import assets import cleanly', () {
-    test('the whole shipped batch inserts, with no id collisions', () async {
+  /// Loads the real seed catalog into the local database, minus [except] (by
+  /// seed_key): those are the ingredients the import must create itself.
+  Future<void> seedLocalCatalog(String catalogCsv,
+      {Set<String> except = const {}}) async {
+    final now = DateTime.now().toUtc();
+    await db.batch((b) {
+      for (final r in parseSeedCsv(catalogCsv)) {
+        if (except.contains(r.seedKey)) continue;
+        final unit = Unit.tryParse(r.unit);
+        b.insert(
+          db.ingredients,
+          IngredientsCompanion.insert(
+            id: 'ing-${r.seedKey ?? r.name}',
+            householdId: householdId,
+            name: r.name,
+            unit: r.isQb ? 'q.b.' : r.unit,
+            isQb: Value(r.isQb),
+            category: Value(r.category),
+            roundingKind: Value(unit?.roundingKind),
+            seedKey: Value(r.seedKey),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+    });
+  }
+
+  // The synthetic batch (test/fixtures/recipe_batch): invented recipes in the
+  // shipped format. It replaces the real batch, which is no longer in the
+  // repository, as the end-to-end proof that a whole batch goes into a
+  // database the way FR-36 says.
+  group('synthetic batch fixture, end to end', () {
+    final fixtureRecipes = _read('$_fixtureDir/import_ricette.csv');
+    final fixtureMapping = _read('$_fixtureDir/import_ricette_ingredienti.csv');
+    final seedCsv = _read('assets/seed_ingredienti.csv');
+    // Left out of the local catalog: the import must create them from the seed.
+    const missing = {'riso-carnaroli', 'brodo-vegetale'};
+
+    Future<RecipeImportResult> importFixture() => import(
+        recipes: fixtureRecipes, mapping: fixtureMapping, catalog: seedCsv);
+
+    Future<double?> qtyOf(String dishSeedKey, String ingredientSeedKey) async {
+      final row = await db.customSelect(
+        'SELECT di.qty_base4 AS q FROM dish_ingredient di '
+        'JOIN dish d ON d.id = di.dish_id '
+        'JOIN ingredient i ON i.id = di.ingredient_id '
+        'WHERE d.seed_key = ? AND i.seed_key = ?',
+        variables: [
+          Variable.withString(dishSeedKey),
+          Variable.withString(ingredientSeedKey),
+        ],
+      ).getSingle();
+      return row.readNullable<double>('q');
+    }
+
+    test('every recipe and row lands, with deterministic ids', () async {
+      await seedLocalCatalog(seedCsv, except: missing);
+      final result = await importFixture();
+
+      final recipes = parseRecipeImportCsv(fixtureRecipes);
+      expect(recipes, hasLength(8));
+      expect(result.dishesCreated, recipes.length);
+      expect(await count(db.dishes), recipes.length);
+      // Equality, not >=: a lost row would mean a silently incomplete recipe.
+      expect(await count(db.dishIngredients),
+          parseRecipeImportIngredientsCsv(fixtureMapping).length);
+      expect(await count(db.dishTags), recipes.length);
+
+      // The id is a function of (household, seed_key): what makes a re-run and
+      // a second device converge on one row.
+      for (final r in recipes) {
+        final dish = await (db.select(db.dishes)
+              ..where((d) => d.seedKey.equals(r.seedKey)))
+            .getSingle();
+        expect(dish.id,
+            deterministicId(kind: 'dish', householdId: householdId, key: r.seedKey));
+      }
+      final source = await (db.select(db.dishes)
+            ..where((d) => d.seedKey.equals('esempio-zuppa-di-lenticchie')))
+          .getSingle();
+      expect(source.recipeSource, isNull);
+    });
+
+    test('quantities are rescaled to base 4 through the central rounding',
+        () async {
+      await seedLocalCatalog(seedCsv, except: missing);
+      await importFixture();
+
+      // Per 6 → × 4/6.
+      expect(await qtyOf('esempio-risotto-al-limone', 'riso-carnaroli'), 320);
+      expect(await qtyOf('esempio-risotto-al-limone', 'brodo-vegetale'), 1000);
+      expect(await qtyOf('esempio-risotto-al-limone', 'limoni'), 2); // 1.33 pz ↑
+      // Per 2 → × 2.
+      expect(await qtyOf('esempio-pollo-e-zucchine', 'petto-di-pollo'), 600);
+      // Per 3 → × 4/3: whole pieces and grams both round UP.
+      expect(await qtyOf('esempio-frittata-di-patate', 'uova'), 7); // 6.67
+      expect(await qtyOf('esempio-frittata-di-patate', 'parmigiano-reggiano'),
+          60); // 53.3 g → next 10 g
+      // Per 8 → × 1/2; litres to the next 0.1.
+      expect(await qtyOf('esempio-peperoni-ripieni', 'peperoni'), 4);
+      expect(await qtyOf('esempio-crema-al-latte', 'latte'), 0.5);
+      // Per 4 → verbatim. q.b. carries no quantity.
+      expect(await qtyOf('esempio-spaghetti-al-pomodoro', 'pasta-spaghetti'), 320);
+      expect(await qtyOf('esempio-spaghetti-al-pomodoro', 'sale-fino'), isNull);
+    });
+
+    test('missing catalog ingredients are created once, from the seed',
+        () async {
+      await seedLocalCatalog(seedCsv, except: missing);
+      final first = await importFixture();
+      expect(first.ingredientsCreated, missing.length);
+
+      for (final key in missing) {
+        final ing = await (db.select(db.ingredients)
+              ..where((i) => i.seedKey.equals(key)))
+            .getSingle();
+        expect(ing.id,
+            deterministicId(kind: 'ingredient', householdId: householdId, key: key));
+        expect(ing.category, isNotNull); // reparto taken from the seed
+      }
+      // Used by two recipes, created once.
+      final broth = await db
+          .customSelect(
+              "SELECT COUNT(*) AS c FROM ingredient WHERE seed_key = 'brodo-vegetale'")
+          .getSingle();
+      expect(broth.read<int>('c'), 1);
+    });
+
+    test('a second run is a no-op', () async {
+      await seedLocalCatalog(seedCsv, except: missing);
+      await importFixture();
+      final dishes = await count(db.dishes);
+      final rows = await count(db.dishIngredients);
+      final ingredients = await count(db.ingredients);
+
+      final again = await importFixture();
+      expect(again.dishesCreated, 0);
+      expect(again.dishesSkipped, dishes);
+      expect(again.ingredientsCreated, 0);
+      expect(await count(db.dishes), dishes);
+      expect(await count(db.dishIngredients), rows);
+      expect(await count(db.ingredients), ingredients);
+    });
+
+    test('two devices importing offline produce the same ids', () async {
+      Future<Set<String>> idsOf(AppDatabase d) async => {
+            for (final t in ['dish', 'ingredient', 'dish_ingredient', 'tag', 'dish_tag'])
+              for (final r in await d.customSelect('SELECT id FROM $t').get())
+                '$t/${r.read<String>('id')}',
+          };
+
+      await seedLocalCatalog(seedCsv, except: missing);
+      await importFixture();
+      final first = await idsOf(db);
+
+      // A second, independent database for the same household: the same
+      // catalog (ids are per row, as on a paired device after sync-down).
+      final ddl = [
+        for (final t in ['ingredient', 'dish', 'dish_ingredient', 'tag', 'dish_tag'])
+          (await db
+                  .customSelect("SELECT sql FROM sqlite_master WHERE name = '$t'")
+                  .getSingle())
+              .read<String>('sql'),
+      ];
+      await db.close();
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      for (final sql in ddl) {
+        await exec(sql);
+      }
+      await seedLocalCatalog(seedCsv, except: missing);
+      await importFixture();
+      final second = await idsOf(db);
+
+      expect(second, first);
+    });
+  });
+
+  // The asset path itself, through a bundle: what the app does at startup.
+  group('the batch as a bundled asset', () {
+    final fixture = {
+      kRecipeBatchAsset: _read('$_fixtureDir/import_ricette.csv'),
+      kRecipeBatchIngredientsAsset:
+          _read('$_fixtureDir/import_ricette_ingredienti.csv'),
+      'assets/seed_ingredienti.csv': _read('assets/seed_ingredienti.csv'),
+    };
+
+    test('a build without the batch is a clean no-op', () async {
+      await seedLocalCatalog(_read('assets/seed_ingredienti.csv'));
+      final ingredients = await count(db.ingredients);
+      final bundle = _FakeBundle({
+        'assets/seed_ingredienti.csv': fixture['assets/seed_ingredienti.csv']!,
+      });
+
+      final result = await importRecipesFromCsv(db, householdId, bundle: bundle);
+
+      expect(result.batchBundled, isFalse);
+      expect(result.isEmpty, isTrue);
+      expect(result.toString(), contains('no recipe batch'));
+      expect(await count(db.dishes), 0);
+      expect(await count(db.ingredients), ingredients);
+      // The CSVs were never requested: on the web a request for a missing
+      // asset would return index.html with HTTP 200.
+      expect(bundle.loaded, isNot(contains(kRecipeBatchAsset)));
+    });
+
+    test('a bundled batch is read from the bundle and imported', () async {
+      await seedLocalCatalog(_read('assets/seed_ingredienti.csv'));
+      final result =
+          await importRecipesFromCsv(db, householdId, bundle: _FakeBundle(fixture));
+      expect(result.batchBundled, isTrue);
+      expect(result.dishesCreated, 8);
+    });
+
+    test('a recipe file without its ingredient file fails loudly', () async {
+      await seedLocalCatalog(_read('assets/seed_ingredienti.csv'));
+      final bundle = _FakeBundle({...fixture}..remove(kRecipeBatchIngredientsAsset));
+      await expectLater(
+        importRecipesFromCsv(db, householdId, bundle: bundle),
+        throwsA(isA<RecipeImportException>()),
+      );
+      expect(await count(db.dishes), 0);
+    });
+  });
+
+  // The real batch is not in the repository (each deployer builds their own
+  // with tool/recipe_import.dart). When it is present locally, this group runs
+  // it all the way into a database: the only place that exercises the
+  // deterministic ids at that scale, where a collision would surface as a
+  // primary-key failure rather than a validation problem.
+  group('local real batch imports cleanly', () {
+    test('the whole batch inserts, with no id collisions', () async {
       final catalogCsv = _read('assets/seed_ingredienti.csv');
-      final recipesCsv = _read('assets/import_ricette.csv');
-      final mappingCsv = _read('assets/import_ricette_ingredienti.csv');
+      final recipesCsv = _read(kRecipeBatchAsset);
+      final mappingCsv = _read(kRecipeBatchIngredientsAsset);
 
       // Populate the catalog from the real seed so name resolution exercises
-      // the shipped data. Ingredients the batch adds itself are left out on
-      // purpose — creating them is part of what is under test.
-      final now = DateTime.now().toUtc();
-      await db.batch((b) {
-        for (final r in parseSeedCsv(catalogCsv)) {
-          b.insert(
-            db.ingredients,
-            IngredientsCompanion.insert(
-              id: 'ing-${r.seedKey ?? r.name}',
-              householdId: householdId,
-              name: r.name,
-              unit: r.isQb ? 'q.b.' : r.unit,
-              isQb: Value(r.isQb),
-              category: Value(r.category),
-              seedKey: Value(r.seedKey),
-              createdAt: now,
-              updatedAt: now,
-            ),
-          );
-        }
-      });
+      // the real data.
+      await seedLocalCatalog(catalogCsv);
 
       final result = await import(
           recipes: recipesCsv, mapping: mappingCsv, catalog: catalogCsv);
@@ -662,8 +872,43 @@ void main() {
       expect(again.dishesCreated, 0);
       expect(again.dishesSkipped, expected);
       expect(await count(db.dishes), expected);
-    });
+    }, skip: _realBatchSkip);
   });
 }
 
+const _fixtureDir = 'test/fixtures/recipe_batch';
+
 String _read(String relativePath) => File(relativePath).readAsStringSync();
+
+/// Null when the real batch is present locally (the tests run), otherwise the
+/// reason printed next to the skipped test.
+final Object? _realBatchSkip = File(kRecipeBatchAsset).existsSync() &&
+        File(kRecipeBatchIngredientsAsset).existsSync()
+    ? null
+    : 'no real recipe batch in assets/ (it is not in the repository; generate '
+        'one with tool/recipe_import.dart to run this)';
+
+/// An asset bundle holding exactly [files], with a matching asset manifest:
+/// the app checks the manifest, never the network, to tell "no batch".
+class _FakeBundle extends CachingAssetBundle {
+  _FakeBundle(this.files);
+
+  final Map<String, String> files;
+  final loaded = <String>[];
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'AssetManifest.bin') {
+      return const StandardMessageCodec().encodeMessage({
+        for (final k in files.keys)
+          k: [
+            {'asset': k},
+          ],
+      })!;
+    }
+    loaded.add(key);
+    final content = files[key];
+    if (content == null) throw StateError('Unable to load asset: "$key".');
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(content)));
+  }
+}

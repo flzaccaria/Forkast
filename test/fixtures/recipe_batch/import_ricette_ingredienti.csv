@@ -1,0 +1,38 @@
+ricetta_seed_key,ingrediente,quantita_origine
+esempio-spaghetti-al-pomodoro,Pasta spaghetti,320
+esempio-spaghetti-al-pomodoro,Pomodori pelati,400
+esempio-spaghetti-al-pomodoro,Aglio,1
+esempio-spaghetti-al-pomodoro,Olio extravergine di oliva,
+esempio-spaghetti-al-pomodoro,Sale fino,
+esempio-spaghetti-al-pomodoro,Basilico,
+esempio-risotto-al-limone,Riso carnaroli,480
+esempio-risotto-al-limone,Limoni,2
+esempio-risotto-al-limone,Burro,60
+esempio-risotto-al-limone,Brodo vegetale,1500
+esempio-risotto-al-limone,Parmigiano Reggiano,90
+esempio-pollo-e-zucchine,Petto di pollo,300
+esempio-pollo-e-zucchine,Zucchine,2
+esempio-pollo-e-zucchine,Cipolle,1
+esempio-pollo-e-zucchine,Olio extravergine di oliva,
+esempio-frittata-di-patate,Uova,5
+esempio-frittata-di-patate,Patate,450
+esempio-frittata-di-patate,Parmigiano Reggiano,40
+esempio-frittata-di-patate,Sale fino,
+esempio-frittata-di-patate,Pepe nero,
+esempio-zuppa-di-lenticchie,Lenticchie,250
+esempio-zuppa-di-lenticchie,Carote,160
+esempio-zuppa-di-lenticchie,Cipolle,1
+esempio-zuppa-di-lenticchie,Brodo vegetale,1000
+esempio-zuppa-di-lenticchie,Sale fino,
+esempio-peperoni-ripieni,Peperoni,8
+esempio-peperoni-ripieni,Pangrattato,200
+esempio-peperoni-ripieni,Parmigiano Reggiano,100
+esempio-peperoni-ripieni,Prezzemolo,
+esempio-crema-al-latte,Latte,0.75
+esempio-crema-al-latte,Uova,3
+esempio-crema-al-latte,Farina 00,60
+esempio-crema-al-latte,Limoni,1
+esempio-ceci-e-carote,Ceci in scatola,480
+esempio-ceci-e-carote,Carote,200
+esempio-ceci-e-carote,Olio extravergine di oliva,
+esempio-ceci-e-carote,Sale fino,

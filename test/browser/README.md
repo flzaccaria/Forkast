@@ -175,6 +175,13 @@ Il fallimento è esplicito e con un messaggio che lo dice, non un timeout muto.
 
 ## Volume dei dati: campione o completo (10/10/2026)
 
+> **Deploy senza batch (17/10/2026).** Il batch generato non è più nel repository, quindi una build fatta dal
+> repository (CI compresa) non ne ha: l'app non lo trova nell'`AssetManifest` e non importa nulla. La suite se
+> ne accorge da sola (`isRecipeBatchCsv`: l'URL del CSV restituisce `index.html` con 200, perché il Worker serve
+> la SPA per ogni path mancante), non installa le route, `waitForRecipeImport` ritorna subito e il summary dice
+> **«nessun batch ricette nel deploy»**. `FORKAST_SEED` conta solo per un deploy che **include** un batch.
+> Il resto di questa sezione descrive quel caso.
+
 Un profilo vergine importa il batch ricette FR-36: **3.961 ricette e ~42.000 righe ingrediente**. Quelle righe
 passano da PowerSync più volte — upload e replica, sync-down su ogni dispositivo (due in `pairing.spec.ts`),
 e di nuovo quando la pulizia cancella l'household — e pochi run bastavano a esaurire la quota del piano Free.
@@ -213,8 +220,10 @@ economico spacciato per un run a volume reale. Il summary del run dichiara la mo
 ⚠️ **Il campione non è un tetto e non va usato per far tornare verde la suite.** È il volume che a luglio ha
 fatto emergere quattro bug veri (sezione sotto). Si lancia un run completo prima dei rilasci che toccano
 query, stream, import o sync, e ogni volta che l'app "sembra lenta"; finché il flag è su `completo`, ogni run
-consuma la quota come prima — si accende per qualche run, poi si rispegne. A volume reale restano coperti
-anche offline, a costo zero: `powersync_query_plan_test` e `import_recipes_test` caricano il batch spedito.
+consuma la quota come prima — si accende per qualche run, poi si rispegne. Offline e a costo zero,
+`import_recipes_test` importa un batch vero se è presente in locale in `assets/` (altrimenti lo salta,
+dicendolo) e `powersync_query_plan_test` gira sul batch sintetico: i piani di SQLite non dipendono dal volume,
+perché nessuno esegue `ANALYZE`.
 
 ## Stato dopo il batch ricette FR-36 (31/07/2026) — **16/16 verdi sul batch COMPLETO**
 

@@ -46,6 +46,7 @@
   "settingsReimportRecipesSubtitle": "Aggiunge le ricette del pacchetto che mancano",
   "settingsReimportRunning": "Import in corso…",
   "settingsReimportNothing": "Nessuna ricetta nuova: sono già tutte in catalogo.",
+  "settingsReimportNoBatch": "Questa build non include un pacchetto di ricette: non c’è nulla da importare.",
   "settingsReimportError": "Import non riuscito. Controlla la console per il dettaglio.",
   "settingsReimportDone": "{created, plural, =1{1 ricetta aggiunta} other{{created} ricette aggiunte}}, {skipped} già presenti.",
   "@settingsReimportDone": { "placeholders": { "created": { "type": "int" }, "skipped": { "type": "int" } } },

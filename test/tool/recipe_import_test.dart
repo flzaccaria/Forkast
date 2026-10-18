@@ -185,7 +185,7 @@ Fagiolini,Ortofrutta,g,false,fagiolini
         checked++;
       }
       expect(checked, greaterThan(2000));
-    });
+    }, skip: _localBatchSkip);
 
     test('a dump without "source" is GialloZafferano', () {
       final traces = <RecipeTrace>[];
@@ -517,7 +517,7 @@ Fagiolini,Ortofrutta,g,false,fagiolini
     });
   });
 
-  group('the shipped batch', () {
+  group('the local batch', () {
     test('still carries every GialloZafferano recipe (their dumps are gone)',
         () {
       // The GZ JSON dumps no longer exist, so the 2.810 GZ rows can only be
@@ -529,7 +529,7 @@ Fagiolini,Ortofrutta,g,false,fagiolini
           .map(splitCsv);
       expect(rows.where((c) => c[6] == 'giallozafferano').length,
           greaterThanOrEqualTo(2810));
-    });
+    }, skip: _localBatchSkip);
   });
 
   group('Danish units (FR-37.4)', () {
@@ -685,3 +685,10 @@ Fagiolini,Ortofrutta,g,false,fagiolini
     });
   });
 }
+
+/// The generated batch is not in the repository: the tests that guard a real
+/// one run only where it exists locally, and say so when skipped.
+final Object? _localBatchSkip = File('assets/import_ricette.csv').existsSync()
+    ? null
+    : 'no recipe batch in assets/ (it is not in the repository; generate one '
+        'with tool/recipe_import.dart to run this)';

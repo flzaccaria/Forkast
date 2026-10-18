@@ -92,6 +92,17 @@ export function splitCsvLine(line: string): string[] {
   return cells;
 }
 
+/**
+ * True when [testo] is a recipe-batch CSV. A deploy without a batch (the
+ * repository default: the batch is not committed) answers the CSV URL with
+ * `index.html` and HTTP 200, because the Worker serves the SPA for every
+ * missing path (`not_found_handling` in wrangler.toml). The status alone
+ * cannot tell the two apart.
+ */
+export function isRecipeBatchCsv(testo: string): boolean {
+  return (testo.split('\n')[0] ?? '').trim().startsWith('seed_key,');
+}
+
 /** Righe di dati (senza intestazione né righe vuote), come `_dataRows` in Dart. */
 function righeDati(csv: string): string[] {
   return csv
@@ -197,7 +208,10 @@ export function ricetteSenzaIngredienti(
 }
 
 /** Una riga leggibile per il log e per il report. */
-export function descriviBatch(b: BatchRicette): string {
+export function descriviBatch(b: BatchRicette | null): string {
+  if (b === null) {
+    return 'no recipe batch in this deploy: nothing is imported, the import gate is skipped';
+  }
   if (b.modalita === 'completo') {
     return `batch ricette COMPLETO: ${b.totale} ricette`;
   }

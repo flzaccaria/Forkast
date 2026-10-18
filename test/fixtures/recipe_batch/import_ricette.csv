@@ -1,0 +1,9 @@
+seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per
+esempio-spaghetti-al-pomodoro,Spaghetti al pomodoro (esempio),Primo,facile,veloce,https://example.org/ricette/spaghetti,esempio,4
+esempio-risotto-al-limone,Risotto al limone (esempio),Primo,medio,medio,https://example.org/ricette/risotto,esempio,6
+esempio-pollo-e-zucchine,Pollo e zucchine (esempio),Secondo,facile,medio,https://example.org/ricette/pollo,esempio,2
+esempio-frittata-di-patate,"Frittata di patate, al forno (esempio)",Secondo,facile,veloce,,esempio,3
+esempio-zuppa-di-lenticchie,Zuppa di lenticchie (esempio),Unico,facile,lento,https://example.org/ricette/zuppa,,4
+esempio-peperoni-ripieni,Peperoni ripieni (esempio),Contorno,medio,lento,https://example.org/ricette/peperoni,esempio,8
+esempio-crema-al-latte,Crema al latte (esempio),Dolce,medio,medio,https://example.org/ricette/crema,esempio,6
+esempio-ceci-e-carote,Ceci e carote (esempio),Antipasto,,,https://example.org/ricette/ceci,esempio,4

@@ -60,13 +60,33 @@ class RecipeImportException implements Exception {
       '${problems.map((p) => '  - $p').join('\n')}';
 }
 
+/// The two batch assets. They are **not in the repository**: each deployer
+/// generates their own with `tool/recipe_import.dart` (third-party recipe
+/// content is never redistributed), so a build may legitimately ship without
+/// them — see [importRecipesFromCsv].
+const kRecipeBatchAsset = 'assets/import_ricette.csv';
+const kRecipeBatchIngredientsAsset = 'assets/import_ricette_ingredienti.csv';
+
 /// Outcome of a successful import run.
 class RecipeImportResult {
   const RecipeImportResult({
     required this.dishesCreated,
     required this.dishesSkipped,
     required this.ingredientsCreated,
+    this.batchBundled = true,
   });
+
+  /// The build carries no recipe batch: nothing was read or written.
+  static const noBatch = RecipeImportResult(
+    dishesCreated: 0,
+    dishesSkipped: 0,
+    ingredientsCreated: 0,
+    batchBundled: false,
+  );
+
+  /// False when this build ships without [kRecipeBatchAsset]. A normal state,
+  /// not an error.
+  final bool batchBundled;
 
   /// Recipes inserted by this run.
   final int dishesCreated;
@@ -83,34 +103,62 @@ class RecipeImportResult {
       dishesCreated == 0 && dishesSkipped == 0 && ingredientsCreated == 0;
 
   @override
-  String toString() => 'RecipeImportResult(created: $dishesCreated, '
-      'skipped: $dishesSkipped, newIngredients: $ingredientsCreated)';
+  String toString() => !batchBundled
+      ? 'RecipeImportResult(no recipe batch bundled in this build)'
+      : 'RecipeImportResult(created: $dishesCreated, '
+          'skipped: $dishesSkipped, newIngredients: $ingredientsCreated)';
 }
 
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
-/// Imports `assets/import_ricette.csv` + `assets/import_ricette_ingredienti.csv`
-/// into [householdId]. Safe to call on every launch.
+/// Imports [kRecipeBatchAsset] + [kRecipeBatchIngredientsAsset] into
+/// [householdId]. Safe to call on every launch.
+///
+/// Returns [RecipeImportResult.noBatch] when the build ships without the batch
+/// (the repository default). Absence is read from the build's asset manifest,
+/// never inferred from a failed load. On the web the Worker answers a missing
+/// asset with `index.html` and HTTP 200 (`not_found_handling =
+/// "single-page-application"` in `wrangler.toml`), so a load "succeeds" and
+/// returns HTML.
 ///
 /// Returns early (empty result) when the batch is empty or the local ingredient
 /// catalog has not synced yet — the same guard [seedDishesIfNeeded] uses, since
 /// recipes resolve ingredients by name.
 ///
-/// Throws [RecipeImportException] if the batch is inconsistent; nothing is
+/// Throws [RecipeImportException] if the batch is inconsistent (including a
+/// build that bundles the recipe file without its ingredient file); nothing is
 /// written in that case.
 ///
-/// Pass the CSV overrides in tests to avoid [rootBundle].
+/// Pass the CSV overrides in tests to avoid [rootBundle], or [bundle] to
+/// exercise the asset path itself.
 Future<RecipeImportResult> importRecipesFromCsv(
   AppDatabase db,
   String householdId, {
   String? recipesCsvOverride,
   String? ingredientsCsvOverride,
   String? catalogCsvOverride,
+  AssetBundle? bundle,
 }) async {
-  final recipesCsv = recipesCsvOverride ??
-      await rootBundle.loadString('assets/import_ricette.csv');
+  final assets = bundle ?? rootBundle;
+  if (recipesCsvOverride == null) {
+    final manifest = (await AssetManifest.loadFromAssetBundle(assets))
+        .listAssets()
+        .toSet();
+    if (!manifest.contains(kRecipeBatchAsset)) {
+      return RecipeImportResult.noBatch;
+    }
+    if (ingredientsCsvOverride == null &&
+        !manifest.contains(kRecipeBatchIngredientsAsset)) {
+      throw RecipeImportException([
+        '$kRecipeBatchAsset is bundled but $kRecipeBatchIngredientsAsset is '
+            'not: the two files of a batch ship together.',
+      ]);
+    }
+  }
+  final recipesCsv =
+      recipesCsvOverride ?? await assets.loadString(kRecipeBatchAsset);
   final recipes = parseRecipeImportCsv(recipesCsv);
   if (recipes.isEmpty) {
     return const RecipeImportResult(
@@ -129,9 +177,9 @@ Future<RecipeImportResult> importRecipesFromCsv(
   }
 
   final ingredientsCsv = ingredientsCsvOverride ??
-      await rootBundle.loadString('assets/import_ricette_ingredienti.csv');
+      await assets.loadString(kRecipeBatchIngredientsAsset);
   final catalogCsv = catalogCsvOverride ??
-      await rootBundle.loadString('assets/seed_ingredienti.csv');
+      await assets.loadString('assets/seed_ingredienti.csv');
 
   final catalog = await (db.select(db.ingredients)
         ..where((i) => i.householdId.equals(householdId)))
@@ -346,9 +394,11 @@ Future<RecipeImportResult> _applyPlan(
 
 
 /// Fire-and-forget wrapper for the startup chain: logs a bad batch instead of
-/// killing the launch. The batch ships with the app and is guarded by
-/// `seed_integrity_test`, so an exception here means a broken release — loud in
-/// the console and in tests, but never a blank screen for the user.
+/// killing the launch. A build without a batch is a logged no-op
+/// ([RecipeImportResult.noBatch]). A batch that is bundled is guarded by
+/// `seed_integrity_test` when present locally, so an exception here means a
+/// broken release — loud in the console and in tests, but never a blank screen
+/// for the user.
 Future<void> importRecipesSafely(AppDatabase db, String householdId) async {
   final sw = Stopwatch()..start();
   try {

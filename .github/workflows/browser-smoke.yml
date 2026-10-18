@@ -104,7 +104,11 @@ jobs:
           path: |
             test/browser/playwright-report/
             test/browser/results.json
-          retention-days: 14
+          # Short on purpose: the traces carry a live session (access + refresh
+          # token) of the run's QA anonymous user, and in a public repository
+          # any GitHub user can download an artifact. Long enough to debug a
+          # red run, short enough not to leave sessions lying around.
+          retention-days: 3
           if-no-files-found: ignore
 
       # ────────────────────────────────────────────────────────── housekeeping

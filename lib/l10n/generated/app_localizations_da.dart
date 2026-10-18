@@ -142,6 +142,10 @@ class AppLocalizationsDa extends AppLocalizations {
       'Ingen nye opskrifter: de er alle i kataloget i forvejen.';
 
   @override
+  String get settingsReimportNoBatch =>
+      'Denne build indeholder ingen opskriftspakke: der er intet at importere.';
+
+  @override
   String get settingsReimportError =>
       'Import mislykkedes. Se konsollen for detaljer.';
 

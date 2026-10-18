@@ -63,8 +63,8 @@
    - **troubleshooting**: the hard-won pitfalls already recorded in `CLAUDE.md`.
 3. **Translate to English** every project document currently in Italian: requirements, flow map, ADR, browser test suite, and the Italian parts of `CLAUDE.md`, plus any other Italian Markdown in the repo. Keep content and IDs (FR-, BT-, SM-, ADR numbers) unchanged; don't "improve" content while translating.
 4. **Archive**: move phase artifacts (dev prompts, PoC and batch reports, addenda superseded by the consolidated requirements, QA plans, design brief drafts) into `docs/archive/`, with a short index explaining what they are. The repo root keeps only what a visitor needs.
-5. **`LICENSE`**: MIT, with the copyright holder name supplied by the product owner. In the README, add a note that third-party recipe content is **not** included and **not** covered by the license, and that site names belong to their owners.
-6. **`docs/HOW_IT_WAS_BUILT.md`**: the product owner provides the draft. Your job is a **factual accuracy review** against the repo (dates, numbers, mechanisms), not rewriting the voice.
+5. **`LICENSE`**: MIT, `Copyright (c) 2026 Francesco Zaccaria`. In the README, add a note that third-party recipe content is **not** included and **not** covered by the license, and that site names belong to their owners.
+6. **`docs/HOW_IT_WAS_BUILT.md`**: a draft is already in place. Your job is a **factual accuracy review** against the repo (dates, numbers, mechanisms, migration and test counts): fix facts, and flag anything you can't verify. Don't rewrite the voice or the opinions.
 
 ## Phase 4 — Fresh-deploy validation — **STOP for the product owner**
 

@@ -141,6 +141,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No new recipes: they are all in the catalog already.';
 
   @override
+  String get settingsReimportNoBatch =>
+      'This build includes no recipe batch: there is nothing to import.';
+
+  @override
   String get settingsReimportError =>
       'Import failed. Check the console for details.';
 

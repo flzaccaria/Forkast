@@ -352,6 +352,12 @@ abstract class AppLocalizations {
   /// **'Nessuna ricetta nuova: sono già tutte in catalogo.'**
   String get settingsReimportNothing;
 
+  /// No description provided for @settingsReimportNoBatch.
+  ///
+  /// In it, this message translates to:
+  /// **'Questa build non include un pacchetto di ricette: non c’è nulla da importare.'**
+  String get settingsReimportNoBatch;
+
   /// No description provided for @settingsReimportError.
   ///
   /// In it, this message translates to:

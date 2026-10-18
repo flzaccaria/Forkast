@@ -4,6 +4,7 @@ import {
   ModalitaSeed,
   descriviBatch,
   filtraCsv,
+  isRecipeBatchCsv,
   modalitaSeed,
   ricetteSenzaIngredienti,
   scegliRicette,
@@ -39,7 +40,8 @@ const RE_CSV_INGREDIENTI = /\/assets\/import_ricette_ingredienti\.csv(\?.*)?$/;
 const URL_CSV_RICETTE = new URL('assets/assets/import_ricette.csv', APP_URL).href;
 
 interface StatoBatch {
-  batch: Promise<BatchRicette>;
+  /** Null when the deploy ships without a recipe batch. */
+  batch: Promise<BatchRicette | null>;
   /** Incoerenze del campione viste dalle route: le riporta `waitForRecipeImport`. */
   problemi: string[];
 }
@@ -55,10 +57,16 @@ function statoBatch(context: BrowserContext): StatoBatch {
   if (!stato) {
     const batch = (async () => {
       const r = await context.request.get(URL_CSV_RICETTE);
+      const testo = r.ok() ? await r.text() : '';
+      // No batch in the build (see isRecipeBatchCsv): the app sees none in
+      // its asset manifest and never requests the CSV.
+      if (r.status() === 404 || (r.ok() && !isRecipeBatchCsv(testo))) {
+        return null;
+      }
       if (!r.ok()) {
         throw new Error(`${URL_CSV_RICETTE}: HTTP ${r.status()}`);
       }
-      return scegliRicette(await r.text(), MODALITA_SEED);
+      return scegliRicette(testo, MODALITA_SEED);
     })();
     stato = { batch, problemi: [] };
     statoPerContext.set(context, stato);
@@ -79,6 +87,10 @@ async function serviFiltrato(
 ): Promise<void> {
   try {
     const batch = await stato.batch;
+    if (batch === null) {
+      await route.continue();
+      return;
+    }
     const resp = await route.fetch();
     if (!resp.ok()) {
       await route.fulfill({ response: resp });
@@ -115,7 +127,7 @@ async function installaCampione(context: BrowserContext): Promise<void> {
   if (MODALITA_SEED !== 'campione') return;
   await context.route(RE_CSV_RICETTE, (route) => serviFiltrato(route, stato));
   await context.route(RE_CSV_INGREDIENTI, (route) =>
-    serviFiltrato(route, stato, (testo, batch) => {
+    serviFiltrato(route, stato, (testo, batch: BatchRicette) => {
       const orfane = ricetteSenzaIngredienti(testo, batch.seedKeys);
       if (orfane.length > 0) {
         stato.problemi.push(
@@ -295,6 +307,8 @@ export async function waitForFirstSync(page: Page, timeout = 90_000) {
 export async function waitForRecipeImport(page: Page, timeout = 420_000) {
   const stato = statoBatch(page.context());
   const batch = await stato.batch;
+  // A deploy without a batch imports nothing, so there is nothing to wait for.
+  if (batch === null) return;
   const ultima = batch.ultima;
   await goToTab(page, 'Piatti');
   // Le ricette importate stanno in "Tutti": "Miei", il default (FR-41), le

@@ -122,13 +122,18 @@ void main() {
     });
   });
 
-  // Every repository read, on the shipped batch (~4k dishes, ~42k
-  // dish_ingredient rows) plus some months of plans and a list. No read may
-  // SCAN dish_ingredient: it is ~90% of the rows, and on the web a scan of it
-  // costs hundreds of milliseconds of SQLite worker — per run, and watched
-  // queries re-run on every write. A new query that trips this needs a WHERE
-  // or a correlated subquery on an indexed column (see `watchAllWithUsage`).
-  group('no repository read scans dish_ingredient (shipped batch)', () {
+  // Every repository read, on the seeded catalog, the family dishes and the
+  // synthetic recipe batch (test/fixtures/recipe_batch), plus some months of
+  // plans and a list. No read may SCAN dish_ingredient: with a real batch it is
+  // ~90% of the rows (~42k of them), and on the web a scan of it costs hundreds
+  // of milliseconds of SQLite worker — per run, and watched queries re-run on
+  // every write. A new query that trips this needs a WHERE or a correlated
+  // subquery on an indexed column (see `watchAllWithUsage`).
+  //
+  // A small dataset is enough: nothing here runs ANALYZE, so SQLite has no
+  // statistics and picks the same plan whatever the row count. What decides
+  // the plan is the PowerSync shape (views over JSON, expression indexes).
+  group('no repository read scans dish_ingredient', () {
     late AppDatabase db;
     late SelectLog log;
     const hh = 'hh-batch';
@@ -154,8 +159,9 @@ void main() {
           mappingCsvOverride:
               read('assets/seed_piatti_ingredienti_template.csv'));
       await importRecipesFromCsv(db, hh,
-          recipesCsvOverride: read('assets/import_ricette.csv'),
-          ingredientsCsvOverride: read('assets/import_ricette_ingredienti.csv'),
+          recipesCsvOverride: read('test/fixtures/recipe_batch/import_ricette.csv'),
+          ingredientsCsvOverride:
+              read('test/fixtures/recipe_batch/import_ricette_ingredienti.csv'),
           catalogCsvOverride: read('assets/seed_ingredienti.csv'));
 
       // Some months of history plus this week and the next, 1-2 dishes a night.

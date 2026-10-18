@@ -136,8 +136,12 @@ BT-72 ("Aggiungi a Home"), BT-202 (cambio giorno a mezzanotte, richiede di manip
 HTTP di BT-55…60b (già coperti a livello Postgres da `supabase/tests/`) e l'**import ricette da CSV**
 (BT-235…242): BT-236 richiede due dispositivi abbinati e più riavvii, BT-241/242 vogliono un profilo pulito e
 il tempo di un import completo — tutte cose fuori dalla portata dello smoke set, che deve restare di ~5 minuti.
-Il meccanismo è comunque coperto a livello unit (`test/data/import_recipes_test.dart`, che importa **l'intero
-batch spedito** in un database) e i CSV committati sono validati da `seed_integrity_test`.
+Il meccanismo è comunque coperto a livello unit (`test/data/import_recipes_test.dart`, che importa in un
+database il **batch sintetico** committato in `test/fixtures/recipe_batch/` e, se presente in locale, anche un
+batch vero) e gli stessi CSV sono validati da `seed_integrity_test`. Dal 17/10/2026 il batch generato **non è più
+nel repository** (contenuto di siti terzi, ognuno genera il proprio con `tool/recipe_import.dart`): una build fatta
+dal repository non ne contiene, l'import all'avvio è un no-op e lo smoke set salta il gate `waitForRecipeImport`
+(se ne accorge perché l'URL del CSV restituisce `index.html`).
 
 ---
 
@@ -424,6 +428,10 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 
 ## Sorgente ricetta e import CSV (Addendum import ricette, FR-35/36)
 
+> BT-235…242 e BT-297…303 valgono solo per una build che **include** un batch ricette in `assets/`: dal
+> 17/10/2026 il batch non è nel repository, quindi una build fatta dal repository (CI compresa) non ne ha e
+> quei casi non si applicano. Per una build senza batch vale BT-329.
+
 | ID | Pri | Passi | Atteso | Previene |
 | --- | --- | --- | --- | --- |
 | BT-230 | 🟡 | Editor piatto → compila "Sorgente" con `Giallo Zafferano` → salva → riapri il piatto | Il campo mostra `GialloZafferano` (label curata) e nel foglio filtri del catalogo, sezione "Sorgente", c'è il chip `GialloZafferano` con l'icona libro. La **riga** del catalogo non mostra la sorgente (FR-39) | FR-35: `recipe_source` non persistito / migration `00025` non applicata |
@@ -439,6 +447,8 @@ introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere
 | BT-238 | 🟡 | Se il batch cita un ingrediente nuovo, apri Ingredienti dopo l'import | L'ingrediente esiste **una sola volta**, con reparto e unità dal seed (non "Senza reparto", non unità libera) | FR-36: creazione ingredienti mancanti, idempotente per `seed_key` |
 | BT-239 | 🟡 | Rinomina una ricetta importata → riavvia l'app | Il nome modificato **resta** (l'import non sovrascrive una riga esistente) | FR-36(e): piatti importati normali ed editabili |
 | BT-240 | ⚪ | Build con un batch volutamente rotto (unità fuori enum o `dosi_per=0`) → avvia | L'app **parte normalmente**; in console compare "Import ricette non valido" con l'elenco dei problemi e **nessuna** riga scritta | FR-36: errore esplicito, validazione prima della transazione, import non fatale all'avvio |
+| BT-329 | 🟡 | Build fatta dal repository (**senza** batch in `assets/`), build `--profile` → primo avvio su profilo pulito → console; poi Impostazioni → Manutenzione → «Rilancia import ricette» | In console `importRecipes: RecipeImportResult(no recipe batch bundled in this build)`; nessun errore, catalogo e piatti di famiglia seedati come sempre. Lo SnackBar dice «Questa build non include un pacchetto di ricette», **non** «Import non riuscito». In Network **nessuna** richiesta a `assets/assets/import_ricette.csv` | Batch tolto dal repository (17/10/2026): l'assenza va letta dall'`AssetManifest`, non da un caricamento fallito — sul Worker un asset mancante risponde `index.html` con 200 (`not_found_handling = "single-page-application"`), e il CSV «caricato» sarebbe HTML |
+| BT-330 | ⚪ | Deploy da zero **senza dati veri**: copia `test/fixtures/recipe_batch/*.csv` in `assets/` → build → primo avvio → Piatti → vista **Tutti** | Compaiono le **8** ricette «(esempio)» con portata e chip sorgente `Esempio` nel foglio filtri; «Risotto al limone (esempio)» ha 320 g di riso (480 g per 6 → base 4). Mai su un'istanza con household veri: le ricette verrebbero importate lì | Percorso dell'import su una build reale con il batch sintetico (fase 4 del rilascio): prova che il formato del fixture è quello dell'app |
 | BT-316 | 🟡 | Dopo il deploy della migration `00030`: Piatti → vista **Tutti** → filtri → sezione "Sorgente"; poi seleziona **Valdemarsro** → Conferma. Ripeti sul secondo dispositivo | Nella sezione c'è un solo chip **Valdemarsro**: spariti "Familieliv Paa Budget", "Valdemarsro D" e "Valdemarsro Dk". I piatti che li avevano compaiono sotto Valdemarsro su **entrambi** i dispositivi (l'UPDATE arriva in sync-down), e quelli creati a mano restano in "Miei" | Migration `00030` (10/10/2026): sorgenti digitate a mano che spezzavano la stessa fonte in quattro chip. `recipeSourceKey` piega su una chiave nota solo la forma senza trattini, non un dominio (`valdemarsro.dk` → `valdemarsro-dk`) né il nome di una rubrica |
 
 ## Import da altre fonti (Addendum v0.9, FR-37)
