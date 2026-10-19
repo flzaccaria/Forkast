@@ -121,7 +121,7 @@ flutter build web \
 ### Deploy to Cloudflare (Workers, not Pages)
 
 The web build is served by a **Cloudflare Worker** (`worker/index.js`,
-`wrangler.toml`) at a `*.workers.dev` URL (current: `https://forkast.your-subdomain.workers.dev`)
+`wrangler.toml`) at a `*.workers.dev` URL (`https://forkast.<your-subdomain>.workers.dev`)
 — **not** Cloudflare Pages / plain static hosting. The Worker is load-bearing: it
 injects the **cross-origin isolation** headers `Cross-Origin-Opener-Policy: same-origin`
 and `Cross-Origin-Embedder-Policy: credentialless` (plus CORP and the P2.2 security

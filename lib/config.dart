@@ -1,10 +1,11 @@
 /// Configurazione iniettata a compile-time via --dart-define.
 ///
-/// Esempio:
-///   flutter run \
-///     --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
-///     --dart-define=SUPABASE_ANON_KEY=eyJ... \
-///     --dart-define=POWERSYNC_URL=https://xxxx.powersync.journeyapps.com
+/// Copy `env.example.json` to `env.json` (git-ignored), fill it in, then:
+///   flutter run --dart-define-from-file=env.json
+///
+/// `SUPABASE_ANON_KEY` keeps its historical name but takes the publishable key
+/// (`sb_publishable_…`): the legacy JWT-based `anon` key is disabled on the
+/// owner's project (18/10/2026) and should not be used on a new one.
 class AppConfig {
   static const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');

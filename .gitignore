@@ -48,6 +48,7 @@ app.*.map.json
 # Secrets / local config — never commit (P3.2)
 env.json
 env.*.json
+!env.example.json
 .env
 .env.*
 .dev.vars
@@ -56,7 +57,12 @@ env.*.json
 # Supabase CLI local dev state (see supabase/config.toml, CLAUDE.md "Test
 # RLS") — ephemeral, machine-specific, never commit.
 supabase/.branches/
-supabase/.temp/test-results/
+# All of .temp, not just test-results: `supabase link` writes the linked
+# project's ref, org id and pooler host here (instance-specific).
+supabase/.temp/
+
+# Claude Code per-user settings (permission allowlists, local paths).
+.claude/settings.local.json
 
 # Crawler FR-37 (tool/recipe_crawl.dart): pagine grezze scaricate, sitemap e
 # dump normalizzati. Contenuto di siti terzi — non si committa mai.

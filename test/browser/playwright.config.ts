@@ -1,4 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import { requiredAppUrl } from './fixtures/target';
+
+const APP_URL = requiredAppUrl(process.env.FORKAST_URL);
 
 /**
  * Config della browser test suite di Forkast.
@@ -46,7 +49,7 @@ export default defineConfig({
   ],
 
   use: {
-    baseURL: process.env.FORKAST_URL ?? 'https://forkast.your-subdomain.workers.dev/',
+    baseURL: APP_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

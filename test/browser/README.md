@@ -123,9 +123,12 @@ cd test/browser
 npm install
 npx playwright install chromium
 
-npm test                    # produzione, batch ricette a campione
+# FORKAST_URL è obbligatorio: il deploy da testare (la TUA istanza — ogni run
+# crea un household sul progetto Supabase dietro quell'URL). Senza, la suite
+# non parte e lo dice.
+export FORKAST_URL=https://forkast.<subdomain>.workers.dev/
+npm test                    # batch ricette a campione (se il deploy ne ha uno)
 FORKAST_SEED=completo npm test   # batch ricette completo: volume reale
-FORKAST_URL=https://staging.example.workers.dev/ npm test
 npm run test:headed         # per vedere cosa succede
 npm run report              # report HTML
 node report.mjs > smoke.md  # markdown da incollare nella checklist

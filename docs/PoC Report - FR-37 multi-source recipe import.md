@@ -34,7 +34,7 @@
 4. **Cumin.** The GZ mapping aliases `Cumino → Curry`, i.e. a different product. The Danish mapping instead proposes a new catalog entry **Cumino** (*Spidskommen*). If you accept it, should the GZ alias be corrected too? That would only affect future re-generations: already-shipped GZ recipes keep *Curry* unless a data migration fixes them.
 5. **Kale.** "Grønkål" gets a new entry **Cavolo riccio** (*Kale*, *Grønkål*). The alternative is to alias it to the existing *Cavolo nero* (*Sortkål*), which is a different product on Danish shelves.
 6. **Approximate "same purchase" aliases**, all following GZ precedents or stated reasons: *Pastaost* → Parmigiano Reggiano (as `Formaggio grattugiato`), *Bacontern* → Pancetta (as `Bacon`), *hakket svinekød* → Carne macinata mista, which Danish users see as "Blandingsfars" (as `Macinato di maiale`), *Mælkesauce* → Besciamella, *hvid peber* → Pepe nero (as `Pepe bianco`). Ground coriander folds into the fresh-coriander entry (as `Timo secco → Timo`, `Zenzero in polvere → Zenzero`). Accept these as the rule, or ask for separate entries?
-7. **The real GZ regression check.** Please point me to the GialloZafferano dump directory (the generator's default, `C:\Users\flzac\Projects\GialloZafferano\Recipes`, does not exist here) or run the three commands in §6 where the dumps are.
+7. **The real GZ regression check.** Please point me to the GialloZafferano dump directory (the generator's default local directory does not exist here) or run the three commands in §6 where the dumps are.
 
 ---
 

@@ -9,6 +9,7 @@ import {
   ricetteSenzaIngredienti,
   scegliRicette,
 } from './campione';
+import { requiredAppUrl } from './target';
 
 /**
  * Helper di sessione per la browser test suite di Forkast.
@@ -24,8 +25,7 @@ import {
  * vogliono osservare.
  */
 
-export const APP_URL =
-  process.env.FORKAST_URL ?? 'https://forkast.your-subdomain.workers.dev/';
+export const APP_URL = requiredAppUrl(process.env.FORKAST_URL);
 
 /**
  * Volume del batch ricette per questo run: `FORKAST_SEED=campione` (default)

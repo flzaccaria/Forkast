@@ -47,6 +47,16 @@ import 'resolver.dart';
 
 void runGenerator(List<String> args) {
   final opts = GeneratorOptions.parse(args);
+  if (opts.sources.isEmpty) {
+    stderr.writeln('Missing --source <dir>: a directory of normalized recipe '
+        'dumps (e.g. tool/.cache/dumps/<site>, written by '
+        'tool/recipe_crawl.dart). Repeat --source for several sources.\n'
+        'Usage: dart run tool/recipe_import.dart --source <dir> '
+        '[--source <dir>]... [--report-only] [--apply] '
+        '[--max-per-portata N] [--report-md <file>]');
+    exitCode = 64; // EX_USAGE
+    return;
+  }
 
   final recipes = <Map<String, dynamic>>[];
   for (final s in opts.sources) {
@@ -208,9 +218,6 @@ class GeneratorOptions {
         case '--report-md':
           reportMd = args[++i];
       }
-    }
-    if (sources.isEmpty) {
-      sources.add(r'C:\Users\flzac\Projects\GialloZafferano\Recipes');
     }
     return GeneratorOptions(sources, apply, reportOnly, maxPerPortata, reportMd);
   }

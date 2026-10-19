@@ -63,7 +63,9 @@ const icon = (r) =>
 const passed = rows.filter((r) => r.ok && r.status !== 'skipped').length;
 const failed = rows.filter((r) => !r.ok && r.status !== 'skipped').length;
 
-const url = process.env.FORKAST_URL ?? 'https://forkast.your-subdomain.workers.dev/';
+// The run's target; the report only describes it, so a missing value is "n/d"
+// (the tests themselves refuse to start without it, see fixtures/target.ts).
+const url = (process.env.FORKAST_URL ?? '').trim() || 'n/d';
 const build = process.env.FORKAST_BUILD ?? process.env.GITHUB_SHA?.slice(0, 7) ?? 'n/d';
 const when = new Date().toISOString().slice(0, 16).replace('T', ' ');
 // Stessa lettura di `modalitaSeed()` in fixtures/campione.ts (vuoto = campione).
@@ -81,6 +83,7 @@ const seed =
 // Unknown (null) when the target can't be reached from here.
 let deployHasBatch = null;
 try {
+  if (url === 'n/d') throw new Error('no target');
   const r = await fetch(new URL('assets/assets/import_ricette.csv', url));
   const text = r.ok ? await r.text() : '';
   deployHasBatch = r.ok && (text.split('\n')[0] ?? '').trim().startsWith('seed_key,');

@@ -23,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "URL da testare (default: produzione)"
+        description: "URL da testare (vuoto = variabile di repository FORKAST_URL)"
         required: false
-        default: "https://forkast.your-subdomain.workers.dev/"
+        default: ""
       cleanup:
         description: "Rimuovi gli household di QA orfani a fine run"
         type: boolean
@@ -39,9 +39,19 @@ on:
         options: [predefinito, campione, completo]
 
 jobs:
+  # No target configured (a fork, or FORKAST_URL not set yet): say so instead of
+  # skipping in silence. The smoke job below needs a URL to test.
+  no-target:
+    if: ${{ !(inputs.url || vars.FORKAST_URL) }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo "::notice::Smoke set skipped — set the repository variable FORKAST_URL to your deployed Worker URL (Settings → Secrets and variables → Actions → Variables), or pass the url input."
+
   smoke:
-    # Su workflow_run gira solo se il deploy è andato a buon fine.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # Su workflow_run gira solo se il deploy è andato a buon fine, e solo con
+    # un target configurato (vedi no-target).
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') && (inputs.url || vars.FORKAST_URL) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,7 +63,11 @@ jobs:
     # divergere lì significa un report che dichiara un target diverso da quello
     # davvero testato.
     env:
-      FORKAST_URL: ${{ inputs.url || 'https://forkast.your-subdomain.workers.dev/' }}
+      # Your deployed Worker (e.g. https://forkast.<subdomain>.workers.dev/), from
+      # the repository variable FORKAST_URL (Settings → Secrets and variables →
+      # Actions → Variables). Never hardcoded: a fork would otherwise test, and
+      # create QA households on, someone else's instance.
+      FORKAST_URL: ${{ inputs.url || vars.FORKAST_URL }}
       FORKAST_BUILD: ${{ github.event.workflow_run.head_sha || github.sha }}
       # Volume del batch ricette (test/browser/fixtures/campione.ts). Il batch
       # completo per ogni run esauriva la quota del piano Free di PowerSync, quindi

@@ -2,8 +2,6 @@
 
 Weekly dinner planning and shopping-list app for a household. Built **local-first**, so it stays fully usable offline (e.g. in the supermarket) and syncs across devices in the background.
 
-**Live:** https://forkast.your-subdomain.workers.dev
-
 [![db-tests](https://github.com/flzaccaria/Forkast/actions/workflows/db-tests.yml/badge.svg)](https://github.com/flzaccaria/Forkast/actions/workflows/db-tests.yml)
 [![deploy](https://github.com/flzaccaria/Forkast/actions/workflows/deploy.yml/badge.svg)](https://github.com/flzaccaria/Forkast/actions/workflows/deploy.yml)
 
