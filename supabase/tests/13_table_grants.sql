@@ -1,0 +1,56 @@
+-- Group 13 — table grants for the app's role (migration 00032).
+--
+-- Supabase no longer grants new tables in `public` to the API roles (new
+-- projects since 30/05/2026, new tables of existing projects from 30/10/2026).
+-- A table without its GRANT to `authenticated` refuses every app write with
+-- 42501, which the upload connector treats as permanent and skips: the rows
+-- vanish at the next sync with no error on screen. The privilege check runs
+-- before RLS, so policies alone prove nothing about it.
+--
+-- seed.sql deliberately grants `authenticated` nothing, so what is checked here
+-- is what the migrations give a real project. Read straight from the catalog,
+-- not from tests.household_tables(): it must fail the day a migration adds a
+-- table and forgets the GRANT, whether or not anyone added it to the fixtures.
+-- A new deny-all table (server-only, like the pairing ones) is an explicit
+-- exclusion: add it to both lists below.
+--
+-- Privileges are checked by OID, never by name: the planner may evaluate
+-- has_table_privilege() before the schema filter, and a name built for a
+-- pg_catalog table ("public.pg_statistic") raises instead of returning false.
+
+BEGIN;
+SELECT plan(3);
+
+-- Meta: the catalog query sees the tables at all (a wrong schema or an empty
+-- result would make the next check pass vacuously).
+SELECT cmp_ok(
+    (SELECT count(*)::int FROM pg_class
+      WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')),
+    '>=', 19,
+    'meta: the public schema holds the 17 synced tables + the 2 pairing tables'
+);
+
+SELECT is_empty(
+    $$ SELECT c.relname::text FROM pg_class c
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+         AND c.relname NOT IN ('pairing_code', 'pairing_attempt')
+         AND NOT (    has_table_privilege('authenticated', c.oid, 'SELECT')
+                  AND has_table_privilege('authenticated', c.oid, 'INSERT')
+                  AND has_table_privilege('authenticated', c.oid, 'UPDATE')
+                  AND has_table_privilege('authenticated', c.oid, 'DELETE')) $$,
+    'every public table except the pairing ones grants SELECT/INSERT/UPDATE/DELETE to authenticated'
+);
+
+SELECT is_empty(
+    $$ SELECT c.relname::text FROM pg_class c
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+         AND c.relname IN ('pairing_code', 'pairing_attempt')
+         AND (   has_table_privilege('authenticated', c.oid, 'SELECT')
+              OR has_table_privilege('authenticated', c.oid, 'INSERT')
+              OR has_table_privilege('authenticated', c.oid, 'UPDATE')
+              OR has_table_privilege('authenticated', c.oid, 'DELETE')) $$,
+    'pairing_code and pairing_attempt grant nothing to authenticated (deny-all, 00015/00017)'
+);
+
+SELECT * FROM finish();
+ROLLBACK;

@@ -4,6 +4,10 @@
 > **shared JWT secret (HS256)** mechanism as deprecated. This is a
 > **configuration** migration (Supabase dashboard + PowerSync instance):
 > it **requires no changes to the app code**. To be done before release.
+>
+> **Status:** done on the owner's project on 18/10/2026 (`CLAUDE.md`, P1.2). New Supabase projects already start on
+> asymmetric keys; for a new deployment follow [`DEPLOY.md`](DEPLOY.md) §2.2 and §3.4. This guide remains for projects
+> that still sign with the legacy secret.
 
 ## Why
 
@@ -11,7 +15,7 @@
   whoever holds the secret can both sign and verify tokens.
 - The new mechanism uses **asymmetric keys (ES256)**: Supabase signs with the
   private key; anyone verifies with the **public key** exposed via the
-  **JWKS** endpoint (`https://<project-ref>.supabase.co/auth/v1/jwks`). No
+  **JWKS** endpoint (`https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json`). No
   secret to share with PowerSync.
 - Since **October 1, 2025** new Supabase projects use asymmetric JWTs by
   default; existing projects migrate whenever they want. The two systems can

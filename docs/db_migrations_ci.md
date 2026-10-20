@@ -14,7 +14,7 @@ database, so it needs credentials — and a careful one-time setup.
 ## ⚠️ Why you can't just enable it
 
 The Forkast Supabase project was set up **by hand**: every migration was pasted
-into the dashboard SQL Editor (see `docs/setup.md`). The CLI's migration-history
+into the dashboard SQL Editor (the original setup guide did it that way). The CLI's migration-history
 table on the remote (`supabase_migrations.schema_migrations`) is therefore
 **empty** — the remote has the schema but no record of *which* migrations
 produced it.

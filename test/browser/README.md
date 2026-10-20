@@ -1,439 +1,453 @@
-# Smoke set automatizzato
+# Automated smoke set
 
-Automazione dei casi **SM-1 … SM-16** di `docs/Forkast_Browser_Test_Suite.md`.
-La checklist manuale resta la fonte di verità: qui c'è la parte che conviene far
-girare da sola a ogni deploy.
+Automation of cases **SM-1 … SM-16** of `docs/Forkast_Browser_Test_Suite.md`.
+The manual checklist remains the source of truth: here is the part worth
+running on its own at every deploy.
 
-Due file di test, in ordine di esecuzione (`workers: 1`, niente parallelismo):
+Two test files, in execution order (`workers: 1`, no parallelism):
 
-- **`smoke.spec.ts`** — SM-1…SM-14 + BT-06/07/08, una sessione singola.
-- **`pairing.spec.ts`** — SM-15/SM-16 (04/08/2026): **due browser context**
-  nella stessa run = due device veri. A fa bootstrap e genera il codice, B lo
-  redime via deep-link `?code=`, poi si verifica la propagazione dei dati nei
-  due sensi **senza mai ricaricare la pagina** (il reload maschererebbe il
-  bridge PowerSync→drift muto — il "devo refreshare per vederlo"). Automatizza
-  BT-53/53b/53c/53d/53e/54, cioè l'intera classe dell'incidente del 04/08:
-  pairing rotto dal v0.7.1, coda avvelenata post-pairing, livelock del
-  ri-seed, reattività cross-device. L'household appaiato che lascia ha 2
-  membership + marker `[QA]`: `scripts/cleanup_qa_households.sql` lo accetta
-  (predicato "≤ 2 membership", alzato apposta).
+- **`smoke.spec.ts`** — SM-1…SM-14 + BT-06/07/08, a single session.
+- **`pairing.spec.ts`** — SM-15/SM-16 (04/08/2026): **two browser contexts**
+  in the same run = two real devices. A bootstraps and generates the code, B
+  redeems it via the `?code=` deep-link, then data propagation is verified in
+  both directions **without ever reloading the page** (the reload would mask a
+  mute PowerSync→drift bridge — the "devo refreshare per vederlo" ("I have to
+  refresh to see it")). It automates BT-53/53b/53c/53d/53e/54, i.e. the whole
+  class of the 04/08 incident: pairing broken since v0.7.1, poisoned
+  post-pairing queue, re-seed livelock, cross-device reactivity. The paired
+  household it leaves behind has 2 memberships + the `[QA]` marker:
+  `scripts/cleanup_qa_households.sql` accepts it (predicate "≤ 2 memberships",
+  raised on purpose).
 
-> **Stato al 29/09/2026: SM-15 e SM-16 verdi** (4,8 min in tutto, run
-> locale contro l'app pubblicata). Da agosto SM-16 cadeva su due cose che
-> non erano la reattività: un **selettore** (`attendiDownloadFermo` cercava un
-> nodo che *cominciasse* per "Download", ma dal 10/08 Flutter fonde le righe
-> del pannello Sincronizzazione in un unico `group`) e il **primo avvio da ~5
-> minuti**, che era quasi tutto una query del catalogo Ingredienti (LEFT JOIN
-> che non poteva usare l'indice di PowerSync — vedi CLAUDE.md). La nota qui
-> sotto resta come storia del caso.
+> **Status as of 29/09/2026: SM-15 and SM-16 green** (4.8 min in all, local
+> run against the published app). Since August SM-16 had been failing on two
+> things that were not reactivity: a **selector** (`attendiDownloadFermo` looked
+> for a node that *started* with "Download", but since 10/08 Flutter merges the
+> rows of the Sincronizzazione (Sync) panel into a single `group`) and the
+> **~5-minute first launch**, which was almost entirely one query of the
+> Ingredienti (Ingredients) catalog (a LEFT JOIN that could not use the
+> PowerSync index — see CLAUDE.md). The note below stays as the case's history.
 >
-> **Stato al 04/08/2026**: **SM-15 verde** e stabile (~50 s, otto run
-> consecutivi). **SM-16 ancora rosso**: è la riproduzione di un problema
-> aperto — una modifica fatta su un device non compare sull'altro senza
-> ricaricare la pagina. Una causa è stata trovata e corretta (il throttle del
-> fallback in `database.dart` *scartava* le notifiche invece di rimandarle) e
-> una causa auto-inflitta è stata rimossa (`DELETE FROM ps_crud` al pairing,
-> che lascia il client PowerSync a non applicare più checkpoint), ma il caso
-> non è ancora verde: va rieseguito sulla build senza purge e, soprattutto,
-> **verificato su due telefoni veri** — dove non ci sono due import da 30k
-> righe che si contendono la macchina. Non silenziare il caso: è l'unica
-> copertura automatica di quel comportamento.
+> **Status as of 04/08/2026**: **SM-15 green** and stable (~50 s, eight
+> consecutive runs). **SM-16 still red**: it is the reproduction of an open
+> problem — a change made on one device does not appear on the other without
+> reloading the page. One cause was found and fixed (the throttle of the
+> fallback in `database.dart` *discarded* notifications instead of deferring
+> them) and a self-inflicted cause was removed (`DELETE FROM ps_crud` at
+> pairing, which leaves the PowerSync client no longer applying checkpoints),
+> but the case is not green yet: it must be re-run on the build without the
+> purge and, above all, **verified on two real phones** — where there aren't
+> two 30k-row imports competing for the machine. Do not silence the case: it is
+> the only automated coverage of that behavior.
 >
-> **Aggiornamento 05/08/2026**: il rosso della sera del 04/08 ("Curcuma mai
-> arrivata, dopo il reload non c'è → bug di SCRITTURA/SYNC") era un **verdetto
-> falso del test, non un bug dell'app**: il gate `attendiCodaVuota`
-> false-passava e l'ingrediente era semplicemente in coda dietro ~30k righe
-> dell'import FR-36. Ci sono voluti **due giri** per toglierlo di mezzo, e
-> valgono entrambi come lezione:
+> **Update 05/08/2026**: the red of the evening of 04/08 ("Curcuma mai
+> arrivata, dopo il reload non c'è → bug di SCRITTURA/SYNC", i.e. "Curcuma
+> never arrived, it's not there after the reload → WRITE/SYNC bug") was a
+> **false verdict of the test, not an app bug**: the `attendiCodaVuota` gate
+> false-passed and the ingredient was simply queued behind ~30k rows of the
+> FR-36 import. It took **two rounds** to get it out of the way, and both count
+> as lessons:
 >
-> 1. Il gate filtrava i nodi con `hasText: /Upload/` e faceva
->    `.toContain('Inattivo')` sul join. I contenitori `flt-semantics`
->    concatenano l'intera schermata, quindi il match scattava sull'"Inattivo"
->    della riga **Download** con l'upload ancora "In corso…". Nello stesso run
->    `statoSync` tornava sempre `[]`, perché cercava foglie `^Inattivo$` che
->    non esistono: le ListTile fondono titolo e valore in un nodo unico
->    ("Upload\nInattivo"). Corretti entrambi — ma il caso è restato rosso.
-> 2. Letta **correttamente**, la riga Upload lampeggia comunque su "Inattivo"
->    tra un batch HTTP e l'altro: il gate passava nella pausa, e una riconferma
->    a 4 s non bastava a vederlo. La diagnosi arricchita (stato sync del
->    **mittente**, non solo di chi legge) l'ha fotografato: al fallimento A
->    aveva Upload **In corso…** e B Upload Inattivo — cioè chi legge stava
->    benissimo e chi scrive non aveva ancora spedito.
+> 1. The gate filtered nodes with `hasText: /Upload/` and did
+>    `.toContain('Inattivo')` on the join. The `flt-semantics` containers
+>    concatenate the entire screen, so the match fired on the "Inattivo" (Idle)
+>    of the **Download** row with the upload still "In corso…" (In progress…).
+>    In the same run `statoSync` always returned `[]`, because it looked for
+>    `^Inattivo$` leaves that don't exist: the ListTiles merge title and value
+>    into a single node ("Upload\nInattivo"). Both fixed — but the case stayed
+>    red.
+> 2. Read **correctly**, the Upload row still flickers to "Inattivo" between
+>    one HTTP batch and the next: the gate passed in the pause, and a
+>    re-confirmation after 4 s wasn't enough to see it. The enriched diagnosis
+>    (sync status of the **sender**, not only of the reader) captured it: at
+>    the failure A had Upload **In corso…** and B Upload Inattivo — i.e. the
+>    reader was perfectly fine and the writer hadn't sent yet.
 >
-> **Il flag `uploading` dell'SDK descrive il singolo batch, non la coda**: come
-> oracolo di "ho finito di caricare" non è affidabile, e il pannello
-> Sincronizzazione non va usato come gate. Oggi `attendiCodaVuota` misura la
-> **rete** — nessuna scrittura REST (`POST`/`PATCH`/`DELETE` su `/rest/v1/`)
-> per 30 s consecutivi, letta dalle response che il fixture già registra per
-> context. Il pannello resta solo come diagnostica nel messaggio d'errore.
+> **The SDK's `uploading` flag describes the single batch, not the queue**: as
+> an oracle of "I've finished uploading" it is not reliable, and the
+> Sincronizzazione panel must not be used as a gate. Today `attendiCodaVuota`
+> measures the **network** — no REST write (`POST`/`PATCH`/`DELETE` on
+> `/rest/v1/`) for 30 consecutive s, read from the responses the fixture already
+> records per context. The panel stays only as diagnostics in the error
+> message.
 >
-> 3. E anche così **non basta da solo**: il silenzio di rete è ambiguo — vuol
->    dire "ho finito di caricare" *oppure* "non ho ancora cominciato". Il primo
->    avvio ha **due fasi** e il gate sulla coda copre solo la seconda: durante
->    i ~134 s in cui l'import FR-36 scrive in locale le scritture REST sono
->    poche, il gate passa in 30 s e consegna al test un'app col worker SQLite
->    saturo. Sintomo nel run successivo: il form ingrediente aperto, il nome
->    già digitato **e visibile nello snapshot**, e il salvataggio che non
->    completa in 15 s. Per questo `waitForRecipeImport` — tolto il 04/08 come
->    "fragile e senza garanzie aggiunte" — **è stato rimesso, prima** del gate
->    sulla coda: prova che l'import ha finito di SCRIVERE, mentre
->    `attendiCodaVuota` prova che la coda ha finito di CARICARE. Servono
->    entrambi, in quest'ordine.
-> 4. Ma il gate sull'import va messo **solo su A**. Su B l'import non avviene
->    proprio: dopo il redeem la membership di B punta all'household di A,
->    quindi `stillCurrent()` in `main.dart` è falso e l'intera catena
->    seed/import viene saltata (riparte al prossimo avvio). Le ricette
->    arrivano a B **solo in sync-down**, cioè dopo che A ha importato *e*
->    caricato ~30k righe: aspettarle su B significa aspettare la catena più
->    lenta del sistema, ed è **circolare** col gate sulla coda che segue. È
->    così che il passo è morto a 600 s (05/08) e a 420 s il 04/08 — ed è il
->    motivo per cui allora era stato tolto del tutto invece che ristretto ad A.
+> 3. And even so **it isn't enough on its own**: network silence is ambiguous —
+>    it means "I've finished uploading" *or* "I haven't started yet". The first
+>    launch has **two phases** and the queue gate covers only the second:
+>    during the ~134 s in which the FR-36 import writes locally, REST writes
+>    are few, the gate passes in 30 s and hands the test an app with the SQLite
+>    worker saturated. Symptom in the following run: the ingredient form open,
+>    the name already typed **and visible in the snapshot**, and the save not
+>    completing within 15 s. That's why `waitForRecipeImport` — removed on 04/08
+>    as "fragile and adding no guarantees" — **was put back, before** the queue
+>    gate: it proves the import has finished WRITING, while `attendiCodaVuota`
+>    proves the queue has finished UPLOADING. Both are needed, in this order.
+> 4. But the import gate must be put **only on A**. On B the import doesn't
+>    happen at all: after the redeem B's membership points to A's household,
+>    so `stillCurrent()` in `main.dart` is false and the whole seed/import
+>    chain is skipped (it restarts at the next launch). The recipes reach B
+>    **only via sync-down**, i.e. after A has imported *and* uploaded ~30k
+>    rows: waiting for them on B means waiting for the slowest chain in the
+>    system, and it is **circular** with the queue gate that follows. That is
+>    how the step died at 600 s (05/08) and at 420 s on 04/08 — and it is the
+>    reason why back then it had been removed altogether instead of restricted
+>    to A.
 >
-> Ordine finale: `waitForRecipeImport(A)` → coda di A vuota (finché è piena
-> PowerSync non applica checkpoint e B non può ricevere nulla) → coda di B
-> vuota.
+> Final order: `waitForRecipeImport(A)` → A's queue empty (while it's full
+> PowerSync doesn't apply checkpoints and B can't receive anything) → B's queue
+> empty.
 
-## Perché esiste
+## Why it exists
 
-Il protocollo della suite manuale dice "sempre in una finestra **incognito
-nuova**", perché lo store locale PowerSync (OPFS `drift_db/forkast.db` quando
-`crossOriginIsolated` è `true`) si trascina stato tra i deploy e maschera i bug
-del primo sync. In pratica quel requisito è fragile: dipende dal ricordarsene, e
-azzerare lo store a mano non è nemmeno sempre possibile — se l'app è aperta,
-OPFS è lockato e `removeEntry()` fallisce con `NoModificationAllowedError`.
+The manual suite's protocol says "always in a **new incognito window**",
+because the local PowerSync store (OPFS `drift_db/forkast.db` when
+`crossOriginIsolated` is `true`) drags state across deploys and masks
+first-sync bugs. In practice that requirement is fragile: it depends on
+remembering it, and resetting the store by hand isn't even always possible — if
+the app is open, OPFS is locked and `removeEntry()` fails with
+`NoModificationAllowedError`.
 
-Con Playwright il problema sparisce per costruzione: `browser.newContext()` è un
-profilo vuoto — niente OPFS, niente service worker, niente token Supabase in
-`localStorage`. Ogni run fa un bootstrap household vero, che è esattamente ciò
-che BT-01 / SM-5 / SM-6 vogliono osservare.
+With Playwright the problem disappears by construction: `browser.newContext()`
+is an empty profile — no OPFS, no service worker, no Supabase token in
+`localStorage`. Each run does a real household bootstrap, which is exactly what
+BT-01 / SM-5 / SM-6 want to observe.
 
-In più diventano assert invece che valutazioni a occhio:
+On top of that, they become asserts instead of eyeball judgments:
 
-| Prima (manuale) | Ora |
+| Before (manual) | Now |
 | --- | --- |
-| SM-1: lancia un `Invoke-WebRequest` e guarda gli header | `expect(h['cross-origin-opener-policy']).toBe('same-origin')` |
-| SM-2: apri la console e digita `crossOriginIsolated` | `expect.poll(...).toBe(true)` |
-| SM-3: cerca il worker nella tab Network e valuta se resta pending | assert sullo status delle response raccolte |
-| SM-6: "zero 400" leggendo la Network a occhio | assert su tutte le `/rest/v1/ingredient` |
+| SM-1: run an `Invoke-WebRequest` and look at the headers | `expect(h['cross-origin-opener-policy']).toBe('same-origin')` |
+| SM-2: open the console and type `crossOriginIsolated` | `expect.poll(...).toBe(true)` |
+| SM-3: look for the worker in the Network tab and judge whether it stays pending | assert on the status of the collected responses |
+| SM-6: "zero 400" reading the Network tab by eye | assert on all `/rest/v1/ingredient` |
 
-## Uso
+## Usage
 
 ```bash
 cd test/browser
 npm install
 npx playwright install chromium
 
-# FORKAST_URL è obbligatorio: il deploy da testare (la TUA istanza — ogni run
-# crea un household sul progetto Supabase dietro quell'URL). Senza, la suite
-# non parte e lo dice.
+# FORKAST_URL is mandatory: the deploy to test (YOUR instance — every run
+# creates a household on the Supabase project behind that URL). Without it, the
+# suite doesn't start and says so.
 export FORKAST_URL=https://forkast.<subdomain>.workers.dev/
-npm test                    # batch ricette a campione (se il deploy ne ha uno)
-FORKAST_SEED=completo npm test   # batch ricette completo: volume reale
-npm run test:headed         # per vedere cosa succede
-npm run report              # report HTML
-node report.mjs > smoke.md  # markdown da incollare nella checklist
+npm test                    # sampled recipe batch (if the deploy has one)
+FORKAST_SEED=completo npm test   # full recipe batch: real volume
+npm run test:headed         # to see what happens
+npm run report              # HTML report
+node report.mjs > smoke.md  # markdown to paste into the checklist
 ```
 
-`report.mjs` produce anche la riga già formattata per la tabella **"Storico
-esecuzioni"** in fondo a `docs/Forkast_Browser_Test_Suite.md`.
+`report.mjs` also produces the already-formatted row for the **"Run
+history"** table at the bottom of
+`docs/Forkast_Browser_Test_Suite.md`.
 
 ## In CI
 
-`.github/workflows/browser-smoke.yml`. Il riassunto finisce nello step summary
-della run; trace, video e screenshot dei fail restano come artefatto per 14
-giorni.
+`.github/workflows/browser-smoke.yml`. The summary ends up in the run's step
+summary; traces, videos and screenshots of the failures stay as an artifact for
+14 days.
 
-Trigger: `workflow_run` sul workflow `Deploy web to Cloudflare Workers` — gira
-dopo ogni deploy **riuscito** — più `workflow_dispatch` per i lanci a mano
-(Actions → "Browser smoke set" → Run workflow, con URL, pulizia e volume dei
-dati parametrizzabili). Calibrazione chiusa, prima run in CI verde.
+Trigger: `workflow_run` on the `Deploy web to Cloudflare Workers` workflow — it
+runs after every **successful** deploy — plus `workflow_dispatch` for manual
+launches (Actions → "Browser smoke set" → Run workflow, with URL, cleanup and
+data volume as parameters). Calibration closed, first CI run green.
 
-Non blocca il deploy — a quel punto è già avvenuto. Serve a dirti di guardare.
+It doesn't block the deploy — by then it has already happened. Its job is to
+tell you to look.
 
-Note sulla meccanica del workflow, per non "semplificarle" via:
+Notes on the workflow's mechanics, so they don't get "simplified" away:
 
-- Lo step del test ha `continue-on-error: true` e il gate è lo step finale
-  **"Esito"**. Per questo `report.mjs` esce 0 anche coi fail: altrimenti
-  avresti due step rossi per lo stesso fallimento e il summary marcato come
-  errore. Con `--fail-on-error` torna a fare da gate (utile in locale).
-- `npm ci` **senza** fallback su `npm install`: `package-lock.json` è
-  committato apposta. Un fallback silenzioso rimetterebbe in gioco una versione
-  di `@playwright/test` diversa da quella per cui `playwright install` ha
-  scaricato i browser, e quel mismatch si manifesta come test rossi, non come
-  errore di installazione.
+- The test step has `continue-on-error: true` and the gate is the final step
+  **"Esito"** (Outcome). That's why `report.mjs` exits 0 even with failures:
+  otherwise you'd have two red steps for the same failure and the summary
+  marked as an error. With `--fail-on-error` it goes back to acting as a gate
+  (useful locally).
+- `npm ci` **without** a fallback to `npm install`: `package-lock.json` is
+  committed on purpose. A silent fallback would bring back into play a version
+  of `@playwright/test` different from the one `playwright install` downloaded
+  the browsers for, and that mismatch shows up as red tests, not as an
+  installation error.
 
-## Il punto delicato: Flutter CanvasKit
+## The delicate point: Flutter CanvasKit
 
-Forkast è Flutter web con CanvasKit: il DOM visibile è un `<canvas>`, quindi di
-default **non c'è niente da selezionare**. Flutter espone un albero semantico
-(`<flt-semantics aria-label="…">`) solo quando rileva una tecnologia assistiva,
-e il trigger è un click sul bottone nascosto `<flt-semantics-placeholder>`.
+Forkast is Flutter web with CanvasKit: the visible DOM is a `<canvas>`, so by
+default **there is nothing to select**. Flutter exposes a semantics tree
+(`<flt-semantics aria-label="…">`) only when it detects an assistive
+technology, and the trigger is a click on the hidden
+`<flt-semantics-placeholder>` button.
 
-`fixtures/forkast.ts` → `enableSemantics()` lo cerca ricorsivamente anche negli
-shadow root, lo clicca e aspetta che compaiano nodi `flt-semantics`. Da lì in poi
-`getByRole` / `getByLabel` / `getByText` funzionano normalmente.
+`fixtures/forkast.ts` → `enableSemantics()` looks for it recursively, shadow
+roots included, clicks it and waits for `flt-semantics` nodes to appear. From
+then on `getByRole` / `getByLabel` / `getByText` work normally.
 
-**Se una versione di Flutter cambia quel markup, è l'unico punto da aggiornare.**
-Il fallimento è esplicito e con un messaggio che lo dice, non un timeout muto.
+**If a Flutter version changes that markup, it is the only point to update.**
+The failure is explicit, with a message that says so, not a mute timeout.
 
-## Volume dei dati: campione o completo (10/10/2026)
+## Data volume: sample or full (10/10/2026)
 
-> **Deploy senza batch (17/10/2026).** Il batch generato non è più nel repository, quindi una build fatta dal
-> repository (CI compresa) non ne ha: l'app non lo trova nell'`AssetManifest` e non importa nulla. La suite se
-> ne accorge da sola (`isRecipeBatchCsv`: l'URL del CSV restituisce `index.html` con 200, perché il Worker serve
-> la SPA per ogni path mancante), non installa le route, `waitForRecipeImport` ritorna subito e il summary dice
-> **«nessun batch ricette nel deploy»**. `FORKAST_SEED` conta solo per un deploy che **include** un batch.
-> Il resto di questa sezione descrive quel caso.
+> **Deploy without a batch (17/10/2026).** The generated batch is no longer in the repository, so a build made from the
+> repository (CI included) doesn't have one: the app doesn't find it in the `AssetManifest` and imports nothing. The
+> suite notices on its own (`isRecipeBatchCsv`: the CSV URL returns `index.html` with 200, because the Worker serves
+> the SPA for every missing path), doesn't install the routes, `waitForRecipeImport` returns immediately and the summary
+> says **«nessun batch ricette nel deploy»** (no recipe batch in the deploy). `FORKAST_SEED` matters only for a deploy
+> that **includes** a batch. The rest of this section describes that case.
 
-Un profilo vergine importa il batch ricette FR-36: **3.961 ricette e ~42.000 righe ingrediente**. Quelle righe
-passano da PowerSync più volte — upload e replica, sync-down su ogni dispositivo (due in `pairing.spec.ts`),
-e di nuovo quando la pulizia cancella l'household — e pochi run bastavano a esaurire la quota del piano Free.
+A virgin profile imports the FR-36 recipe batch: **3,961 recipes and ~42,000 ingredient rows**. Those rows go
+through PowerSync several times — upload and replication, sync-down on every device (two in `pairing.spec.ts`),
+and again when the cleanup deletes the household — and a few runs were enough to exhaust the Free plan's quota.
 
-Per questo **di default l'app riceve un campione**: 4 ricette per fonte (`RICETTE_PER_FONTE`), 12 in tutto,
-~155 righe ingrediente. Come funziona (`fixtures/campione.ts`, collegato in `openApp`):
+That's why **by default the app receives a sample**: 4 recipes per source (`RICETTE_PER_FONTE`), 12 in all,
+~155 ingredient rows. How it works (`fixtures/campione.ts`, hooked into `openApp`):
 
-- `context.route()` intercetta i due CSV dell'import (`assets/assets/import_ricette*.csv`), scarica quelli
-  **veri del deploy** e risponde con il sottoinsieme. L'app non cambia, nessun interruttore è raggiungibile in
-  produzione, e l'household resta vero: bootstrap, catalogo e piatti di famiglia sono quelli di sempre.
-- Le ricette si scelgono **per hash del `seed_key`**, per sorgente: sempre le stesse finché il batch spedito non
-  cambia, così un rosso si riproduce rilanciando. Non a caso, per lo stesso motivo.
-- ⚠️ **I due CSV vanno filtrati insieme.** Il validatore dell'import rifiuta le righe ingrediente di una ricetta
-  assente dal batch ("ricetta sconosciuta") e `importRecipesSafely` ingoia l'eccezione: un filtro sul solo
-  primo file importerebbe zero ricette senza un messaggio. Se il campione si rompe, `waitForRecipeImport`
-  fallisce citando la causa invece del generico "catalogo instabile".
-- `waitForRecipeImport` aspetta l'ultima ricetta **del batch di questo run**, letta dal CSV del deploy (non
-  più dalla copia locale): vale per entrambe le modalità.
-- Il service worker della build (Flutter 3.44) si disinstalla da solo e non ha un handler `fetch`, quindi non
-  scavalca le route. Se una release di Flutter tornasse a un worker che serve gli asset dalla cache, le route
-  non vedrebbero le richieste e l'app importerebbe il batch completo: il log `[seed]` e i tempi lo
-  mostrerebbero subito (servirebbe `serviceWorkers: 'block'` nel context).
+- `context.route()` intercepts the two import CSVs (`assets/assets/import_ricette*.csv`), downloads the **real
+  ones from the deploy** and answers with the subset. The app doesn't change, no switch is reachable in
+  production, and the household stays real: bootstrap, catalog and family dishes are the usual ones.
+- Recipes are chosen **by hash of the `seed_key`**, per source: always the same ones until the shipped batch
+  changes, so a red run reproduces by re-running. Not at random, for the same reason.
+- ⚠️ **The two CSVs must be filtered together.** The import validator rejects the ingredient rows of a recipe
+  absent from the batch ("ricetta sconosciuta" (unknown recipe)) and `importRecipesSafely` swallows the
+  exception: a filter on the first file alone would import zero recipes without a message. If the sample
+  breaks, `waitForRecipeImport` fails citing the cause instead of the generic "catalogo instabile" (unstable
+  catalog).
+- `waitForRecipeImport` waits for the last recipe **of this run's batch**, read from the deploy's CSV (no
+  longer from the local copy): it holds for both modes.
+- The build's service worker (Flutter 3.44) uninstalls itself and has no `fetch` handler, so it doesn't
+  bypass the routes. If a Flutter release went back to a worker that serves assets from the cache, the routes
+  wouldn't see the requests and the app would import the full batch: the `[seed]` log and the timings would
+  show it immediately (you'd need `serviceWorkers: 'block'` in the context).
 
-**Il volume reale si riaccende senza toccare codice**, ed è il punto del flag:
+**The real volume is turned back on without touching code**, and that is the point of the flag:
 
-| dove | come | quando |
+| where | how | when |
 | --- | --- | --- |
-| variabile di repository `BROWSER_SMOKE_SEED` | Settings → Secrets and variables → Actions → Variables: `completo` o `campione` | decide il run automatico dopo ogni deploy (senza variabile: campione) |
-| input `seed` del lancio manuale | Run workflow → `completo` | un singolo run a volume reale, senza cambiare il default |
-| `FORKAST_SEED` | `FORKAST_SEED=completo npm test` | riprodurre in locale un problema di volume |
+| repository variable `BROWSER_SMOKE_SEED` | Settings → Secrets and variables → Actions → Variables: `completo` or `campione` | decides the automatic run after every deploy (without the variable: campione) |
+| input `seed` of the manual launch | Run workflow → `completo` | a single run at real volume, without changing the default |
+| `FORKAST_SEED` | `FORKAST_SEED=completo npm test` | reproducing a volume problem locally |
 
-Un valore diverso da `campione`/`completo` è un errore, non un default: un refuso non deve produrre un run
-economico spacciato per un run a volume reale. Il summary del run dichiara la modalità, e la riga per
-"Storico esecuzioni" la riporta.
+A value other than `campione`/`completo` is an error, not a default: a typo must not produce a cheap run
+passed off as a real-volume run. The run's summary declares the mode, and the row for "Run history"
+reports it.
 
-⚠️ **Il campione non è un tetto e non va usato per far tornare verde la suite.** È il volume che a luglio ha
-fatto emergere quattro bug veri (sezione sotto). Si lancia un run completo prima dei rilasci che toccano
-query, stream, import o sync, e ogni volta che l'app "sembra lenta"; finché il flag è su `completo`, ogni run
-consuma la quota come prima — si accende per qualche run, poi si rispegne. Offline e a costo zero,
-`import_recipes_test` importa un batch vero se è presente in locale in `assets/` (altrimenti lo salta,
-dicendolo) e `powersync_query_plan_test` gira sul batch sintetico: i piani di SQLite non dipendono dal volume,
-perché nessuno esegue `ANALYZE`.
+⚠️ **The sample is not a cap and must not be used to turn the suite green again.** It is the volume that in
+July surfaced four real bugs (section below). A full run is launched before releases that touch queries,
+streams, import or sync, and whenever the app "seems slow"; as long as the flag is on `completo`, every run
+consumes the quota as before — turn it on for a few runs, then turn it off again. Offline and at zero cost,
+`import_recipes_test` imports a real batch if one is present locally in `assets/` (otherwise it skips it,
+saying so) and `powersync_query_plan_test` runs on the synthetic batch: SQLite's plans don't depend on the
+volume, because nobody runs `ANALYZE`.
 
-## Stato dopo il batch ricette FR-36 (31/07/2026) — **16/16 verdi sul batch COMPLETO**
+## Status after the FR-36 recipe batch (31/07/2026) — **16/16 green on the FULL batch**
 
-> Dal 10/10/2026 questo è il comportamento della modalità **completo** (sezione sopra): di default la suite gira
-> su un campione e i tempi qui sotto non si applicano.
+> Since 10/10/2026 this is the behavior of the **completo** (full) mode (section above): by default the suite
+> runs on a sample and the timings below don't apply.
 
-Ogni run parte da un profilo vergine — è il punto della suite — quindi **importa l'intero batch di ricette**:
-2.810 piatti e ~27.600 righe ingrediente, che poi finiscono nella coda di upload verso Supabase.
+Each run starts from a virgin profile — that's the point of the suite — so it **imports the whole recipe
+batch**: 2,810 dishes and ~27,600 ingredient rows, which then end up in the upload queue to Supabase.
 
-Per qualche giorno il batch è stato **tagliato** a 1.537 ricette (`--max-per-portata 300`) perché la suite era
-inutilizzabile. Il taglio è stato poi **annullato**: la lentezza non era il volume, erano quattro difetti veri
-dell'app che il volume rendeva solo visibili.
+For a few days the batch was **cut** to 1,537 recipes (`--max-per-portata 300`) because the suite was
+unusable. The cut was then **reverted**: the slowness wasn't the volume, it was four real defects of the app
+that the volume merely made visible.
 
-| batch | run | casi verdi |
+| batch | run | green cases |
 | --- | --- | --- |
-| 2.810 ricette, prima dei fix | 7,5 min | 7/16 |
-| 1.537 ricette (tetto), prima dei fix | ~3,4 min | 11/16 |
-| 1.537 ricette + fix | 1,7 min | 16/16 |
-| **2.810 ricette (spedito) + fix** | **~3,4 min** | **16/16** |
+| 2,810 recipes, before the fixes | 7.5 min | 7/16 |
+| 1,537 recipes (cap), before the fixes | ~3.4 min | 11/16 |
+| 1,537 recipes + fixes | 1.7 min | 16/16 |
+| **2,810 recipes (shipped) + fixes** | **~3.4 min** | **16/16** |
 
-**La lezione, non il numero:** tagliare i dati aveva spostato tre casi da rosso a verde senza correggere niente.
-Se la suite torna rossa qui, si cerca il bug — non si rimette il tetto.
+**The lesson, not the number:** cutting the data had moved three cases from red to green without fixing
+anything. If the suite goes red again here, look for the bug — don't put the cap back.
 
-I quattro difetti, tutti trovati partendo da SM-10 (vedi BT-260/261/262/204 nella suite manuale):
+The four defects, all found starting from SM-10 (see BT-260/261/262/204 in the manual suite):
 
-1. **`PlanRepository` leggeva l'household con `getSingle()`.** `ensureHousehold` (bootstrap.dart) non scrive
-   household e membership in locale: le crea `bootstrap_household()` lato server e arrivano via sync-down.
-   Fra la RPC e il primo checkpoint la riga **non c'è**, e la finestra al primo avvio è lunga perché nella
-   coda di upload c'è anche tutto il batch ricette. Effetti: la schermata cena restava sullo spinner per
-   sempre (`ensurePlanDay` → `defaultGuests` → `Bad state: No element`) — cioè il fallimento di SM-10 — e il
-   Piano perdeva il giorno di inizio settimana con un'eccezione asincrona non catturata, **che era il
-   `pageerror: Error` "ancora da identificare" annotato per giorni**. Ora entrambe degradano sui default di
-   schema. Regressione: `plan_repository_test`, gruppo "household non ancora sincronizzato".
-2. **`DishPickerScreen` passava la query allo stream creandolo dentro `build()`**: ogni tasto creava uno
-   stream nuovo e `StreamBuilder` tornava a `hasData == false`, quindi il picker restava sullo spinner per
-   tutta la digitazione. Stesso difetto già corretto in `DishesScreen`.
-3. **`DayScreen` e `ListScreen` ricreavano i loro stream a ogni `setState`**: i piatti della cena
-   lampeggiavano al cambio commensali, e la spesa spariva a ogni rigenerazione.
-4. **`_ensureDay()` senza try/catch**: qualunque throw lasciava `_loading` a true per sempre. Ora l'errore è
-   a schermo con un bottone Riprova — ed è così che la causa (1) è saltata fuori in un minuto invece che in
-   un'altra sessione di tentativi.
+1. **`PlanRepository` read the household with `getSingle()`.** `ensureHousehold` (bootstrap.dart) doesn't
+   write household and membership locally: `bootstrap_household()` creates them server-side and they arrive
+   via sync-down. Between the RPC and the first checkpoint the row **isn't there**, and the window at first
+   launch is long because the upload queue also holds the whole recipe batch. Effects: the dinner screen
+   stayed on the spinner forever (`ensurePlanDay` → `defaultGuests` → `Bad state: No element`) — i.e. the
+   SM-10 failure — and the Piano (Plan) lost the week start day with an uncaught async exception, **which was
+   the `pageerror: Error` "still to be identified" noted for days**. Now both degrade to the schema defaults.
+   Regression: `plan_repository_test`, group "household non ancora sincronizzato" (household not yet synced).
+2. **`DishPickerScreen` passed the query to the stream while creating it inside `build()`**: every keystroke
+   created a new stream and `StreamBuilder` went back to `hasData == false`, so the picker stayed on the
+   spinner for the whole typing. Same defect already fixed in `DishesScreen`.
+3. **`DayScreen` and `ListScreen` recreated their streams on every `setState`**: the dinner's dishes flickered
+   when the guest count changed, and the shopping list vanished at every regeneration.
+4. **`_ensureDay()` without try/catch**: any throw left `_loading` true forever. Now the error is on screen
+   with a Riprova (Retry) button — and that is how cause (1) surfaced in one minute instead of in another
+   session of attempts.
 
-Cosa serve sapere per non interpretare male un rosso:
+What you need to know so as not to misread a red:
 
-- **`waitForRecipeImport()` è obbligatoria** prima di ogni caso che tocchi il catalogo Piatti (default 420 s), e
-  **SM-7 alza il proprio timeout a 540 s**. Senza, il caso muore per timeout DEL TEST e il messaggio punta al
-  posto sbagliato: la schermata mostra "Nessun piatto trovato" e sembra un difetto della ricerca.
-- **I timeout sono TETTI, non previsioni**, e i numeri misurati sul batch completo sono questi:
+- **`waitForRecipeImport()` is mandatory** before every case that touches the Piatti (Dishes) catalog
+  (default 420 s), and **SM-7 raises its own timeout to 540 s**. Without it, the case dies by a timeout OF THE
+  TEST and the message points to the wrong place: the screen shows "Nessun piatto trovato" (No dishes found)
+  and it looks like a search defect.
+- **The timeouts are CEILINGS, not predictions**, and the numbers measured on the full batch are these:
 
-  | cosa | misurato | limite |
+  | what | measured | limit |
   | --- | --- | --- |
-  | import ricette (2.810) | ~134 s | 420 s (`waitForRecipeImport`) |
-  | SM-5, upload dell'ingrediente nuovo | ~5 s | 300 s |
-  | SM-7, piatto nuovo visibile nel catalogo | **~15 s** | 120 s |
-  | run completa | ~3,4 min | 600 s per caso (config) |
+  | recipe import (2,810) | ~134 s | 420 s (`waitForRecipeImport`) |
+  | SM-5, upload of the new ingredient | ~5 s | 300 s |
+  | SM-7, new dish visible in the catalog | **~15 s** | 120 s |
+  | full run | ~3.4 min | 600 s per case (config) |
 
-  I 15 s di SM-7 sono il motivo per cui i 10 s originali non bastavano più: rientrando dall'editor il catalogo
-  si ricrea (tre query su 2.810 piatti) mentre la coda di upload occupa ancora il worker SQLite. Il tempo reale
-  viene **stampato a ogni run**, così un peggioramento si vede prima che il caso diventi rosso.
-- ⚠️ **La variabile d'ambiente è `FORKAST_URL`, non `APP_URL`.** `APP_URL` è il `--dart-define` del build;
-  passarlo a Playwright non dà errore, viene semplicemente ignorato e la suite gira **contro il deploy** —
-  con l'aria di girare in locale. Sintomo tipico: i log parlano di un batch di ricette diverso da quello che
-  hai appena costruito.
+  SM-7's 15 s are why the original 10 s were no longer enough: on returning from the editor the catalog is
+  recreated (three queries over 2,810 dishes) while the upload queue still occupies the SQLite worker. The
+  real time is **printed at every run**, so a worsening shows before the case turns red.
+- ⚠️ **The environment variable is `FORKAST_URL`, not `APP_URL`.** `APP_URL` is the build's `--dart-define`;
+  passing it to Playwright gives no error, it is simply ignored and the suite runs **against the deploy** —
+  looking as if it runs locally. Typical symptom: the logs talk about a recipe batch different from the one
+  you just built.
 
-## Calibrazione — fatta (29/07/2026, riconfermata il 31/07/2026)
+## Calibration — done (29/07/2026, reconfirmed on 31/07/2026)
 
-29/07: la suite è stata fatta girare contro il deploy — **16/16 verdi** (SM-13
-incluso, dopo l'applicazione della migration `00024`).
+29/07: the suite was run against the deploy — **16/16 green** (SM-13
+included, after migration `00024` was applied).
 
-31/07: rigirata su build locale con il batch FR-36 e i tre fix elencati sopra —
-**16/16 verdi in 1,7 min, SM-14 compreso**. SM-14 (filtro per sorgente ricetta,
-FR-35) era l'unico caso mai passato per la taratura: ora lo è, e passa senza
-ritocchi ai locator (i chip del foglio filtri rispondono al `.or()`
-`checkbox`/`button` già previsto).
+31/07: re-run on a local build with the FR-36 batch and the three fixes listed
+above — **16/16 green in 1.7 min, SM-14 included**. SM-14 (recipe source
+filter, FR-35) was the only case that had never gone through calibration: now
+it has, and it passes without touching the locators (the filter sheet's chips
+answer to the `.or()` `checkbox`/`button` already in place).
 
-⚠️ `freshness.spec.ts` **fallisce di proposito in locale**: verifica HSTS,
-`Referrer-Policy` e `Permissions-Policy`, che li mette il Worker Cloudflare e non
-un server statico di comodo. In locale si gira `smoke.spec.ts`; il freshness gate
-si giudica solo contro il deploy.
+⚠️ `freshness.spec.ts` **fails on purpose locally**: it checks HSTS,
+`Referrer-Policy` and `Permissions-Policy`, which are set by the Cloudflare
+Worker and not by a makeshift static server. Locally you run `smoke.spec.ts`;
+the freshness gate is judged only against the deploy.
 
-Quello che la taratura ha insegnato sull'albero semantico di Flutter — è la
-mappa da rileggere se una release di Flutter cambia il markup e mezza suite
-diventa rossa:
+What calibration taught about Flutter's semantics tree — it is the map to
+re-read if a Flutter release changes the markup and half the suite turns red:
 
-| Cosa | Come appare davvero | Trappola |
+| What | How it really appears | Trap |
 | --- | --- | --- |
-| Bottom nav | `tablist` con figli `tab` | **non** sono `button`: cercarli come tali finisce in timeout muto |
-| FAB (`+`) | `role="button"` **senza nome accessibile** (i FAB non hanno `tooltip`) | l'helper `fab()` prende l'ultimo bottone senza testo |
-| Frecce settimana, stepper commensali | idem, `IconButton` senza tooltip | si puntano per posizione: `[prev, next]`, `[−, +]` |
-| Campi di testo | `<input>` figlio di un nodo semantico, **senza** nome accessibile: `labelText` non diventa `aria-label` | si puntano per indice |
-| Scrivere in un campo | `typeInto()`: click reale + `pressSequentially` | `fill()` funziona **solo** sui campi con `autofocus`. Altrove il testo resta nel DOM, Flutter non lo vede e sparisce al primo rebuild: il sintomo è un salvataggio che dice "campo vuoto" su un campo pieno |
-| Verificare che il testo sia ARRIVATO | la **conseguenza** dell'azione (il foglio che si chiude, il conteggio `Aggiungi (1)`, la riga che compare) | ⚠️ **`toHaveValue` non vale come prova**: legge l'`<input>` del DOM, non il `TextEditingController`. Quando l'input connection non è agganciata i due divergono, e l'assert passa mentre il framework ha il campo vuoto — è così che SM-16 è fallito l'08/08/2026, con lo snapshot che mostrava `textbox "Nome": "[QA] Curcuma 115455"` e il validatore che rifiutava il salvataggio. Per il form ingrediente usa `scriviNomeESalva()` (oracolo = chiusura del foglio, un solo retry, rumoroso nel log) |
-| Righe dei cataloghi | `role="button"`, nome = testo della riga | la finestra della ListView monta poche righe: per vedere quella appena creata **bisogna cercare** |
-| Righe del dish picker | `role="checkbox"` | non sono bottoni |
-| Piatto dentro una cena, righe della Lista | nome esposto come `aria-label`, non come testo | `getByText`/`hasText` non li vedono → helper `semAny()` |
-| Righe della Lista — gesti (FR-44, 10/10/2026) | il **tap** spunta la riga (con hide-checked di default la riga **sparisce** e compare la snackbar «✓ nome — Annulla»); il foglio di modifica è dietro una **pressione lunga** | un caso che vuole il foglio (quantità, rimuovi, escludi) **non** può fare `click()`: `locator.click({ delay })` non è una pressione lunga — serve `tap` con `touchscreen` tenuto premuto, oppure si passa dalla casella/dalla snackbar. Nessun caso dello smoke set apre il foglio oggi (SM-10/11 leggono soltanto) |
-| «Salva» nell'editor piatto | **due** bottoni con quel nome: app bar e barra fissa in basso (T4, 10/10/2026) | `getByRole('button', { name: 'Salva' }).first()` resta quello dell'app bar (ordine geometrico, dall'alto); entrambi salvano. Il conteggio degli input di SM-7 (3 → 4) non cambia: la barra è un bottone |
-| Snackbar | live region **fuori** dall'albero `flt-semantics` | si trova con `getByText`, non con un locator su `flt-semantics` |
-| Riga di una ListTile con valore (es. Impostazioni → Sincronizzazione) | titolo e valore **fusi in un nodo unico** ("Upload Inattivo"), oppure foglie separate | i contenitori concatenano l'**intera schermata**: `filter({ hasText })` aggancia anche gli antenati, quindi un `.toContain(valore)` può passare grazie al valore di **un'altra riga** (il falso-verde di `attendiCodaVuota`, 04/08) e un match ancorato `^valore$` non aggancia mai niente (lo `statoSync` sempre `[]`). Leggere il nodo **più corto** che contiene il titolo |
-| Conferma del dish picker | il nome contiene il conteggio: `Aggiungi (1)` | è il vero punto di sincronizzazione: esiste solo quando la selezione è arrivata al framework |
-| Vista Piatti "Miei · Preferiti · Tutti" (FR-41, calibrata il 10/10/2026) | `SegmentedButton`: ogni segmento è un **`button`** col nome della vista ("Preferiti" senza l'icona stella) | helper `scegliVistaPiatti()`, nome **esatto** (sennò "Tutti" prende anche "Cerca in tutti"). È una preferenza del dispositivo, **condivisa** fra catalogo e picker del Piano, e il default è "Miei": le ricette importate stanno solo in "Tutti". `waitForRecipeImport` passa a "Tutti" e poi rimette "Miei" |
-| Stella sulle righe del catalogo (FR-41) | `IconButton` con tooltip → bottone **con nome** ("Aggiungi ai preferiti" / "Togli dai preferiti") **accanto** al bottone-riga, non dentro | ha preso il posto del chevron: un "bottone senza nome" nella riga non esiste più. ⚠️ Deve restare un nodo **fratello**: un nodo toccabile con figli Flutter web lo espone come `group`, non come `button`. La prima versione aveva la stella dentro l'`InkWell` della riga, e SM-7 (run del 10/10/2026) non trovava la riga pur avendola a schermo: lo snapshot diceva `group "[QA] Piatto …"` con dentro `button "Aggiungi ai preferiti"`. Regressione: `dish_catalog_row_test`, "the row is one tappable leaf node". Il tap sulla riga apre la **scheda** del piatto (FR-40), non più l'editor: l'editor è dietro "Modifica" |
+| Bottom nav | `tablist` with `tab` children | they are **not** `button`s: looking for them as such ends in a mute timeout |
+| FAB (`+`) | `role="button"` **without an accessible name** (FABs have no `tooltip`) | the `fab()` helper takes the last button without text |
+| Week arrows, guests stepper | same, `IconButton` without tooltip | they are targeted by position: `[prev, next]`, `[−, +]` |
+| Text fields | `<input>` child of a semantics node, **without** an accessible name: `labelText` does not become `aria-label` | they are targeted by index |
+| Typing into a field | `typeInto()`: real click + `pressSequentially` | `fill()` works **only** on fields with `autofocus`. Elsewhere the text stays in the DOM, Flutter doesn't see it and it vanishes at the first rebuild: the symptom is a save that says "empty field" on a filled field |
+| Verifying that the text ARRIVED | the **consequence** of the action (the sheet closing, the `Aggiungi (1)` count, the row appearing) | ⚠️ **`toHaveValue` does not count as proof**: it reads the DOM `<input>`, not the `TextEditingController`. When the input connection isn't attached the two diverge, and the assert passes while the framework has the field empty — that is how SM-16 failed on 08/08/2026, with the snapshot showing `textbox "Nome": "[QA] Curcuma 115455"` and the validator rejecting the save. For the ingredient form use `scriviNomeESalva()` (oracle = the sheet closing, a single retry, noisy in the log) |
+| Catalog rows | `role="button"`, name = row text | the ListView window mounts few rows: to see the one just created **you have to search** |
+| Dish picker rows | `role="checkbox"` | they are not buttons |
+| Dish inside a dinner, Lista (List) rows | name exposed as `aria-label`, not as text | `getByText`/`hasText` don't see them → helper `semAny()` |
+| Lista rows — gestures (FR-44, 10/10/2026) | the **tap** checks the row (with hide-checked by default the row **disappears** and the snackbar «✓ name — Annulla» (Undo) appears); the edit sheet is behind a **long press** | a case that wants the sheet (quantity, remove, exclude) **cannot** do `click()`: `locator.click({ delay })` is not a long press — you need `tap` with `touchscreen` held down, or you go through the checkbox/the snackbar. No smoke set case opens the sheet today (SM-10/11 only read) |
+| «Salva» (Save) in the dish editor | **two** buttons with that name: app bar and fixed bottom bar (T4, 10/10/2026) | `getByRole('button', { name: 'Salva' }).first()` remains the app bar one (geometric order, from the top); both save. SM-7's input count (3 → 4) doesn't change: the bar is a button |
+| Snackbar | live region **outside** the `flt-semantics` tree | found with `getByText`, not with a locator on `flt-semantics` |
+| Row of a ListTile with a value (e.g. Impostazioni (Settings) → Sincronizzazione) | title and value **merged into a single node** ("Upload Inattivo"), or separate leaves | the containers concatenate the **entire screen**: `filter({ hasText })` also hooks the ancestors, so a `.toContain(valore)` can pass thanks to the value of **another row** (the false green of `attendiCodaVuota`, 04/08) and an anchored `^valore$` match never hooks anything (`statoSync` always `[]`). Read the **shortest** node that contains the title |
+| Dish picker confirm | the name contains the count: `Aggiungi (1)` | it is the real synchronization point: it exists only once the selection has reached the framework |
+| Piatti view "Miei · Preferiti · Tutti" (Mine · Favorites · All) (FR-41, calibrated on 10/10/2026) | `SegmentedButton`: each segment is a **`button`** with the view's name ("Preferiti" without the star icon) | helper `scegliVistaPiatti()`, **exact** name (otherwise "Tutti" also catches "Cerca in tutti" (Search all)). It is a device preference, **shared** between the catalog and the Piano's picker, and the default is "Miei": imported recipes are only in "Tutti". `waitForRecipeImport` switches to "Tutti" and then puts back "Miei" |
+| Star on catalog rows (FR-41) | `IconButton` with tooltip → button **with a name** ("Aggiungi ai preferiti" (Add to favorites) / "Togli dai preferiti" (Remove from favorites)) **next to** the row button, not inside it | it took the chevron's place: an "unnamed button" in the row no longer exists. ⚠️ It must stay a **sibling** node: Flutter web exposes a tappable node with children as `group`, not as `button`. The first version had the star inside the row's `InkWell`, and SM-7 (run of 10/10/2026) couldn't find the row even though it was on screen: the snapshot said `group "[QA] Piatto …"` with `button "Aggiungi ai preferiti"` inside. Regression: `dish_catalog_row_test`, "the row is one tappable leaf node". Tapping the row opens the dish's **detail card** (FR-40), no longer the editor: the editor is behind "Modifica" (Edit) |
 
-Per ispezionare l'albero a mano, con l'app ferma sulla schermata giusta:
+To inspect the tree by hand, with the app stopped on the right screen:
 
 ```js
-// nella console del browser, dopo enableSemantics
+// in the browser console, after enableSemantics
 [...document.querySelectorAll('flt-semantics')]
   .map(e => `${e.getAttribute('role')} | ${e.getAttribute('aria-label')} | ${e.textContent?.slice(0,40)}`)
 ```
 
-### La lezione della prima run in CI
+### The lesson of the first CI run
 
-I selettori posizionali (`textField(page, n)`, `locator('flt-semantics > input').last()`)
-agganciano un elemento che **esiste già**: Playwright non ha niente da aspettare
-e scrive nella schermata *sottostante* se il foglio non è ancora montato. In
-locale il foglio arriva prima del click e non si vede mai; sul runner GitHub —
-più lento, senza GPU — SM-7 è andato in timeout perché lo stamp era finito nel
-campo "URL ricetta" dell'editor invece che nella ricerca del picker.
+Positional selectors (`textField(page, n)`, `locator('flt-semantics > input').last()`)
+hook an element that **already exists**: Playwright has nothing to wait for
+and types into the *underlying* screen if the sheet isn't mounted yet. Locally
+the sheet arrives before the click and you never see it; on the GitHub runner —
+slower, no GPU — SM-7 timed out because the stamp had ended up in the editor's
+"recipe URL" field instead of in the picker's search.
 
-Regola, per ogni campo puntato per posizione: **prima un punto di
-sincronizzazione sulla superficie nuova**.
+Rule, for every field targeted by position: **first a synchronization point
+on the new surface**.
 
-- `attendiFoglio()` — aspetta che i `searchbox` siano **zero**. Quando un modal è
-  aperto Flutter rimuove dall'albero la schermata sotto, quindi "nessuna
-  ricerca" significa che il foglio senza SearchBar (form ingrediente, editor
-  piatto) è quello montato davvero.
-- Dove la superficie nuova *ha* una ricerca (il picker ingredienti), si punta per
-  ruolo — `getByRole('searchbox', { name: 'Cerca un ingrediente' })` — e la
-  corsa sparisce del tutto.
-- Il conteggio degli input è un ottimo oracolo: nell'editor piatto si passa da 3
-  campi a 4 quando la riga ingrediente è aggiunta (l'editor **non** espone il
-  nome dell'ingrediente nell'albero semantico, quindi cercarlo per nome non
-  funziona). Il numero è **accoppiato ai campi dell'editor**: era 2→3 finché
-  c'erano solo nome e URL ricetta, ed è diventato 3→4 col campo "Sorgente"
-  (FR-35). Chi aggiunge un campo lo aggiorna in `smoke.spec.ts`, altrimenti SM-7
-  scrive la quantità nel campo sbagliato e muore più tardi, sul salvataggio.
-- Gli helper "bottone senza nome" vanno **scoperti dentro il contenitore giusto**:
-  sulla schermata cena l'ultimo bottone anonimo è la ✕ che rimuove il piatto, non
-  il `+` dei commensali. Lo stepper si cerca dentro `role="alertdialog"`,
-  altrimenti su una macchina lenta il test cancella lo stato che sta verificando.
+- `attendiFoglio()` — waits for the `searchbox`es to be **zero**. When a modal
+  is open Flutter removes the screen below from the tree, so "no search" means
+  that the sheet without a SearchBar (ingredient form, dish editor) is the one
+  actually mounted.
+- Where the new surface *has* a search (the ingredient picker), target it by
+  role — `getByRole('searchbox', { name: 'Cerca un ingrediente' })` — and the
+  race disappears altogether.
+- The input count is an excellent oracle: in the dish editor it goes from 3
+  fields to 4 when the ingredient row is added (the editor does **not** expose
+  the ingredient's name in the semantics tree, so looking for it by name doesn't
+  work). The number is **coupled to the editor's fields**: it was 2→3 as long as
+  there were only name and recipe URL, and it became 3→4 with the "Sorgente"
+  (Source) field (FR-35). Whoever adds a field updates it in `smoke.spec.ts`,
+  otherwise SM-7 types the quantity into the wrong field and dies later, on
+  save.
+- The "unnamed button" helpers must be **looked up inside the right
+  container**: on the dinner screen the last anonymous button is the ✕ that
+  removes the dish, not the guests `+`. The stepper is looked up inside
+  `role="alertdialog"`, otherwise on a slow machine the test deletes the state
+  it is verifying.
 
-### BT-07 e gli errori di console
+### BT-07 and console errors
 
-BT-07 giudica **solo** i log del primo caricamento. Gli errori che compaiono
-dopo, durante il flusso, vengono stampati come nota.
+BT-07 judges **only** the logs of the first load. Errors that appear later,
+during the flow, are printed as a note.
 
-L'unico che c'era (`pageerror: Error`, stack minificato, "ancora da
-identificare") **è stato chiuso il 31/07/2026**: era `PlanRepository.weekStartDay()`
-che sollevava `Bad state: No element` perché la riga household non era ancora
-arrivata in sync-down, chiamata da `plan_screen.dart` con un `.then()` senza
-`catchError`. Vedi il punto 1 in cima a questo file. Oggi la nota non stampa
-nulla — se torna a stampare qualcosa, quel qualcosa è nuovo.
+The only one there was (`pageerror: Error`, minified stack, "still to be
+identified") **was closed on 31/07/2026**: it was `PlanRepository.weekStartDay()`
+raising `Bad state: No element` because the household row hadn't yet arrived
+via sync-down, called from `plan_screen.dart` with a `.then()` without
+`catchError`. See point 1 at the top of this file. Today the note prints
+nothing — if it starts printing something again, that something is new.
 
-## Dati creati dai test
+## Data created by the tests
 
-Ogni run:
+Each run:
 
-- crea un **household nuovo** sul progetto Supabase puntato dal build (profilo
-  vergine ⇒ nuovo utente anonimo ⇒ nuovo bootstrap);
-- ci semina il catalogo standard (~410 ingredienti + piatti seed) e importa il batch ricette — un campione di
-  12 ricette di default, le 3.961 in modalità completo (vedi "Volume dei dati");
-- aggiunge un ingrediente e un piatto con prefisso `[QA]` e un suffisso per run.
+- creates a **new household** on the Supabase project the build points at
+  (virgin profile ⇒ new anonymous user ⇒ new bootstrap);
+- seeds it with the standard catalog (~410 ingredients + seed dishes) and imports the recipe batch — a sample of
+  12 recipes by default, all 3,961 in completo mode (see "Data volume");
+- adds an ingredient and a dish with the `[QA]` prefix and a per-run suffix.
 
-Il prefisso `[QA]` sui nomi serve a rendere i residui riconoscibili — ed è
-esattamente il segnale su cui si basa la pulizia.
+The `[QA]` prefix on the names serves to make leftovers recognizable — and it is
+exactly the signal the cleanup relies on.
 
-### Pulizia automatica
+### Automatic cleanup
 
-`scripts/cleanup_qa_households.sql` rimuove gli household orfani. Gira da solo
-come ultimo step del workflow (`if: always()`, quindi anche quando i test
-falliscono — un run fallito lascia comunque l'household).
+`scripts/cleanup_qa_households.sql` removes orphan households. It runs on its
+own as the last step of the workflow (`if: always()`, so also when the tests
+fail — a failed run still leaves the household behind).
 
 ```bash
 psql "$SUPABASE_DB_URL" -f scripts/cleanup_qa_households.sql                  # dry-run
-psql "$SUPABASE_DB_URL" -v apply=true -f scripts/cleanup_qa_households.sql    # cancella
+psql "$SUPABASE_DB_URL" -v apply=true -f scripts/cleanup_qa_households.sql    # deletes
 ```
 
-Cancella un household solo se valgono **tutte e tre**: contiene un ingrediente o
-un piatto `[QA]%`; ha **al massimo una** membership (un household di famiglia
-appaiato ne ha ≥2, quindi è escluso per costruzione); ed è più vecchio di 2 ore
-(`-v min_age_hours=N`). Quest'ultima condizione significa che **un run non
-pulisce sé stesso**, ma il residuo dei run precedenti: è voluto, ed è ciò che
-rende impossibile che due run concorrenti si cancellino l'household a vicenda.
+It deletes a household only if **all three** hold: it contains an ingredient or
+a dish `[QA]%`; it has **at most one** membership (a paired family household
+has ≥2, so it is excluded by construction); and it is older than 2 hours
+(`-v min_age_hours=N`). This last condition means that **a run does not clean
+up after itself**, but the leftovers of the previous runs: it is intended, and
+it is what makes it impossible for two concurrent runs to delete each other's
+household.
 
-C'è un cap di sicurezza (`-v max_delete=N`, default 50): se il predicato dovesse
-allargarsi per un errore futuro, lo script si ferma invece di svuotare il
-database di famiglia. E un tripwire: se compare una tabella con `household_id`
-non presente nell'ordine di cancellazione, aborta nominandola invece di lasciare
-righe orfane.
+There is a safety cap (`-v max_delete=N`, default 50): if the predicate ever
+widened through a future mistake, the script stops instead of emptying the
+family database. And a tripwire: if a table with `household_id` that is not in
+the deletion order shows up, it aborts naming it instead of leaving orphan
+rows.
 
-⚠️ **Limite noto**: un run che muore **prima di SM-5** non crea nessun marcatore
-`[QA]`, quindi il suo household resta e va rimosso a mano. È deliberato — il
-marcatore è l'unico segnale sicuro; un'euristica più larga rischierebbe di
-cancellare il dispositivo appena bootstrappato di un utente vero.
+⚠️ **Known limitation**: a run that dies **before SM-5** creates no `[QA]`
+marker, so its household remains and must be removed by hand. It is
+deliberate — the marker is the only safe signal; a looser heuristic would risk
+deleting the freshly bootstrapped device of a real user.
 
-Resta comunque preferibile puntare `FORKAST_URL` a un deploy di staging con il
-proprio progetto Supabase, quando ne avrai uno.
+It is still preferable to point `FORKAST_URL` at a staging deploy with its own
+Supabase project, once you have one.
 
-## Cosa resta manuale
+## What remains manual
 
-Non tutto è automatizzabile in modo sensato, e questi restano nella checklist:
+Not everything can be sensibly automated, and these remain in the checklist:
 
-- **Pairing multi-dispositivo** (BT-50…54): serve un secondo device reale; due
-  context Playwright sono in realtà due device distinti, quindi è fattibile ma è
-  un lavoro a parte.
-- **BT-51** (inquadrare il QR col telefono) e **BT-72** ("Aggiungi a Home").
-- **BT-202** (cambio di giorno a mezzanotte): richiede manipolazione dell'orologio.
-- **BT-55…60b**: già coperti a livello Postgres da `supabase/tests/` (pgTAP);
-  lo strato HTTP/PostgREST resta un check a mano con `curl`.
+- **Multi-device pairing** (BT-50…54): it needs a second real device; two
+  Playwright contexts are in fact two distinct devices, so it is doable but it
+  is a separate piece of work.
+- **BT-51** (framing the QR with the phone) and **BT-72** ("Aggiungi a Home"
+  (Add to Home Screen)).
+- **BT-202** (day change at midnight): requires manipulating the clock.
+- **BT-55…60b**: already covered at the Postgres level by `supabase/tests/`
+  (pgTAP); the HTTP/PostgREST layer remains a manual check with `curl`.

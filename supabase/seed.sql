@@ -28,20 +28,21 @@ CREATE SCHEMA IF NOT EXISTS tests;
 GRANT USAGE ON SCHEMA tests TO authenticated, anon;
 
 -- ============================================================
--- Client-role table privileges (reproduces the hosted project's grant state).
+-- Client-role table privileges.
 --
--- On the hosted Supabase project `anon` and `authenticated` hold DML on every
--- table in `public` via Supabase's default privileges (configured out-of-band
--- when the project is created); migrations 00015/00017 then REVOKE those
--- grants back off pairing_code/pairing_attempt to make them deny-all. A
--- from-scratch `supabase db reset` runs the migrations but NOT the
--- default-privilege grants, so without this every RLS probe fails with
--- "permission denied for table ..." at the privilege-check stage -- before any
--- policy is consulted -- which masks what the suite actually exercises (RLS).
--- Reproduce the hosted grant state (grant all, then re-revoke the two deny-all
--- tables) so RLS is the real boundary under test. Runs after all migrations.
+-- `authenticated` (the app's role) gets its table grants from migration 00032,
+-- NOT from here: the suite must run on the grants a real project receives, so
+-- that a table missing its GRANT fails Groups 2/3 and Group 13 instead of being
+-- papered over by this file. Don't add `authenticated` back to the line below.
+--
+-- `anon` is granted here on purpose. Projects created before 30/05/2026 (the
+-- owner's) still hold Supabase's old default grants for `anon` on every table,
+-- so the anon probes must prove that RLS denies even WITH the privilege -- the
+-- stricter case. Newer projects grant `anon` nothing, which only denies more.
+-- The two deny-all pairing tables are re-revoked so the grant can't re-open
+-- them (migrations 00015/00017). Runs after all migrations.
 -- ============================================================
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon;
 REVOKE ALL ON TABLE pairing_code, pairing_attempt FROM anon, authenticated;
 
 -- ============================================================

@@ -1,0 +1,417 @@
+# Deploy your own Forkast
+
+Forkast is a finished personal project, provided as-is, with no support. There is no public service to sign up to: if you want to use it, you run your own instance. This guide takes you from zero to a working instance on **free plans**:
+
+| Piece | Role | Plan used here |
+| --- | --- | --- |
+| [Supabase](https://supabase.com) | Postgres database, anonymous auth, row-level security | Free |
+| [PowerSync Cloud](https://www.powersync.com) | Syncs Postgres ↔ the SQLite database on each device | Free |
+| [Cloudflare Workers](https://workers.cloudflare.com) | Serves the web app (PWA) with the headers it needs | Free |
+| [GitHub Actions](https://github.com/features/actions) | Deploys, migrations, sync rules, keep-alive, tests | Free |
+
+Follow the sections **in order**: several steps depend on the one before. Budget an hour or two. Dates in this repository's docs are written DD/MM/YYYY.
+
+> ⚠️ **Anyone who can open your app's URL can use it.** Each new browser signs in anonymously and gets its own empty household on *your* Supabase project. That is the design (no accounts in this phase), but it means you should not advertise the URL. CAPTCHA on anonymous sign-in is the planned mitigation and is not done (P1.3 in `CLAUDE.md`).
+
+---
+
+## 1. Prerequisites
+
+Versions are the ones the repository is built and tested with.
+
+| Tool | Version | Where it comes from |
+| --- | --- | --- |
+| Flutter (stable) | ≥ 3.24 required; developed on **3.44.2** | `pubspec.yaml` (`flutter: ">=3.24.0"`, Dart `^3.5.0`). CI uses the latest stable channel, unpinned (`deploy.yml`). |
+| Node.js | **20+** (CI uses 20 and 22) | `powersync-deploy.yml` (20), `powersync-keepalive.yml` and `browser-smoke.yml` (22) |
+| Supabase CLI | **2.109.1** | pinned in `db-migrate.yml` and `db-tests.yml` |
+| Wrangler (Cloudflare CLI) | **4.x**, via `npx wrangler@4` | `deploy.yml` (`wranglerVersion: "4"`) |
+| PowerSync CLI | **0.10.0**, via `npx powersync@0.10.0` | `powersync-deploy.yml` |
+| Docker | any recent | only for the local RLS test suite (`supabase start`) |
+| Git + a GitHub account | | |
+
+Accounts to create: Supabase, PowerSync, Cloudflare, GitHub (all free).
+
+### Get your own copy of the repository
+
+Create a **new private repository** of your own and push this code to it, rather than forking:
+
+```bash
+git clone https://github.com/flzaccaria/Forkast.git forkast
+cd forkast
+git remote set-url origin https://github.com/<you>/<your-repo>.git
+git push -u origin main
+```
+
+A fork of a public repository is public, starts with Actions disabled, and GitHub disables scheduled workflows in it by default. A private repository avoids all three. If you do fork, enable Actions in the fork's **Actions** tab, then enable the "PowerSync keep-alive" workflow explicitly.
+
+Don't push anything to `main` until §6 tells you to: every push to `main` triggers the deploy and migration workflows, which need the secrets set up below.
+
+---
+
+## 2. Supabase
+
+### 2.1 Create the project
+
+1. Supabase dashboard → **New project**. Pick a **region in the EU** (a project rule, ADR-002/ADR-008), set a strong database password and keep it somewhere safe.
+2. Note the **project ref**, the `<ref>` in `https://<ref>.supabase.co`.
+
+### 2.2 Keys and JWT signing
+
+The app uses the **publishable key** (`sb_publishable_…`) and Supabase's **asymmetric JWT signing keys**. It never uses the legacy JWT-based `anon` / `service_role` keys or the legacy HS256 JWT secret.
+
+1. **Settings → API Keys**: copy the **publishable key**. It is public by design: it ships in the web bundle, and row-level security is the access control.
+2. **Settings → JWT Keys → JWT Signing Keys**: the **current key** must be an asymmetric one (ECC P-256 / ES256).
+   - If the project still uses the **legacy JWT secret**, click **Migrate JWT secret**, then **Rotate keys**.
+   - Then revoke the legacy secret (it moves to "Previously used" → **Revoke**). Supabase only lets you do that after disabling the JWT-based API keys (Settings → API Keys); nothing in Forkast uses them.
+   - Background: [`auth_jwt_migration.md`](auth_jwt_migration.md) and the [Supabase guide](https://supabase.com/docs/guides/auth/signing-keys).
+
+### 2.3 Anonymous sign-in
+
+**Authentication → Sign In / Providers**:
+- **Allow anonymous sign-ins**: **on**. Every device starts with an anonymous identity.
+- **Allow new users to sign up**: leave it **on**. Anonymous sign-in checks the same switch, so turning it off would stop new devices from starting.
+
+### 2.4 Apply the database migrations
+
+The schema lives in `supabase/migrations/` (`00001` … `00032` at the time of writing; always apply the full set in the folder). Apply them from your machine with the CLI, through the **Session pooler**:
+
+1. Dashboard → **Connect** → **Session pooler** (port `5432`, *not* the Transaction pooler on `6543`). Copy the URI. It looks like this:
+   ```
+   postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   ```
+2. **Percent-encode the password** if it contains special characters (`@ : / ? #` …). PowerShell: `[uri]::EscapeDataString("your-password")`. An unencoded password is the most common reason the connection fails.
+3. Push the migrations:
+   ```bash
+   export SUPABASE_DB_URL='postgresql://postgres.<ref>:<encoded-password>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+   npx supabase@2.109.1 db push --db-url "$SUPABASE_DB_URL" --dry-run   # what would be applied
+   npx supabase@2.109.1 db push --db-url "$SUPABASE_DB_URL"
+   ```
+
+Notes:
+- The pooler is used because Supabase's direct database endpoint is IPv6-only, and many home networks and all GitHub runners are IPv4-only.
+- **Do not create the `powersync` publication yourself.** Migration `00001` creates it with the exact list of synced tables, and `00014`/`00022` add to it. A publication created by hand `FOR ALL TABLES` makes `00014` fail.
+- No "baseline" is needed on a fresh project. [`db_migrations_ci.md`](db_migrations_ci.md) describes a baseline, but only for a project whose schema was pasted in by hand.
+- Later migrations are applied by CI (`db-migrate.yml`, §6) on every push that touches `supabase/migrations/`.
+
+### 2.5 Check the table grants
+
+Supabase no longer exposes new tables in `public` to the API roles by default: new projects since 30 May 2026 start that way ([announcement](https://github.com/orgs/supabase/discussions/45329), [docs](https://supabase.com/docs/guides/api/securing-your-api)). Migration `00032` grants the app's role (`authenticated`) the tables it syncs, so after §2.4 there is nothing to do. Check it anyway, in the **SQL Editor**:
+
+```sql
+SELECT c.relname AS table_name,
+       has_table_privilege('authenticated', c.oid, 'INSERT') AS app_can_write
+FROM pg_class c
+WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+ORDER BY 1;
+```
+
+Expected result:
+- `true` for the 17 synced tables;
+- `false` only for `pairing_code` and `pairing_attempt`. Those two are deny-all on purpose and are reached only through `SECURITY DEFINER` functions.
+
+If a synced table shows `false`, a migration is missing: run §2.4 again. Without the grant the app's writes are refused with `42501`. The upload connector treats that code as a permanent error and **skips the row**, so local changes silently disappear after the next sync.
+
+### 2.6 Close email sign-ups (sign-up hook)
+
+New Supabase projects ship with the **Email** provider enabled. With anonymous sign-in on, anyone could also register with an email address. Migration `00028` (applied in §2.4) created `public.hook_before_user_created`, which refuses every sign-up that isn't anonymous. Wire it now:
+
+1. **Authentication → Hooks** → add a **Before User Created** hook → type **Postgres** → schema `public`, function `hook_before_user_created` → save, enabled.
+2. Leave the Email provider **on** if you will set up the keep-alive (§7): its identity signs in with email and password. Otherwise you may turn Email off.
+
+The hook is on the path of every device's first launch: if it ever errors, anonymous sign-in fails too. §8 checks both directions.
+
+### 2.7 Small-project WAL setting (recommended)
+
+An idle small project can accumulate write-ahead log on disk. Lower `max_wal_size`; on Supabase this setting is changed with the CLI, not with SQL ([docs](https://supabase.com/docs/guides/database/custom-postgres-config)):
+
+```bash
+npx supabase@2.109.1 login
+npx supabase@2.109.1 --experimental --project-ref <ref> postgres-config update --config max_wal_size=512MB
+```
+
+---
+
+## 3. PowerSync
+
+### 3.1 Create the instance
+
+PowerSync dashboard → create a project and an instance on the **Free** plan. Prefer an EU region if one is offered.
+
+### 3.2 A database role for PowerSync
+
+Run this in the Supabase **SQL Editor**, **after** the migrations, so the grant covers the tables (PowerSync's own [source-database setup](https://docs.powersync.com/configuration/source-db/setup)):
+
+```sql
+CREATE ROLE powersync_role WITH REPLICATION BYPASSRLS LOGIN PASSWORD '<a long random password>';
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO powersync_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO powersync_role;
+```
+
+Skip PowerSync's `CREATE PUBLICATION` step: the migrations already created the `powersync` publication (§2.4).
+
+### 3.3 Connect PowerSync to Supabase
+
+PowerSync instance → **Database Connection** → **Postgres** tab ([docs](https://docs.powersync.com/configuration/source-db/connection)):
+
+1. In Supabase: **Connect** → copy the **Direct connection** string.
+2. Paste it into the **URI** field. PowerSync fills in host, port and database.
+3. Set **Username** `powersync_role` and its **Password**.
+4. **Test Connection**, then **Save Connection**. SSL mode `verify-full` works out of the box (PowerSync ships Supabase's CA certificate).
+
+The dashboard also offers a guided **Set Up with Supabase** flow. The manual steps above are the ones that keep the publication created by the migrations.
+
+### 3.4 Client auth
+
+PowerSync instance → **Client Auth**:
+- enable **Use Supabase Auth**;
+- leave the **Supabase JWT Secret (legacy)** field **empty**: with asymmetric signing keys PowerSync fetches Supabase's public keys (JWKS) by itself;
+- **Save and Deploy**.
+
+### 3.5 Note these values
+
+- **PowerSync URL**: `https://<instance-id>.powersync.journeyapps.com`
+- **Instance ID**: the `<instance-id>` above (also shown in the instance settings)
+- **Admin token** for CI: PowerSync dashboard → account menu → **Personal access tokens** → create one.
+
+### 3.6 Deploy the sync rules
+
+The sync rules are `powersync/sync-rules.yaml`. **The repository file is the source of truth**, and CI deploys it (`powersync-deploy.yml`, §6). For the first deploy, from your machine:
+
+```bash
+export PS_ADMIN_TOKEN='<admin token>'
+export INSTANCE_ID='<instance-id>'
+npx --yes powersync@0.10.0 validate --validate-only sync-config --sync-config-file-path=powersync/sync-rules.yaml
+npx --yes powersync@0.10.0 deploy sync-config --sync-config-file-path=powersync/sync-rules.yaml
+```
+
+Don't edit the rules in the dashboard: the next deploy from the repository overwrites them.
+
+---
+
+## 4. Build configuration
+
+Everything instance-specific is a **build-time** define (`--dart-define`). Hosting-level environment variables have no effect on a Flutter web build.
+
+| Define | Value | Needed for |
+| --- | --- | --- |
+| `SUPABASE_URL` | `https://<ref>.supabase.co` | all builds |
+| `SUPABASE_ANON_KEY` | the **publishable** key `sb_publishable_…` (historical name) | all builds |
+| `POWERSYNC_URL` | `https://<instance-id>.powersync.journeyapps.com` | all builds |
+| `APP_URL` | your Worker URL, e.g. `https://forkast.<subdomain>.workers.dev` | web builds: QR pairing links encode `APP_URL?code=123456` (without it the QR holds only the 6 digits) |
+| `APP_BUILD_ID`, `APP_BUILD_NUMBER`, `APP_BUILD_DATE` | set by `deploy.yml` | CI only: build label in Settings and the silent auto-update. Leave them unset locally. |
+
+For local builds, copy the example file and fill it in. `env.json` is git-ignored.
+
+```bash
+cp env.example.json env.json      # then edit env.json
+flutter pub get
+```
+
+**Before every `flutter build web`**, download PowerSync's SQLite WASM and web worker into `web/`:
+
+```bash
+dart run powersync:setup_web
+flutter build web --release --dart-define-from-file=env.json
+```
+
+Skipping `setup_web` doesn't fail the build. It fails **at runtime**: the app loads, then database initialisation crashes.
+
+### Recipe batch: none by default
+
+The app imports a recipe library at startup from `assets/import_ricette*.csv`. Those files are **not in the repository**: a build without them is the default, and the import is then a logged no-op. See §9 to generate your own.
+
+To see the import work on a **test** instance, you can copy the synthetic fixture (8 invented recipes) into `assets/` before building:
+
+```bash
+cp test/fixtures/recipe_batch/import_ricette*.csv assets/
+```
+
+Never do this on an instance with real households: the recipes would be imported into them.
+
+---
+
+## 5. Cloudflare Worker
+
+The web build is served by a **Cloudflare Worker** (`worker/index.js` + `wrangler.toml`), **not** by Cloudflare Pages or plain static hosting. The Worker is required.
+
+PowerSync's SQLite runs as WASM and needs `SharedArrayBuffer`, which browsers only allow on a **cross-origin isolated** page. The Worker adds these headers to every response:
+- `Cross-Origin-Opener-Policy: same-origin`
+- `Cross-Origin-Embedder-Policy: credentialless`
+- `Cross-Origin-Resource-Policy: same-origin`
+- the security headers (CSP in report-only mode, HSTS, …).
+
+### 5.1 First deploy, from your machine
+
+1. Cloudflare dashboard → **Workers & Pages**: register your `workers.dev` subdomain if asked.
+2. The Worker name comes from `wrangler.toml` (`name = "forkast"`), so the URL will be `https://forkast.<subdomain>.workers.dev`. If you change the name, use the new URL as `APP_URL`.
+3. Build (§4), then deploy from the repository root:
+   ```bash
+   npx wrangler@4 login
+   npx wrangler@4 deploy        # serves ./build/web through worker/index.js
+   ```
+
+To try the production setup locally, `npx wrangler@4 dev` serves `build/web` through the same Worker.
+
+### 5.2 Pitfalls that cost real debugging time
+
+- **`run_worker_first = true`** under `[assets]` in `wrangler.toml` makes the Worker run before the static asset server, so it can add headers to every asset. The older `serve_directly` key is **silently ignored** by Wrangler 4.
+- The headers **cannot** go in a `_headers` file or on Pages: the Worker is the mechanism.
+- `credentialless` (not `require-corp`) is deliberate: it lets cross-origin resources such as CanvasKit from gstatic load without their own CORP header.
+- `web/passkeys_stub.js` must stay and load before `flutter_bootstrap.js`. Without it the Flutter view never mounts. The details are in `CLAUDE.md`.
+
+### 5.3 Check the deploy
+
+```bash
+curl -sI "https://forkast.<subdomain>.workers.dev/?nocache=$RANDOM" | grep -i cross-origin
+```
+
+You should see the COOP and COEP headers. In the browser console, `crossOriginIsolated` must be `true`. If a browser keeps an old build, see §11.
+
+### 5.4 Credentials for CI
+
+- **API token**: Cloudflare dashboard → My Profile → **API Tokens** → *Create Token* → template **Edit Cloudflare Workers**.
+- **Account ID**: shown on the Workers & Pages overview page.
+
+---
+
+## 6. GitHub Actions
+
+Repository → **Settings → Secrets and variables → Actions**. The table is derived from the workflow files in `.github/workflows/`.
+
+| Workflow | Runs on | Secrets (S) / variables (V) | What it does |
+| --- | --- | --- | --- |
+| `deploy.yml` — *Deploy web to Cloudflare Workers* | every push to `main`, manual | S `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `POWERSYNC_URL`, `APP_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | `setup_web`, release web build with the defines, publishes `build_id.txt` (silent auto-update), `wrangler deploy` |
+| `db-migrate.yml` — *Apply DB migrations to Supabase* | push touching `supabase/migrations/**`, manual | S `SUPABASE_DB_URL` (Session pooler URI, password percent-encoded) | `supabase db push --dry-run`, then `db push` |
+| `db-tests.yml` — *Database RLS tests (pgTAP)* | PRs/pushes touching `supabase/**`, manual | none | local Supabase stack in Docker: migrations + `seed.sql` + pgTAP suite. Never touches your project. |
+| `powersync-deploy.yml` — *Deploy PowerSync sync rules* | push touching `powersync/**`, manual | S `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID` | validates and deploys `powersync/sync-rules.yaml` |
+| `powersync-keepalive.yml` — *PowerSync keep-alive* | Mon + Thu 04:17 UTC, manual; push (unit tests only) | S `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `POWERSYNC_KEEPALIVE_EMAIL`, `POWERSYNC_KEEPALIVE_PASSWORD` | connects to PowerSync as a no-household identity (§7) |
+| `browser-smoke.yml` — *Browser smoke set (Playwright)* | after a successful deploy, manual | V `FORKAST_URL` (your Worker URL; without it the job is skipped with a notice); optional V `BROWSER_SMOKE_SEED`; optional S `SUPABASE_DB_URL` (QA cleanup) | Playwright smoke set against your deployed app |
+
+Set the secrets **before** your first push to `main`, otherwise that push's deploy fails (harmlessly; re-run it from the Actions tab).
+
+About the smoke set:
+- Every run creates a new anonymous user and household on your Supabase project. The last step deletes old `[QA]` households if `SUPABASE_DB_URL` is set.
+- Supabase limits anonymous sign-ins to 30 per hour per IP ([docs](https://supabase.com/docs/guides/deployment/going-into-prod)).
+- If you'd rather not test against your real instance, leave `FORKAST_URL` unset.
+
+Optional: to require approval before every deploy and migration, create a GitHub **Environment** named `production` with required reviewers, then uncomment `environment: production` in `deploy.yml` and `db-migrate.yml`.
+
+Now push to `main`. Deploy, migrations (nothing new to apply) and sync rules run. Check that each workflow is green.
+
+---
+
+## 7. PowerSync keep-alive (Free plan)
+
+On the PowerSync Free plan, an instance with **no deploy and no client connection for more than 7 days** is deprovisioned ([PowerSync docs](https://docs.powersync.com/resources/usage-and-billing)). Restarting it means redeploying the sync rules, which reprocesses everything and re-syncs every device.
+
+`powersync-keepalive.yml` prevents this by connecting twice a week as a dedicated identity that **belongs to no household**. It receives zero buckets and zero rows, never bootstraps, never pairs. The runbook is [`powersync_keepalive.md`](powersync_keepalive.md); the design is in `CLAUDE.md`, "PowerSync keep-alive".
+
+The sign-up hook (§2.6) must be wired **before** this step.
+
+1. **Email provider on**: Authentication → Sign In / Providers → **Email** → enabled. "Confirm email" doesn't matter: the user below is created already confirmed. Then check that a public email sign-up is refused with **403** (BT-305 in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md)).
+2. **Create the keep-alive user**: Authentication → Users → **Add user** → *Create new user*. Admin creation doesn't go through the hook.
+   - **Email:** an address nobody receives mail at, e.g. `powersync-keepalive@forkast.invalid` (`.invalid` never delivers, RFC 2606). Not a real person's address: the project keeps no personal data.
+   - **Password:** a long random one (`openssl rand -base64 36`).
+   - **Auto Confirm User:** ✅. Without it, sign-in fails with `email_not_confirmed`.
+3. **Check it has no household** (SQL Editor). Expect exactly one row, `confirmed = true`, `memberships = 0`:
+   ```sql
+   SELECT u.id,
+          u.email_confirmed_at IS NOT NULL AS confirmed,
+          (SELECT count(*) FROM membership m WHERE m.device_id = u.id) AS memberships
+   FROM auth.users u
+   WHERE u.email = 'powersync-keepalive@forkast.invalid';
+   ```
+   Never sign into the app with these credentials.
+4. **Add the secrets** `POWERSYNC_KEEPALIVE_EMAIL` and `POWERSYNC_KEEPALIVE_PASSWORD` (§6).
+5. **Run it once by hand**: Actions → *PowerSync keep-alive* → *Run workflow*. Both jobs must be green, and the connection must be visible in the PowerSync dashboard (BT-304).
+6. Turn on GitHub notifications for failed workflows: a red scheduled run emails whoever last edited the workflow's `cron:` line.
+
+> ⚠️ Supabase CAPTCHA (P1.3) also guards password sign-in. Enabling it turns this job red. Read "CAPTCHA" in [`powersync_keepalive.md`](powersync_keepalive.md) first.
+
+---
+
+## 8. First run and a second device
+
+1. Open your Worker URL in a fresh browser window. The app signs in anonymously and creates a household, with the seeded ingredient catalog and family dishes. It needs network on the very first launch.
+2. On a phone: open the URL, then *Add to Home Screen* to install the PWA.
+3. **Pair a second device**: on the first one, Settings → pairing → show the code. A 6-digit code and a QR appear. On the second device, scan the QR (it opens the PWA with the code filled in) or type the code. The second device joins the first one's household.
+   - If the second device already holds data of its own (a dish created by hand, a planned dinner), the app asks before discarding it. It can also be done the other way round.
+4. Change something on one device and watch it appear on the other within seconds, without reloading.
+5. Optional: the manual checks in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md), the "SMOKE SET" at the top first. The automated version is `browser-smoke.yml` (§6).
+
+---
+
+## 9. Generating your own recipe batch (optional, private use only)
+
+The app can import a recipe library: dishes with ingredients, quantities and a link back to the source. Third-party recipe content is **not** included in this repository and is **not** covered by its license. What is included are the tools to build a batch for your own private use:
+
+- `tool/recipe_crawl.dart`: a polite one-off exporter for the sites it knows (Valdemarsro and Arla).
+  - It re-reads `robots.txt` on every run and takes recipe URLs only from the sitemaps the site declares.
+  - It uses one connection, waits at least 5 seconds between requests (also across runs), and stops on the first 403/429/503.
+  - It identifies itself honestly (`ForkastRecipeExport/0.1 (personal, non-commercial …)`).
+  - It keeps only title, category, ingredient lines, servings, total time and URL: no procedure, no images.
+- `tool/recipe_import.dart`: turns normalized dumps into `assets/import_ricette*.csv`, using the curated mappings in `tool/mappings/` and `tool/gz_mapping.json`. Its rule is "discard, never guess": a recipe is kept only if every ingredient resolves and every quantity converts.
+
+```bash
+dart run tool/recipe_crawl.dart --site valdemarsro --sitemap        # list recipe URLs
+dart run tool/recipe_crawl.dart --site valdemarsro --sample 50      # try a sample first
+dart run tool/recipe_crawl.dart --site valdemarsro --all            # everything, resumable
+dart run tool/recipe_import.dart --source tool/.cache/dumps/valdemarsro --report-only
+dart run tool/recipe_import.dart --source tool/.cache/dumps/valdemarsro --apply
+```
+
+Everything fetched stays in `tool/.cache/` and the generated CSVs in `assets/`; both are git-ignored. The GialloZafferano mapping is included, but there is no crawler for that site in this repository. The generator accepts any directory of dumps in the normalized format (see the header of `tool/recipe_import/generator.dart`).
+
+**Before you crawl anything:**
+- Read and respect each site's **terms of use** and `robots.txt`. If the terms forbid automated access or reuse, don't.
+- Keep it **personal and non-commercial**, and **never redistribute** the generated batch: no public repository, no shared download.
+- Crawl **slowly**: the delays are built in, don't remove them. And identify honestly: don't change the user agent to imitate a browser.
+- In the EU, databases are protected by the **sui generis database right** (Directive 96/9/EC). It can apply when someone extracts a substantial part of a site's recipe collection, even if no single recipe is protected by copyright. This is not legal advice; the responsibility for what you fetch is yours.
+
+**Getting the batch into your deployment.** CI builds from the repository, which has no batch, so a deploy from `main` ships none.
+- Build and deploy from your machine with the batch in `assets/` (§4, §5.1). Note that the next CI deploy replaces it with a batch-less build.
+- Or, in a **private** repository only, remove the two `assets/import_ricette*.csv` lines from `.gitignore` and commit the batch.
+- Either way, the import runs once per household at startup, so the recipes then live in your Supabase project. Existing and paired devices keep them even after a batch-less deploy; only a brand-new, unpaired household would start without them.
+
+---
+
+## 10. Free-plan limits
+
+| Service | Rule | What to do |
+| --- | --- | --- |
+| PowerSync | Free instances with **no deploys or client connections for over 7 days are deprovisioned**; restarting means redeploying the sync rules, which reprocesses and re-syncs everything ([docs](https://docs.powersync.com/resources/usage-and-billing), [pricing](https://www.powersync.com/pricing)) | the keep-alive (§7) |
+| Supabase | Free projects with **low database activity over a 7-day period are paused**. A warning email arrives about a week before; a paused project can be restored from the dashboard within 90 days ([docs](https://supabase.com/docs/guides/platform/free-project-pausing), checked 19/10/2026) | regular use keeps it active; the keep-alive targets PowerSync and is not designed to keep Supabase awake. If paused: dashboard → project → **Resume project** |
+| GitHub | In a **public** repository, scheduled workflows are disabled after **60 days without repository activity**; in a fork of a public repository they are disabled by default ([docs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)) | prefer a private repository; otherwise re-enable with `gh workflow enable powersync-keepalive.yml` |
+
+These rules change from time to time; check the linked pages.
+
+---
+
+## 11. Troubleshooting
+
+These are the failures that actually happened while building Forkast. `CLAUDE.md` has the full story behind each one.
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| The web app loads, then crashes initialising the database | `dart run powersync:setup_web` was not run before the build | run it, rebuild, redeploy |
+| `crossOriginIsolated` is `false`; sync never starts in the browser | COOP/COEP missing: deployed to Pages or static hosting, or a stale service worker | deploy through the Worker (§5); check the headers with `curl -I`; clear the stale build (next row) |
+| The server has the new build, the browser runs the old one | stale service worker or cache | Settings → Manutenzione → "Aggiorna l'app" (*Update the app*); or DevTools → Application → Service Workers → Unregister + Clear site data. A build that already runs the silent auto-update fixes itself at the next cold start |
+| Changes made on a device vanish a few seconds later | the server rejected the upload with a permanent error (Postgres class 22/23 or `42501`), so the row was skipped and the next sync reverted it | first check the table grants (§2.5); then Supabase → Logs → API for the failing request |
+| Sync status stuck on "Upload in corso" (*uploading*) after a deploy | the new client writes a column whose migration isn't applied yet (`PGRST204` / `42703`, deliberately treated as temporary) | let `db-migrate.yml` finish (or run it by hand); the queue drains by itself, nothing is lost |
+| After a PowerSync redeploy a device is "connected" but receives nothing | the open sync streams died | the app's sync watchdog reconnects within about 2 minutes; a reload also works |
+| `db push` fails to connect from your machine | the direct database endpoint is IPv6-only | use the Session pooler URI (§2.4) |
+| `db push` / `db reset` fails with `Key (version)=(…) already exists` | two migration files share a version number | never reuse a number; prefer `supabase migration new` (`db_migrations_ci.md`) |
+| Pairing refused with "this device has data" | the joining device holds a hand-made dish or a planned dinner | confirm "Elimina e unisciti" (*Delete and join*), or pair in the other direction |
+| New devices can't start: anonymous sign-in refused | the sign-up hook errors, or "Allow new users to sign up" was turned off | check the hook (§2.6, BT-01/BT-305); keep the switch on (§2.3) |
+| The keep-alive turns red with `captcha_failed` | CAPTCHA was enabled on Supabase Auth | see "CAPTCHA" in `powersync_keepalive.md` |
+| PowerSync instance deprovisioned | 7 days with no connection or deploy | run `powersync-deploy.yml` by hand; devices re-sync once |
+| Supabase returns HTTP 540 | the project is paused | dashboard → **Resume project** |
+| You look for a log line in the browser console and it isn't there | `debugPrint` is silent in a `--release` web build | build with `--profile` to read the app's logs |
+
+---
+
+## 12. What this guide does not cover
+
+- **Native apps.** The project ships as a PWA only; `android/` is an unpublished scaffold and there is no `ios/` project.
+- **CAPTCHA on anonymous sign-in** (P1.3): not done. See the warning at the top.
+- Local development and the test suites: `README.md` and `CLAUDE.md`, "Test infrastructure" and "Test RLS".

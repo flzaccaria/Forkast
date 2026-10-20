@@ -9,8 +9,8 @@
 > Supabase user **that belongs to no household**, opens the sync stream, waits for the first checkpoint
 > (**zero buckets, zero rows**), disconnects and signs out. It is read-only and never bootstraps or pairs.
 >
-> Design and invariants: `CLAUDE.md`, section "PowerSync keep-alive". One-off setup: [`setup.md`](setup.md),
-> section 6.
+> Design and invariants: `CLAUDE.md`, section "PowerSync keep-alive". One-off setup: [`DEPLOY.md`](DEPLOY.md#7-powersync-keep-alive-free-plan),
+> section 7.
 
 ---
 
@@ -47,9 +47,9 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 
 | Stage | Meaning | What to do |
 | --- | --- | --- |
-| `config` | A secret is missing or empty (the message names it) | Set it: `setup.md` §6, step 7 |
+| `config` | A secret is missing or empty (the message names it) | Set it: `DEPLOY.md` §7, step 4 |
 | `auth` — `invalid_credentials` | Wrong email/password secrets, or the user was deleted | Re-check the secrets; if the user is gone, recreate it ("Rotate the credentials") |
-| `auth` — `email_provider_disabled` | Someone turned the Email provider off | Turn it back on **only if the sign-up hook is still wired** (`setup.md` §6, steps 2–4) |
+| `auth` — `email_provider_disabled` | Someone turned the Email provider off | Turn it back on **only if the sign-up hook is still wired** (`DEPLOY.md` §2.6 and §7, step 1) |
 | `auth` — `email_not_confirmed` | The user was created without "Auto Confirm User" | Confirm it in the dashboard, or recreate it |
 | `auth` — `captcha_failed` | CAPTCHA (P1.3) was enabled | See "CAPTCHA" below. This needs a design change, not a retry |
 | `auth` — PowerSync `HTTP 401/403` | PowerSync does not accept the Supabase token (Client Auth / JWKS config, e.g. mid P1.2 migration) | Fix PowerSync → Client Auth. **The family's devices are affected too.** |
@@ -98,9 +98,9 @@ Rotate anyway.
 1. **Generate a new password**, e.g. `openssl rand -base64 36`.
 2. **Supabase → Authentication → Users** → the keep-alive user → **Delete user**. Recreating is simpler than
    changing the password in place, and it also revokes every session it had. Nothing references its id.
-3. **Create it again** exactly as in `setup.md` §6, step 5: same email, new password, *Auto Confirm User*.
+3. **Create it again** exactly as in `DEPLOY.md` §7, step 2: same email, new password, *Auto Confirm User*.
    Admin creation still works with the sign-up hook wired, by design.
-4. **Run the membership check** from `setup.md` §6, step 6. It must return 0.
+4. **Run the membership check** from `DEPLOY.md` §7, step 3. It must return 0.
 5. **Update the GitHub secret**: GitHub → Settings → Secrets and variables → Actions →
    `POWERSYNC_KEEPALIVE_PASSWORD` → *Update*. Do the same for `POWERSYNC_KEEPALIVE_EMAIL` if you changed the
    address.

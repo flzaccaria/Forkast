@@ -14,12 +14,12 @@ name: PowerSync keep-alive
 # exists to avoid. See CLAUDE.md, "PowerSync keep-alive".
 #
 # Runbook (how to check it, what to do when it's red, credential rotation):
-# docs/powersync_keepalive.md. One-off setup: docs/setup.md, section 6.
+# docs/powersync_keepalive.md. One-off setup: docs/DEPLOY.md, section 7.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   SUPABASE_URL, SUPABASE_ANON_KEY, POWERSYNC_URL — already used by deploy.yml
 #   POWERSYNC_KEEPALIVE_EMAIL, POWERSYNC_KEEPALIVE_PASSWORD — the keep-alive
-#     user, created by an admin in the Supabase dashboard (docs/setup.md §6)
+#     user, created by an admin in the Supabase dashboard (docs/DEPLOY.md §7)
 #
 # ⚠️ Scheduled workflows run only on the default branch, and GitHub can delay
 # or drop a scheduled run under load (worst at the top of the hour, hence :17).
@@ -67,7 +67,7 @@ jobs:
   keepalive:
     # A push that edits the script runs only the unit tests: the push that
     # ships this file lands before the identity and its secrets exist (setup
-    # order, docs/setup.md §6), and a red run there would be noise. After
+    # order, docs/DEPLOY.md §7), and a red run there would be noise. After
     # changing the script, dispatch it by hand to see it live.
     if: github.event_name != 'push'
     runs-on: ubuntu-latest

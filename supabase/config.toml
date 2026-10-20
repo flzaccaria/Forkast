@@ -1,7 +1,7 @@
 # Supabase CLI local dev config.
 #
 # This project was originally set up by hand (migrations pasted into the
-# dashboard SQL Editor — see docs/setup.md) and never had a config.toml.
+# dashboard SQL Editor) and never had a config.toml.
 # This file exists to let `supabase start` / `supabase db reset` /
 # `supabase test db` run a local Postgres for the pgTAP suite in
 # supabase/tests/ (see CLAUDE.md, "Test RLS"). It has no effect on the

@@ -1,614 +1,615 @@
-# Forkast — Browser Test Suite (E2E manuale)
+# Forkast — Browser Test Suite (manual E2E)
 
-**Checklist di regressione per la web app deployata.** Non gira in `flutter test`: copre infrastruttura, sync,
-RLS, reattività e localizzazione — cose verificabili solo dal vivo. Tienila in repo e aggiornala a ogni feature.
+**Regression checklist for the deployed web app.** It does not run in `flutter test`: it covers infrastructure, sync,
+RLS, reactivity and localization — things that can only be verified live. Keep it in the repo and update it with every feature.
 
-_v1.0 · giugno 2026 · URL: il tuo deploy (`https://forkast.<subdomain>.workers.dev/`, lo stesso valore di `FORKAST_URL`)_
+_v1.0 · June 2026 · URL: your deployment (`https://forkast.<subdomain>.workers.dev/`, the same value as `FORKAST_URL`)_
 
 ---
 
-## Come si usa (protocollo — leggere sempre)
+## How to use it (protocol — always read)
 
-1. **Sempre in una finestra INCOGNITO NUOVA.** Lo store locale PowerSync (IndexedDB) si trascina stati vecchi
-   tra i deploy: un profilo "sporco" maschera i bug del primo sync e ti fa testare la coda avvelenata di ieri.
-   L'incognito = device nuovo, ogni volta.
-2. **Apri DevTools → Network PRIMA di caricare**, con **Preserve log** attivo. Filtra su Fetch/XHR.
-3. **Esegui lo SMOKE SET dopo OGNI deploy.** Il resto della suite quando tocchi quell'area.
-4. Per ogni FAIL, annota status/messaggio esatto dalla Network o cosa vedi a schermo. Non "non va": il `code`/`message`.
+1. **Always in a NEW INCOGNITO window.** The local PowerSync store (IndexedDB) drags old state along between
+   deploys: a "dirty" profile masks first-sync bugs and has you testing yesterday's poisoned queue.
+   Incognito = new device, every time.
+2. **Open DevTools → Network BEFORE loading**, with **Preserve log** on. Filter on Fetch/XHR.
+3. **Run the SMOKE SET after EVERY deploy.** The rest of the suite when you touch that area.
+4. For every FAIL, note the exact status/message from Network or what you see on screen. Not "it doesn't work": the `code`/`message`.
 
-### Il "freshness gate" — verifica che stai testando il deploy giusto
+### The "freshness gate" — check that you are testing the right deploy
 
-Prima di dare colpa al codice, conferma che il browser serve la build nuova:
+Before blaming the code, confirm that the browser is serving the new build:
 
-- **Console:** `crossOriginIsolated` → deve essere `true`. Se `false`, stai su build/SW vecchio → Application →
-  Service Workers → Unregister + Storage → Clear site data (o incognito).
-- **Header dal server** (PowerShell, bypassa la cache con un URL random):
+- **Console:** `crossOriginIsolated` → must be `true`. If `false`, you are on an old build/SW → Application →
+  Service Workers → Unregister + Storage → Clear site data (or incognito).
+- **Headers from the server** (PowerShell, bypasses the cache with a random URL):
   ```powershell
   (Invoke-WebRequest "$($env:FORKAST_URL)?nocache=$(Get-Random)" -Method Head -UseBasicParsing).Headers
   ```
-  Devono comparire `Cross-Origin-Opener-Policy: same-origin` e `Cross-Origin-Embedder-Policy: credentialless`.
+  `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless` must appear.
 
 ---
 
-## 🔴 SMOKE SET — da rieseguire a OGNI deploy (~5 min)
+## 🔴 SMOKE SET — re-run on EVERY deploy (~5 min)
 
-| ID | Check | Atteso | Previene (bug storico) |
+| ID | Check | Expected | Prevents (historical bug) |
 | --- | --- | --- | --- |
-| **SM-1** | Header COOP/COEP nella response (comando sopra) | Entrambi presenti | header persi → DB non parte |
-| **SM-2** | Console: `crossOriginIsolated` | `true` | SW/build vecchio servito |
-| **SM-3** | `powersync_db.worker.js` in Network | 200, non resta "pending" all'infinito | worker che non si avvia |
-| **SM-4** | Apri il catalogo Ingredienti | Si popola, niente spinner eterno | store stantio / DB non init |
-| **SM-5** | Crea un ingrediente → guarda Supabase tabella `ingredient` | La riga compare (al primo avvio può volerci qualche minuto: è in coda dietro le ~27.600 righe dell'import FR-36, che PowerSync carica in ordine) | coda upload bloccata |
-| **SM-6** | Network durante il primo sync: POST `/rest/v1/ingredient` | Status 201, **zero 400** | 23502 rounding_kind, RLS 403 |
-| **SM-7** | Crea un piatto | Compare nel catalogo entro ~2s **senza refresh** | reattività stream rotta |
-| **SM-8** | Ingrediente usato in un piatto → prova a eliminarlo | Eliminazione bloccata (snackbar) | FR-17 delete protetta |
-| **SM-9** | Ingrediente usato in un piatto → apri modifica | Dropdown unità disabilitato | FR-16 unità bloccata |
-| **SM-10** | Copia settimana precedente su vuota → Lista | Piatti copiati + Lista si rigenera | FR-19 copia settimana |
-| **SM-11** | Cambia ospiti 4→6 → Lista | Quantità riscalate senza refresh | ospiti → riscalo reattivo |
-| **SM-12** | Apri l'app → tab attivo | Il tab attivo è **Piano** (non Ingredienti) | default landing tab (v0.7) |
-| **SM-13** | Pianifica una cena di **domenica**, quella di **due settimane avanti** (vuota) → aspetta ~15s (un giro di sync) | Il piatto è ancora lì | `plan_day.day_of_week` con `CHECK 0..6` contro la convenzione client `DateTime.weekday` 1..7 → la domenica veniva rifiutata, saltata come errore fatale e revocata dal sync-down (fix: migration 00024). Due settimane avanti perché SM-10 mette lo stesso piatto sulla cena di **oggi** e lo copia sulla settimana dopo: di domenica il picker lo mostrava "Già in questa cena", disabilitato, e il caso restava appeso 10 minuti (run rosso dell'11/10/2026) |
-| **SM-14** | Crea il piatto di SM-7 con sorgente `Giallo Zafferano` → Piatti → filtri → "Sorgente" → `GialloZafferano` → Conferma | Nel foglio filtri il chip sorgente porta la **label curata** `GialloZafferano` (non `Giallo Zafferano`); col filtro attivo resta **solo** quel piatto ("1 piatto") | FR-35: `recipe_source` non persistito (migration `00025` non applicata), canonicalizzazione assente (una fonte → due chip) o filtro ignorato. Dal FR-39 (09/10/2026) la riga del catalogo non mostra più la sorgente: la label curata si verifica sul chip del filtro, non più sulla riga in SM-7 |
-| **SM-15** | **Due dispositivi** (due profili vergini): A crea un ingrediente e una cena → genera il codice → B lo redime via deep-link `?code=` | Il redeem riesce; i dati di A compaiono su B entro ~2 min | l'intera classe del 04/08/2026: pairing rotto dal v0.7.1 (00026), coda avvelenata, livelock del ri-seed — `test/browser/pairing.spec.ts` |
-| **SM-16** | Continuazione: A crea un altro ingrediente mentre B guarda il catalogo (e viceversa) | Compare sull'altro device entro ~30s **SENZA reload** | reattività cross-device senza copertura: dati in SQLite ma UI ferma — il "devo refreshare per vederlo" (segnalato 04/08/2026). **I bug che ha trovato**, due nello stesso fallback di `database.dart`: (04/08) il throttle *scartava* la notifica invece di rimandarla, e su un device fermo la modifica restava invisibile per sempre; (05/08) il listener reagiva solo a `lastSyncedAt`, che l'SDK avanza solo a sync **completo su tutte le priorità** — con le due bucket un device appena abbinato non ci arriva per minuti, quindi il guard usciva prima ancora di consultare il throttle e i checkpoint di priorità 1 restavano invisibili fino al reload. Fix: il trigger è `newestCheckpoint` (massimo fra completo e parziali) e il throttle vale per `uploading || downloading`; servono entrambe le metà, una sola peggiora le cose. ⚠️ Il caso attende prima che i due device abbiano finito il carico di primo avvio: con ~30k righe in coda PowerSync non applica i checkpoint, e senza quel punto di sincronizzazione il test accusa la reattività per un problema di volume. Servono **due** gate in sequenza, e sono le due fasi distinte del primo avvio: (1) `waitForRecipeImport` — l'import FR-36 ha finito di SCRIVERE in locale (~134 s col worker SQLite saturo), **solo su A**: dopo il redeem `stillCurrent()` in `main.dart` è falso su B e la catena seed/import viene saltata, quindi aspettare le ricette su B significa aspettare che A abbia importato *e* caricato ~30k righe — la catena più lenta del sistema, e circolare col gate successivo; (2) coda di upload ferma — nessuna scrittura REST per 30 s, prima su A (finché è piena PowerSync non applica checkpoint) poi su B. ⚠️ **Non leggere la coda dalla schermata Sincronizzazione**: il flag `uploading` dell'SDK descrive il singolo batch, non la coda, e lampeggia su "Inattivo" tra un batch e l'altro — ha prodotto due falsi verdi (04 e 05/08/2026) con verdetti "bug di SCRITTURA/SYNC" completamente falsi. E il solo gate sulla coda non basta: il silenzio di rete è ambiguo ("ho finito" vs "non ho cominciato"). **Verde dal 29/09/2026**, dopo due correzioni che non riguardavano la reattività: il terzo gate (`attendiDownloadFermo`) cercava un nodo che *cominciasse* per "Download", ma dal 10/08 Flutter fonde le righe del pannello Sincronizzazione in un solo `group` ("Connesso … Download In corso… Upload Inattivo …") — il caso falliva con "il pannello non si è aperto" a pannello aperto; e il primo avvio durava ~5 minuti per una query del catalogo Ingredienti (vedi riga "`ing` cresciuto ma `Catalogo` fermo" qui sotto) |
+| **SM-1** | COOP/COEP headers in the response (command above) | Both present | headers lost → DB doesn't start |
+| **SM-2** | Console: `crossOriginIsolated` | `true` | old SW/build served |
+| **SM-3** | `powersync_db.worker.js` in Network | 200, doesn't stay "pending" forever | worker that doesn't start |
+| **SM-4** | Open the Ingredienti ("Ingredients") catalog | It populates, no endless spinner | stale store / DB not initialized |
+| **SM-5** | Create an ingredient → look at the Supabase `ingredient` table | The row appears (on first launch it can take a few minutes: it is queued behind the ~27,600 rows of the FR-36 import, which PowerSync uploads in order) | upload queue stuck |
+| **SM-6** | Network during the first sync: POST `/rest/v1/ingredient` | Status 201, **zero 400s** | 23502 rounding_kind, RLS 403 |
+| **SM-7** | Create a dish | It appears in the catalog within ~2s **without a refresh** | broken stream reactivity |
+| **SM-8** | Ingredient used in a dish → try to delete it | Deletion blocked (snackbar) | FR-17 protected delete |
+| **SM-9** | Ingredient used in a dish → open edit | Unit dropdown disabled | FR-16 unit locked |
+| **SM-10** | Copia settimana precedente ("Copy previous week") onto an empty week → Lista ("List") | Dishes copied + List regenerates | FR-19 copy week |
+| **SM-11** | Change guests 4→6 → Lista | Quantities rescaled without a refresh | guests → reactive rescaling |
+| **SM-12** | Open the app → active tab | The active tab is **Piano** ("Plan") (not Ingredienti) | default landing tab (v0.7) |
+| **SM-13** | Plan a **Sunday** dinner, the one **two weeks ahead** (empty) → wait ~15s (one sync round) | The dish is still there | `plan_day.day_of_week` with `CHECK 0..6` against the client convention `DateTime.weekday` 1..7 → Sunday was rejected, skipped as a fatal error and reverted by the sync-down (fix: migration 00024). Two weeks ahead because SM-10 puts the same dish on **today's** dinner and copies it to the following week: on a Sunday the picker showed it as "Già in questa cena" ("Already in this dinner"), disabled, and the case hung for 10 minutes (red run of 11/10/2026) |
+| **SM-14** | Create the SM-7 dish with source `Giallo Zafferano` → Piatti ("Dishes") → filters → "Sorgente" ("Source") → `GialloZafferano` → Conferma ("Confirm") | In the filter sheet the source chip carries the **curated label** `GialloZafferano` (not `Giallo Zafferano`); with the filter active **only** that dish remains ("1 piatto" ("1 dish")) | FR-35: `recipe_source` not persisted (migration `00025` not applied), missing canonicalization (one source → two chips) or filter ignored. Since FR-39 (09/10/2026) the catalog row no longer shows the source: the curated label is checked on the filter chip, no longer on the row in SM-7 |
+| **SM-15** | **Two devices** (two virgin profiles): A creates an ingredient and a dinner → generates the code → B redeems it via the `?code=` deep link | The redeem succeeds; A's data appears on B within ~2 min | the whole class of 04/08/2026: pairing broken since v0.7.1 (00026), poisoned queue, re-seed livelock — `test/browser/pairing.spec.ts` |
+| **SM-16** | Continuation: A creates another ingredient while B is looking at the catalog (and vice versa) | It appears on the other device within ~30s **WITHOUT a reload** | cross-device reactivity with no coverage: data in SQLite but UI frozen — the "devo refreshare per vederlo" ("I have to refresh to see it") (reported 04/08/2026). **The bugs it found**, two in the same fallback of `database.dart`: (04/08) the throttle *discarded* the notification instead of deferring it, and on an idle device the change stayed invisible forever; (05/08) the listener reacted only to `lastSyncedAt`, which the SDK advances only on a sync **complete across all priorities** — with the two buckets a freshly paired device doesn't get there for minutes, so the guard exited before even consulting the throttle and the priority-1 checkpoints stayed invisible until a reload. Fix: the trigger is `newestCheckpoint` (maximum of complete and partial) and the throttle applies to `uploading || downloading`; both halves are needed, only one of them makes things worse. ⚠️ The case first waits for both devices to have finished the first-launch load: with ~30k rows queued PowerSync does not apply checkpoints, and without that synchronization point the test blames reactivity for a volume problem. **Two** gates in sequence are needed, and they are the two distinct phases of first launch: (1) `waitForRecipeImport` — the FR-36 import has finished WRITING locally (~134 s with the SQLite worker saturated), **only on A**: after the redeem `stillCurrent()` in `main.dart` is false on B and the seed/import chain is skipped, so waiting for the recipes on B means waiting for A to have imported *and* uploaded ~30k rows — the slowest chain in the system, and circular with the next gate; (2) upload queue idle — no REST writes for 30 s, first on A (while it is full PowerSync applies no checkpoints) then on B. ⚠️ **Don't read the queue from the Sincronizzazione ("Sync") screen**: the SDK's `uploading` flag describes the single batch, not the queue, and blinks to "Inattivo" ("Idle") between one batch and the next — it produced two false greens (04 and 05/08/2026) with completely false "bug di SCRITTURA/SYNC" ("WRITE/SYNC bug") verdicts. And the queue gate alone is not enough: network silence is ambiguous ("I'm done" vs "I haven't started"). **Green since 29/09/2026**, after two fixes that had nothing to do with reactivity: the third gate (`attendiDownloadFermo`) looked for a node that *started* with "Download", but since 10/08 Flutter merges the rows of the Sincronizzazione panel into a single `group` ("Connesso … Download In corso… Upload Inattivo …" ("Connected … Download In progress… Upload Idle …")) — the case failed with "il pannello non si è aperto" ("the panel did not open") with the panel open; and the first launch took ~5 minutes because of an Ingredients catalog query (see the row "`ing` grown but `Catalogo` frozen" below) |
 
-Se SM-1/2/3/4 falliscono: è **infrastruttura**, fermati e sistema quella prima di testare le feature.
+If SM-1/2/3/4 fail: it's **infrastructure**, stop and fix that before testing the features.
 
-⚠️ **Tarature: due lezioni del run #25 (08/08/2026, 8 PASS · 2 FAIL · 9 SKIP).** Nessuno dei due FAIL era il bug che il messaggio d'errore indicava, e in `mode: 'serial'` sono bastati a lasciare 9 casi **non eseguiti** — non verdi, ignoti.
+⚠️ **Calibration: two lessons from run #25 (08/08/2026, 8 PASS · 2 FAIL · 9 SKIP).** Neither FAIL was the bug the error message pointed to, and in `mode: 'serial'` they were enough to leave 9 cases **not run** — not green, unknown.
 
-- **Un'attesa non può stare sotto un costo già misurato.** SM-5 verificava in 15 s la comparsa della riga nel catalogo, mentre CLAUDE.md documenta ~15 s di latenza proprio mentre la coda di primo avvio drena: falliva per costruzione su un runner freddo. Il trace lo dimostra — il salvataggio era andato **24 s prima** (il click sulla searchbox, che esiste solo a foglio chiuso, ha atteso 24,3 s), quindi né la scrittura né la coda — cioè l'invariante che SM-5 protegge — erano in discussione. Ora è un tetto di 90 s, come già fa la poll sull'upload nello stesso caso.
-- **Come si legge la "Diagnostica reattività" (BT-54b).** Impostazioni → Sincronizzazione ne mostra una riga sola, e `statoSync()` la copia dentro il messaggio di fallimento di SM-16 — quindi il prossimo run rosso è già una diagnosi. Formato: `Bridge N (ing M, ult hh:mm:ss [tabelle]) · Fallback N (ult hh:mm:ss) · Catalogo N emissioni (ult hh:mm:ss, R righe)`. I tre esiti possibili e cosa significano, in ordine lungo la catena:
+- **A wait cannot sit below an already-measured cost.** SM-5 checked within 15 s that the row appeared in the catalog, while CLAUDE.md documents ~15 s of latency precisely while the first-launch queue drains: it failed by construction on a cold runner. The trace proves it — the save had gone through **24 s earlier** (the click on the searchbox, which exists only once the sheet is closed, waited 24.3 s), so neither the write nor the queue — i.e. the invariant SM-5 protects — was in question. Now it is a 90 s ceiling, as the upload poll in the same case already does.
+- **How to read the "Diagnostica reattività" ("Reactivity diagnostics") (BT-54b).** Settings → Sincronizzazione shows a single row of it, and `statoSync()` copies it into SM-16's failure message — so the next red run is already a diagnosis. Format: `Bridge N (ing M, ult hh:mm:ss [tabelle]) · Fallback N (ult hh:mm:ss) · Catalogo N emissioni (ult hh:mm:ss, R righe)`. The three possible outcomes and what they mean, in order along the chain:
 
-| Cosa si legge | Dove è rotta la catena | Dove guardare |
+| What you read | Where the chain is broken | Where to look |
 | --- | --- | --- |
-| `Catalogo` **ha ri-emesso di recente** ma le righe non includono la nuova | **Non è reattività**: la UI ri-queryava, il dato non era nel database → problema di SYNC | il campo `Download` del lettore e il contatore `ing` del bridge (se resta fermo mentre crescono i `dish_ingredient`, è il bucket bulk che monopolizza — BT-54c) |
-| `ing` cresciuto ma **`Catalogo` fermo** | La notifica arriva, l'invalidazione non fa ri-partire la query | `notifyUpdates` → `StreamQueryStore`; da guardare: lo stream del catalogo era un LEFT JOIN con `GROUP BY` su `dish_ingredient`, e il sospetto era giusto — **misurato il 29/09/2026 a ~27 s per esecuzione** sul web (l'indice di PowerSync è su un'espressione e un LEFT JOIN non lo usa). Ora è una subquery correlata da millisecondi; se questa riga torna a comparire, controlla il piano delle query con `powersync_query_plan_test` |
-| `ing` **non è cresciuto** dopo una scrittura locale | PowerSync non ha mai segnalato la modifica: `db.updates` muto | `_listenPowerSyncUpdates` e il mapping `ps_data__*` → nome logico |
+| `Catalogo` **re-emitted recently** but the rows don't include the new one | **It's not reactivity**: the UI was re-querying, the data was not in the database → SYNC problem | the reader's `Download` field and the bridge's `ing` counter (if it stays still while the `dish_ingredient` ones grow, it's the bulk bucket hogging — BT-54c) |
+| `ing` grown but **`Catalogo` frozen** | The notification arrives, the invalidation doesn't restart the query | `notifyUpdates` → `StreamQueryStore`; to look at: the catalog stream was a LEFT JOIN with `GROUP BY` on `dish_ingredient`, and the suspicion was right — **measured on 29/09/2026 at ~27 s per run** on the web (PowerSync's index is on an expression and a LEFT JOIN doesn't use it). Now it's a correlated subquery taking milliseconds; if this row shows up again, check the query plan with `powersync_query_plan_test` |
+| `ing` **did not grow** after a local write | PowerSync never reported the change: `db.updates` silent | `_listenPowerSyncUpdates` and the `ps_data__*` → logical name mapping |
 
-  ⚠️ **"dopo il reload c'è" NON prova che la UI fosse stantia**, e per due run ha fatto emettere il verdetto sbagliato. Il percorso di reload costa da solo fino a ~150 s (fino a 90 s di `page.reload` + 60 s di nuova attesa): in quella finestra una riga che semplicemente non era ancora arrivata fa in tempo ad arrivare. Da qui il verdetto di `diagnosticaRiga` si basa sulla diagnostica, non sul reload — e quando non riesce a leggerla **dichiara l'incertezza** invece di dedurre.
+  ⚠️ **"it's there after the reload" does NOT prove the UI was stale**, and for two runs it produced the wrong verdict. The reload path alone costs up to ~150 s (up to 90 s of `page.reload` + 60 s of new waiting): in that window a row that simply had not arrived yet has time to arrive. Hence `diagnosticaRiga`'s verdict is based on the diagnostics, not on the reload — and when it cannot read them it **declares the uncertainty** instead of inferring.
 
-  ⚠️ I tempi sono **relativi** ("ult 3s fa"), non orari: l'app formatta in ora locale e il runner CI gira in UTC, quindi un `hh:mm:ss` obbligherebbe a un confronto fra due orologi che nessuno ha verificato. È volatile e si azzera a ogni avvio, quindi va letta **prima** del reload — `diagnosticaRiga` lo fa, ed è l'unico motivo per cui il dato esiste ancora quando serve.
-- **`toHaveValue` non prova che Flutter abbia ricevuto il testo.** SM-16 aveva una guardia esplicita sul valore del campo: è passata, e subito dopo il salvataggio è stato rifiutato per "nome vuoto" con lo snapshot che mostrava il nome scritto. Legge il DOM, non il `TextEditingController`: quando l'input connection non si aggancia i due divergono. L'unico oracolo sullo stato del framework è la **conseguenza** (il foglio si chiude solo se il validatore ha letto un nome). Vedi `scriviNomeESalva()` in `fixtures/forkast.ts`, ora condiviso fra `smoke.spec.ts` e `pairing.spec.ts` — i due file avevano preso strade diverse e l'indurimento era finito in uno solo.
+  ⚠️ The times are **relative** ("ult 3s fa" ("last 3s ago")), not clock times: the app formats in local time and the CI runner runs in UTC, so an `hh:mm:ss` would force a comparison between two clocks that nobody has verified. It is volatile and resets at every launch, so it must be read **before** the reload — `diagnosticaRiga` does that, and it is the only reason the data still exists when it's needed.
+- **`toHaveValue` does not prove that Flutter received the text.** SM-16 had an explicit guard on the field's value: it passed, and right after that the save was rejected for "nome vuoto" ("empty name") with the snapshot showing the typed name. It reads the DOM, not the `TextEditingController`: when the input connection doesn't attach, the two diverge. The only oracle on the framework's state is the **consequence** (the sheet closes only if the validator read a name). See `scriviNomeESalva()` in `fixtures/forkast.ts`, now shared between `smoke.spec.ts` and `pairing.spec.ts` — the two files had taken different paths and the hardening had ended up in only one.
 
-### Versione automatizzata dello smoke set
+### Automated version of the smoke set
 
-Lo SMOKE SET esiste anche come suite Playwright in **[`test/browser/`](../test/browser/)** — stessi 14 ID nei
-titoli dei test, più BT-06/07/08 e il freshness gate. Non sostituisce questa tabella: la esegue.
+The SMOKE SET also exists as a Playwright suite in **[`test/browser/`](../test/browser/)** — the same 14 IDs in the
+test titles, plus BT-06/07/08 and the freshness gate. It doesn't replace this table: it runs it.
 
 ```bash
 cd test/browser && npm ci && npx playwright install chromium
 npm test                                          # produzione, batch ricette a campione
 FORKAST_SEED=completo npm test                    # batch ricette completo (volume reale)
 FORKAST_URL=https://staging.example/ npm test     # altro target
-node report.mjs results.json > smoke.md           # markdown per "Storico esecuzioni"
+node report.mjs results.json > smoke.md           # markdown for "Run history"
 ```
 
-Il vantaggio non è solo la velocità: il protocollo qui sopra impone "sempre una finestra incognito nuova" perché
-lo store OPFS di PowerSync si trascina stato tra i deploy, e quel requisito dipende dal ricordarsene. Con
-Playwright ogni `newContext()` è un profilo vergine **per costruzione**, quindi ogni run fa un bootstrap
-household vero — che è precisamente ciò che BT-01/SM-5/SM-6 vogliono osservare. In più SM-1, SM-2, SM-3 e SM-6
-diventano assert sugli header e sugli status invece di letture a occhio della tab Network.
+The advantage isn't only speed: the protocol above mandates "always a new incognito window" because
+PowerSync's OPFS store drags state along between deploys, and that requirement depends on remembering it. With
+Playwright every `newContext()` is a virgin profile **by construction**, so every run does a real household
+bootstrap — which is precisely what BT-01/SM-5/SM-6 want to observe. On top of that SM-1, SM-2, SM-3 and SM-6
+become assertions on headers and statuses instead of eyeball readings of the Network tab.
 
-⚠️ **Due cose da sapere prima di fidarsi del verde:**
+⚠️ **Two things to know before trusting the green:**
 
-- **Calibrata sul deploy il 29/07/2026 (16/16) e ririgirata su build locale il 31/07/2026: 16/16 verdi in
-  1,7 min, SM-14 compreso.** Un FAIL ora è una regressione, non rumore di taratura. SM-14 (filtro per
-  sorgente, FR-35) era l'unico caso mai eseguito: ora lo è, senza ritocchi ai locator. ⚠️ I casi che scrivono in un campo puntato
-  **per posizione** hanno bisogno di un punto di sincronizzazione sulla superficie appena aperta: senza, in
-  locale passano e su un runner CI (più lento) scrivono nella schermata sottostante — è così che SM-7 si è
-  schiantato alla prima run su GitHub. Dettagli e regola in `test/browser/README.md`. Le convenzioni dell'albero semantico Flutter su cui poggiano i selettori
-  (bottom nav = `tablist`/`tab`, FAB senza nome accessibile, campi di testo che vanno scritti con eventi
-  tastiera veri e non con `fill`, righe del dish picker = `checkbox`, nomi esposti come `aria-label` e non come
-  testo) sono documentate in testa a `test/browser/smoke.spec.ts`: è lì che si torna se una release di Flutter
-  cambia il markup.
-- **Osservazione CHIUSA (31/07/2026):** l'eccezione Dart non catturata che compariva durante il flusso smoke
-  (`pageerror: Error`, frame minificati) era `PlanRepository.weekStartDay()` → `getSingle()` su una riga
-  `household` **non ancora arrivata in sync-down** (`ensureHousehold` non la scrive in locale: la crea il
-  server e arriva via PowerSync). `plan_screen.dart` la chiama con `.then()` senza `catchError`, quindi
-  finiva come errore asincrono non gestito. Stessa causa del fallimento di SM-10 — vedi BT-260/262. Oggi le
-  letture household degradano sui default di schema; BT-07 continua a stampare come nota gli errori non-boot,
-  ma non ne stampa più nessuno.
-- **Ogni run crea un household nuovo** sul progetto Supabase puntato dal build, con ingrediente e piatto marcati
-  `[QA]`. Li rimuove `scripts/cleanup_qa_households.sql`, che gira come ultimo step del workflow (anche quando i
-  test falliscono: un run fallito lascia comunque l'household). Cancella solo se valgono tutte e tre le
-  condizioni — marcatore `[QA]`, **al massimo una** membership (una casa appaiata ne ha ≥2), età > 2h — quindi
-  un run non pulisce sé stesso ma il residuo dei precedenti. Un run morto **prima di SM-5** non lascia
-  marcatori: quello va rimosso a mano.
-- ⚠️ **Il batch ricette del run è un CAMPIONE, salvo flag (10/10/2026).** Un household vergine importerebbe
-  l'intero batch FR-36 — 3.961 ricette, ~42.000 righe ingrediente — e quelle righe passano da PowerSync più
-  volte (upload, sync-down su ogni dispositivo, cancellazione alla pulizia): pochi run esaurivano la quota
-  del piano Free. Di default la suite serve all'app **4 ricette per fonte** (12 in tutto, scelte per hash del
-  `seed_key`, quindi sempre le stesse), filtrando i due CSV dell'import con le route di Playwright: l'app non
-  cambia e l'household resta vero. Il **volume reale** si riaccende senza toccare codice — variabile di
-  repository `BROWSER_SMOKE_SEED=completo`, input `seed` del lancio manuale o `FORKAST_SEED=completo` in
-  locale — e va usato prima dei rilasci che toccano query, stream o import: è il volume che a luglio ha
-  fatto emergere quattro bug veri. Il report dichiara la modalità di ogni run: **un verde sul campione non
-  dice nulla sul comportamento a scala.** In modalità completo valgono le note di prima: SM-5/SM-6 osservano
-  una coda di upload satura di ricette (un fallimento intermittente lì va guardato prima come volume, non
-  come regressione di sync) e la pulizia `[QA]` cancella decine di migliaia di righe per household.
-  ⛔ **Non** rigenerare il batch spedito più piccolo per alleggerire la suite: è il tetto che CLAUDE.md
-  dice di non rimettere. Dettagli in `test/browser/README.md`, "Volume dei dati".
+- **Calibrated on the deploy on 29/07/2026 (16/16) and re-run on a local build on 31/07/2026: 16/16 green in
+  1.7 min, SM-14 included.** A FAIL is now a regression, not calibration noise. SM-14 (source filter,
+  FR-35) was the only case never run: now it has been, with no locator tweaks. ⚠️ Cases that type into a field targeted
+  **by position** need a synchronization point on the surface just opened: without it, they pass locally
+  and on a (slower) CI runner they type into the screen underneath — that is how SM-7
+  crashed on its first run on GitHub. Details and rule in `test/browser/README.md`. The conventions of the Flutter semantics tree the selectors rely on
+  (bottom nav = `tablist`/`tab`, FAB with no accessible name, text fields that must be typed with real keyboard
+  events and not with `fill`, dish picker rows = `checkbox`, names exposed as `aria-label` and not as
+  text) are documented at the top of `test/browser/smoke.spec.ts`: that's where to go back if a Flutter release
+  changes the markup.
+- **Observation CLOSED (31/07/2026):** the uncaught Dart exception that appeared during the smoke flow
+  (`pageerror: Error`, minified frames) was `PlanRepository.weekStartDay()` → `getSingle()` on a
+  `household` row **not yet arrived via sync-down** (`ensureHousehold` doesn't write it locally: the
+  server creates it and it arrives via PowerSync). `plan_screen.dart` calls it with `.then()` without `catchError`, so
+  it ended up as an unhandled async error. Same cause as the SM-10 failure — see BT-260/262. Today
+  household reads degrade to the schema defaults; BT-07 still prints non-boot errors as a note,
+  but no longer prints any.
+- **Every run creates a new household** on the Supabase project the build points at, with an ingredient and a dish marked
+  `[QA]`. They are removed by `scripts/cleanup_qa_households.sql`, which runs as the last step of the workflow (even when the
+  tests fail: a failed run still leaves the household behind). It deletes only if all three
+  conditions hold — `[QA]` marker, **at most one** membership (a paired home has ≥2), age > 2h — so
+  a run doesn't clean up itself but the leftovers of the previous ones. A run that died **before SM-5** leaves no
+  markers: that one must be removed by hand.
+- ⚠️ **The run's recipe batch is a SAMPLE, unless flagged (10/10/2026).** A virgin household would import
+  the whole FR-36 batch — 3,961 recipes, ~42,000 ingredient rows — and those rows go through PowerSync several
+  times (upload, sync-down on every device, deletion at cleanup): a few runs exhausted the quota
+  of the Free plan. By default the suite serves the app **4 recipes per source** (12 in all, chosen by hash of the
+  `seed_key`, so always the same ones), filtering the two import CSVs with Playwright routes: the app doesn't
+  change and the household stays real. The **real volume** is switched back on without touching code — repository
+  variable `BROWSER_SMOKE_SEED=completo`, the `seed` input of the manual launch or `FORKAST_SEED=completo`
+  locally — and should be used before releases that touch queries, streams or the import: it's the volume that in July
+  surfaced four real bugs. The report states the mode of every run: **a green on the sample
+  says nothing about behavior at scale.** In full mode the earlier notes apply: SM-5/SM-6 observe
+  an upload queue saturated with recipes (an intermittent failure there should be looked at first as volume, not
+  as a sync regression) and the `[QA]` cleanup deletes tens of thousands of rows per household.
+  ⛔ **Don't** regenerate the shipped batch smaller to lighten the suite: that's the cap CLAUDE.md
+  says not to reintroduce. Details in `test/browser/README.md`, "Data volume".
 
-In CI: `.github/workflows/browser-smoke.yml`, agganciato via `workflow_run` al deploy del Worker (gira solo sui
-deploy riusciti) più `workflow_dispatch` per i lanci manuali. Non blocca il deploy — a quel punto è già avvenuto.
+In CI: `.github/workflows/browser-smoke.yml`, hooked via `workflow_run` to the Worker deploy (it runs only on
+successful deploys) plus `workflow_dispatch` for manual launches. It doesn't block the deploy — by then it has already happened.
 
-Restano **manuali** e non automatizzati: il pairing multi-dispositivo (BT-50…54), BT-51 (QR col telefono),
-BT-72 ("Aggiungi a Home"), BT-202 (cambio giorno a mezzanotte, richiede di manipolare l'orologio), lo strato
-HTTP di BT-55…60b (già coperti a livello Postgres da `supabase/tests/`) e l'**import ricette da CSV**
-(BT-235…242): BT-236 richiede due dispositivi abbinati e più riavvii, BT-241/242 vogliono un profilo pulito e
-il tempo di un import completo — tutte cose fuori dalla portata dello smoke set, che deve restare di ~5 minuti.
-Il meccanismo è comunque coperto a livello unit (`test/data/import_recipes_test.dart`, che importa in un
-database il **batch sintetico** committato in `test/fixtures/recipe_batch/` e, se presente in locale, anche un
-batch vero) e gli stessi CSV sono validati da `seed_integrity_test`. Dal 17/10/2026 il batch generato **non è più
-nel repository** (contenuto di siti terzi, ognuno genera il proprio con `tool/recipe_import.dart`): una build fatta
-dal repository non ne contiene, l'import all'avvio è un no-op e lo smoke set salta il gate `waitForRecipeImport`
-(se ne accorge perché l'URL del CSV restituisce `index.html`).
+Still **manual** and not automated: multi-device pairing (BT-50…54), BT-51 (QR with the phone),
+BT-72 ("Aggiungi a Home" ("Add to Home Screen")), BT-202 (day change at midnight, requires manipulating the clock), the HTTP
+layer of BT-55…60b (already covered at the Postgres level by `supabase/tests/`) and the **CSV recipe import**
+(BT-235…242): BT-236 requires two paired devices and several restarts, BT-241/242 want a clean profile and
+the time of a full import — all things beyond the reach of the smoke set, which must stay at ~5 minutes.
+The mechanism is in any case covered at unit level (`test/data/import_recipes_test.dart`, which imports into a
+database the **synthetic batch** committed in `test/fixtures/recipe_batch/` and, if present locally, a real
+batch too) and the same CSVs are validated by `seed_integrity_test`. Since 17/10/2026 the generated batch **is no longer
+in the repository** (third-party site content, everyone generates their own with `tool/recipe_import.dart`): a build made
+from the repository contains none, the startup import is a no-op and the smoke set skips the `waitForRecipeImport` gate
+(it notices because the CSV URL returns `index.html`).
 
 ---
 
-## 1. Infrastruttura & primo sync
+## 1. Infrastructure & first sync
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-01 | 🔴 | Incognito nuovo → carica l'app | bootstrap: `auth/v1/signup` → `rpc/bootstrap_household` → seed | bootstrap household |
-| BT-02 | 🔴 | Network: cerca `POST /rest/v1/household` | **Non deve esistere** (l'household lo crea l'RPC) | insert locale household → 403 |
-| BT-03 | 🔴 | Network: POST su `/rest/v1/ingredient` durante il seed | Status 201, **nessun 400/403** | 23502, RLS recursion 42P17 |
-| BT-04 | 🟡 | Conta le POST di upload del seed | **Poche** richieste (upsert in blocco), non ~190 | upload riga-per-riga lento |
-| BT-05 | 🟡 | Crea un ingrediente, controlla Supabase `ingredient` | Riga presente entro ~30s | coda bloccata da op fatale |
-| BT-05a | 🔴 | Primo avvio pulito → apri **Piatti** dopo il seed | Il catalogo piatti è popolato (es. Pasta al ragu', Okonomiyaki…) con portata e ingredienti; le portate (Primo/Secondo/Unico) compaiono nel vocabolario | importer piatti `seed_dishes.dart` (deve girare dopo il seed ingredienti) |
-| BT-05b | 🟡 | Riavvia l'app più volte / apri un secondo device pairato | I piatti **non** si duplicano | idempotenza per `dish.seed_key` |
-| BT-06 | 🟡 | Response del document HTML: header di sicurezza | `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy-Report-Only` presenti; COOP/COEP invariati | P2.2 security headers nel Worker |
-| BT-07 | 🟡 | Console del browser sul primo caricamento | **Zero** violazioni CSP bloccanti (siamo in Report-Only: eventuali report non devono corrispondere a risorse davvero necessarie) prima di passare a enforce | P2.2 CSP tarata su CanvasKit/Supabase/PowerSync. Report concreti già trovati: (a) lo script passkeys da release GitHub in `<head>`, fuori allowlist — **risolto**, vedi BT-08 (risorsa da rimuovere, non da allowlistare); (b) `connect-src` verso `https://fonts.gstatic.com` (Flutter carica Roboto/NotoSansSymbols in fetch), **ancora aperto**: va allowlistato o il font va self-hostato prima di passare a enforce |
-| BT-08 | 🔴 | Network al cold start, filtro sugli host esterni | Nessuna richiesta a `github.com` / `release-assets.githubusercontent.com`; solo self, `*.supabase.co`, `*.journeyapps.com`, gstatic. In console `typeof PasskeyAuthenticator === 'object'` (lo stub same-origin è caricato) e la `flutter-view` monta | Script di terze parti bloccante in `<head>` (bundle passkeys da release GitHub, `passkeys` è solo transitivo via supabase_flutter): dipendenza supply-chain/disponibilità a ogni cold start e origine fuori dalla CSP, che avrebbe rotto il boot passando a enforce. **Non basta cancellare il tag**: `PasskeysWeb.registerWith()` gira a ogni boot dal plugin registrant e chiama `PasskeyAuthenticator.init()` incondizionatamente → senza global il boot muore con `TypeError: … reading 'init'` e la `flutter-view` non monta. Sostituito da `web/passkeys_stub.js` (same-origin, coperto da `script-src 'self'`) |
+| BT-01 | 🔴 | New incognito → load the app | bootstrap: `auth/v1/signup` → `rpc/bootstrap_household` → seed | household bootstrap |
+| BT-02 | 🔴 | Network: look for `POST /rest/v1/household` | **Must not exist** (the RPC creates the household) | local household insert → 403 |
+| BT-03 | 🔴 | Network: POST to `/rest/v1/ingredient` during the seed | Status 201, **no 400/403** | 23502, RLS recursion 42P17 |
+| BT-04 | 🟡 | Count the seed upload POSTs | **Few** requests (bulk upsert), not ~190 | slow row-by-row upload |
+| BT-05 | 🟡 | Create an ingredient, check Supabase `ingredient` | Row present within ~30s | queue blocked by a fatal op |
+| BT-05a | 🔴 | Clean first launch → open **Piatti** after the seed | The dish catalog is populated (e.g. Pasta al ragu', Okonomiyaki…) with course and ingredients; the courses (Primo/Secondo/Unico) appear in the vocabulary | dish importer `seed_dishes.dart` (must run after the ingredient seed) |
+| BT-05b | 🟡 | Restart the app several times / open a second paired device | Dishes do **not** get duplicated | idempotency by `dish.seed_key` |
+| BT-06 | 🟡 | HTML document response: security headers | `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy-Report-Only` present; COOP/COEP unchanged | P2.2 security headers in the Worker |
+| BT-07 | 🟡 | Browser console on first load | **Zero** blocking CSP violations (we're in Report-Only: any reports must not correspond to resources that are really needed) before switching to enforce | P2.2 CSP tuned for CanvasKit/Supabase/PowerSync. Concrete reports already found: (a) the passkeys script from a GitHub release in `<head>`, outside the allowlist — **resolved**, see BT-08 (a resource to remove, not to allowlist); (b) `connect-src` to `https://fonts.gstatic.com` (Flutter loads Roboto/NotoSansSymbols via fetch), **still open**: it must be allowlisted or the font self-hosted before switching to enforce |
+| BT-08 | 🔴 | Network at cold start, filter on external hosts | No requests to `github.com` / `release-assets.githubusercontent.com`; only self, `*.supabase.co`, `*.journeyapps.com`, gstatic. In the console `typeof PasskeyAuthenticator === 'object'` (the same-origin stub is loaded) and the `flutter-view` mounts | Blocking third-party script in `<head>` (passkeys bundle from a GitHub release, `passkeys` is only transitive via supabase_flutter): a supply-chain/availability dependency at every cold start and an origin outside the CSP, which would have broken the boot when switching to enforce. **Deleting the tag is not enough**: `PasskeysWeb.registerWith()` runs at every boot from the plugin registrant and calls `PasskeyAuthenticator.init()` unconditionally → without the global the boot dies with `TypeError: … reading 'init'` and the `flutter-view` doesn't mount. Replaced by `web/passkeys_stub.js` (same-origin, covered by `script-src 'self'`) |
 
-## 2. Reattività (stesso dispositivo, MAI fare refresh)
+## 2. Reactivity (same device, NEVER refresh)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-10 | 🔴 | Crea un piatto | Compare nel catalogo Piatti entro ~2s | watch() che non riemette |
-| BT-11 | 🔴 | Aggiungi un piatto al piano → vai su Lista | La lista si aggiorna da sola entro ~2s | rigenerazione non reattiva |
-| BT-12 | 🟡 | Spunta (**tap sulla riga**) e override (**pressione lunga** → «Modifica quantità») su una riga della Lista | Cambio visibile subito, persiste | stream Lista incompleto (gesti: FR-44) |
-| BT-13 | 🔴 | Apri Impostazioni → cambia lingua → osserva la schermata montata | Tutte le etichette (titolo, intestazioni sezione, voci) si traducono **in-place** senza navigare via; nessun LateInitializationError in console; verifica IT↔EN↔DA in entrambe le direzioni | LateInitializationError su rebuild da cambio locale → schermata montata non ri-localizzata |
+| BT-10 | 🔴 | Create a dish | It appears in the Dishes catalog within ~2s | watch() that doesn't re-emit |
+| BT-11 | 🔴 | Add a dish to the plan → go to Lista | The list updates by itself within ~2s | non-reactive regeneration |
+| BT-12 | 🟡 | Check (**tap on the row**) and override (**long press** → «Modifica quantità» ("Edit quantity")) on a List row | Change visible immediately, persists | incomplete List stream (gestures: FR-44) |
+| BT-13 | 🔴 | Open Settings → change language → watch the mounted screen | All labels (title, section headers, items) translate **in place** without navigating away; no LateInitializationError in the console; check IT↔EN↔DA in both directions | LateInitializationError on rebuild from locale change → mounted screen not re-localized |
 
-## 3. Calcolo (l'oracolo)
+## 3. Calculation (the oracle)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-20 | 🔴 | Hamburger (4 pomodori pz, 600g carne, sale q.b.) per 6 + Insalata (2 pomodori) per 2 | pomodori **7 pz** in una riga, carne **900 g**, sale q.b. senza qty | riscalo/aggregazione |
-| BT-21 | 🟡 | uovo (1, Pezzo intero) per 6 | **2 uova** (1×1,5 → ↑ intero), non 1,5 | allowlist arrotondamento |
-| BT-22 | 🟡 | patate (1 kg, Peso) per 5 | **1,3 kg** (↑ 0,1), con la **virgola** non il punto | granularità + separatore IT |
-| BT-23 | 🟡 | latte (500 ml, Volume) per 3 | **380 ml** (375 → ↑ 10) | granularità volume |
+| BT-20 | 🔴 | Hamburger (4 tomatoes pz, 600g meat, salt q.b.) for 6 + Insalata (2 tomatoes) for 2 | tomatoes **7 pz** in one row, meat **900 g**, salt q.b. with no qty | rescaling/aggregation |
+| BT-21 | 🟡 | egg (1, Pezzo intero ("Whole piece")) for 6 | **2 eggs** (1×1.5 → ↑ whole), not 1.5 | rounding allowlist |
+| BT-22 | 🟡 | potatoes (1 kg, Peso ("Weight")) for 5 | **1,3 kg** (↑ 0.1), with the **comma**, not the dot | granularity + IT separator |
+| BT-23 | 🟡 | milk (500 ml, Volume) for 3 | **380 ml** (375 → ↑ 10) | volume granularity |
 
-## 4. Lista a due strati (FR-21)
+## 4. Two-layer list (FR-21)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-30 | 🟡 | Aggiungi una voce dal catalogo (FAB "Voce manuale") | Se non è nel piano appare come riga aggiuntiva nel reparto giusto; se è già in lista si somma (vedi BT-210/211) | strato manuale / FR-13 v0.7.1 |
-| BT-31 | 🟡 | Override quantità di una riga generata, poi "ripristina" | Override persiste; ripristino torna al calcolo | reversibilità override |
-| BT-32 | 🟡 | Spunta voci, poi cambia il piano | Lista si rigenera; spunte e voci manuali sopravvivono | rigenerazione invisibile |
+| BT-30 | 🟡 | Add an item from the catalog (FAB "Voce manuale" ("Manual entry")) | If it's not in the plan it appears as an extra row in the right department; if it's already in the list it is summed (see BT-210/211) | manual layer / FR-13 v0.7.1 |
+| BT-31 | 🟡 | Quantity override on a generated row, then "ripristina" ("restore") | Override persists; restore goes back to the calculated value | override reversibility |
+| BT-32 | 🟡 | Check off items, then change the plan | List regenerates; checks and manual items survive | invisible regeneration |
 
-## 5. Localizzazione seed
+## 5. Seed localization
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-40 | 🔴 | Cambia lingua IT→EN→DA, guarda i **nomi** seed nel catalogo | Cambiano (es. Aglio→Garlic→Hvidløg) | anello seed_key→locale mancante |
-| BT-41 | 🟡 | Stessa cosa nelle **righe della Lista** della spesa | Nomi tradotti anche lì | traduzione non applicata ovunque |
-| BT-42 | 🟡 | Stessa cosa nel **selettore ingredienti** dell'editor piatti | Nomi tradotti anche lì | idem |
-| BT-43 | 🟡 | Un ingrediente creato a mano (no seed_key) | Resta invariato in tutte le lingue | name_modified / fallback |
-| BT-44 | 🟡 | Ingrediente usato in **1 solo** piatto → prova a eliminarlo; poi stessa cosa con un ingrediente usato in **2** piatti. Ripeti in IT / EN / DA | Lo snackbar concorda: "usato in 1 piatto" al singolare, "usato in 2 piatti" al plurale, con anche la coda della frase declinata | plurali ICU mancanti in `ingredientsUsedInCount` / `tagsInUse`: stampavano "1 piatti" |
+| BT-40 | 🔴 | Change language IT→EN→DA, look at the seed **names** in the catalog | They change (e.g. Aglio→Garlic→Hvidløg) | missing seed_key→locale link |
+| BT-41 | 🟡 | Same thing in the shopping **List rows** | Names translated there too | translation not applied everywhere |
+| BT-42 | 🟡 | Same thing in the dish editor's **ingredient picker** | Names translated there too | same |
+| BT-43 | 🟡 | An ingredient created by hand (no seed_key) | Stays unchanged in all languages | name_modified / fallback |
+| BT-44 | 🟡 | Ingredient used in **only 1** dish → try to delete it; then the same with an ingredient used in **2** dishes. Repeat in IT / EN / DA | The snackbar agrees: "usato in 1 piatto" ("used in 1 dish") in the singular, "usato in 2 piatti" ("used in 2 dishes") in the plural, with the tail of the sentence inflected too | missing ICU plurals in `ingredientsUsedInCount` / `tagsInUse`: they printed "1 piatti" ("1 dishes") |
 
-## 6. Pairing & sync multi-dispositivo (due sessioni)
+## 6. Pairing & multi-device sync (two sessions)
 
-> Serve un **secondo dispositivo o una seconda sessione separata** (telefono, o secondo profilo/incognito). Due tab
-> normali condividono identità e store, quindi NON valgono come "due dispositivi".
+> You need a **second device or a second separate session** (phone, or second profile/incognito). Two normal
+> tabs share identity and store, so they do NOT count as "two devices".
 
-> **RLS ora ha una suite automatica** (`supabase/tests/`, pgTAP, gira in CI su ogni PR che tocca `supabase/**` —
-> vedi CLAUDE.md "Test RLS"). I casi BT-55/56/57/58/59/60b sotto sono marcati **automatizzato** dove pgTAP prova
-> lo stesso comportamento a livello Postgres — non cancellarli: pgTAP non passa dallo strato PostgREST/HTTP
-> (status code, corpo dell'errore), quindi questi BT restano l'unico modo per verificarlo dal vivo.
+> **RLS now has an automated suite** (`supabase/tests/`, pgTAP, runs in CI on every PR touching `supabase/**` —
+> see CLAUDE.md "Test RLS"). The cases BT-55/56/57/58/59/60b below are marked **automated** where pgTAP proves
+> the same behavior at the Postgres level — don't delete them: pgTAP doesn't go through the PostgREST/HTTP layer
+> (status code, error body), so these BTs remain the only way to verify it live.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-50 | 🔴 | Device A: genera codice di abbinamento | 6 cifre + countdown + immagine QR, niente 400/403 | create_pairing_code, household 403 |
-| BT-51 | 🟡 | Inquadra il QR col telefono | Apre la PWA con il campo codice precompilato (non ricerca Google) | APP_URL nel build |
-| BT-52 | 🟡 | Dopo l'abbinamento, fai refresh sul telefono | Resta sull'app, **non** torna ad "Abbina"; URL senza `?code=` | replaceState deep-link |
-| BT-53 | 🔴 | Device B inserisce il codice → si unisce | B vede **solo** i dati di A (niente set vuoto "suo" in più) | doppio household |
-| BT-53b | 🔴 | Device B appena installato (avviato, catalogo+piatti seed generati) inserisce il codice → si unisce | Successo (adotta l'household di A); **non** compare "Questo dispositivo ha già dati propri" | migration 00020: il guard `device_has_data` contava anche i piatti seed → nessun device riusciva mai ad accoppiarsi; ora ignora `seed_key IS NOT NULL` — `supabase/tests/06_pairing_seed_dishes.sql` |
-| BT-53c | 🔴 | Device B appena installato (basta l'avvio: la Lista globale si auto-crea al mount della tab, secondo frame) → pairing col codice | Successo; nessun "Abbinamento non riuscito" | migration 00026: il teardown dell'household abbandonato non puliva la catena lista — dal 00021 la lista nasce da sola ~1s dopo il primo avvio, la sua FK NO ACTION faceva fallire `DELETE FROM household` → **nessun device nuovo poteva appaiarsi** (scoperto live 04/08/2026, primo pairing reale dopo v0.7.1) — `supabase/tests/09_redeem_list_chain.sql` |
-| BT-53d | 🔴 | Device B: lascia passare 2-3 min dal primo avvio (la catena di seed/import accoda migliaia di righe) → POI fai il pairing → osserva la schermata Sincronizzazione | Upload torna **a riposo entro ~1 minuto** e i dati della famiglia arrivano subito dopo; niente ore di "Upload in corso" | coda avvelenata post-pairing (04/08/2026): il redeem cancella l'household di bootstrap, le ~30k righe di seed in coda venivano respinte dal server UNA A UNA (fallback per-riga) bloccando anche i download. Doppio fix: `discardUploadQueue()` al cambio household + skip client-side nel connector dei PUT verso household estranei (zero HTTP) — `powersync_connector_test`, gruppo "skip client-side" |
-| BT-53e | 🔴 | Device B appena appaiato, **riavvia l'app** (o abbina e lascia fare): osserva Sincronizzazione nei primi 2 minuti | Il primo checkpoint si applica (piano/catalogo compaiono in secondi) e Upload resta **a riposo**: la catena di seed NON riparte per l'household di famiglia | livelock del ri-seed (04/08/2026, atto finale): senza la riga `household` locale (arriva col primo checkpoint) `seedCatalogIfNeeded` vedeva catalogo vuoto + `seeded_at` ignoto e ri-seedava l'household di famiglia (~30k righe respinte come duplicate, una a una) → coda mai vuota → download mai applicati → riga household mai arrivata → ri-seed al riavvio. Fix: la catena di avvio **attende la riga household locale** prima di decidere (main.dart, gate documentato) |
-| BT-53f | 🟡 | Device B appena installato: apri una cena **senza aggiungere piatti** (crea `week_plan` + `plan_day` vuoti); poi su B **genera un codice** (Mostra codice) e subito dopo inserisci su B il codice di A | Si unisce **senza** dialogo; nessun "Abbinamento non riuscito" | migration 00031: (1) il guard `device_has_data` contava qualunque `week_plan`, e basta aprire una cena per crearne una → device bloccato senza avere nulla da perdere; (2) il codice ancora vivo di B, con FK NO ACTION su `household`, faceva fallire il teardown (23503) — esattamente il "provo nell'altro verso" di chi è rimasto bloccato. `supabase/tests/12_redeem_discard.sql` |
-| BT-53g | 🟡 | Device B usato **prima** del pairing: crea un piatto a mano e pianifica 2 cene; poi inserisci il codice di A → nel dialogo prima **Annulla**, poi ripeti e **Elimina e unisciti** | Il dialogo elenca "1 piatto creato a mano", "2 cene pianificate" e il suggerimento di fare il contrario; Annulla non cambia nulla (B resta sui suoi dati, il codice resta valido); dopo la conferma B vede **solo** i dati di A, i suoi spariscono entro il primo sync, Sincronizzazione torna a riposo. Al contrario (A inserisce il codice di B) il dialogo mostra i numeri **di A**: è lì che ci si accorge del verso sbagliato | migration 00031, segnalato 11/10/2026: telefono nuovo usato prima dell'abbinamento → `device_has_data` in entrambi i versi e nessuna via d'uscita dall'app. `pairing_screen_test`, `supabase/tests/12_redeem_discard.sql` |
-| BT-54 | 🔴 | Modifica su A → osserva B (e viceversa), senza refresh | Si propaga entro pochi secondi nei due sensi | bridge sync / coda — **automatizzato**: SM-16 in `test/browser/pairing.spec.ts` (due context, assert senza reload nei due sensi) |
-| BT-54b | 🟡 | **Sullo stesso device**: crea un ingrediente → resta sul catalogo, non ricaricare | La riga compare **entro pochi secondi**, senza reload | Visto una volta (run #26, 10/08/2026) e **non riprodotto** nel run #27, dove lo stesso passo è passato. Resta come caso perché il sintomo — vedere la propria scrittura solo dopo un reload — è quello che l'utente segnalerebbe. ⚠️ Se ricapita, il fallback di `database.dart` non può salvarlo: scatta solo quando un checkpoint avanza, e un device che sta solo caricando non ne riceve. Diagnosi: Impostazioni → Sincronizzazione → riga **"Diagnostica reattività"** (vedi sotto) |
-| BT-54c | 🟡 | Device appena abbinato, **mentre sta ancora scaricando** (Sincronizzazione → Download "In corso…"): fai una modifica sull'altro device e osserva | ⚠️ **Comportamento da decidere.** Oggi la modifica **non arriva** finché il bucket bulk non ha finito — con il batch FR-36 sono ~10 minuti | Osservato nel run #27 (10/08/2026) e **non è un bug di reattività**: lo stream del lettore ri-emetteva 56 volte al secondo di distanza, ma restituiva 334 righe contro 335, e il bridge aveva ricevuto **un solo** evento su `ingredient` in tutta la sessione (10 minuti prima) contro 59 su `dish_ingredient`. Il dato non era nel database. La priorità 1 garantisce il **primo** checkpoint veloce (BT-277), non le delta successive durante lo streaming del bucket bulk. Da valutare se è accettabile o se le sync rules vanno riviste — **decisione di prodotto/architettura, non da chiudere in un test** |
-| BT-55 | 🔴 | Con un JWT anonimo (es. `curl` con anon key + access token) fai `GET /rest/v1/pairing_code?select=*` | 0 righe / `permission denied` — nessun codice di altre famiglie leggibile | P0.1 pairing_code senza RLS (migration 00015) — **automatizzato a livello Postgres/RLS**, `supabase/tests/01_pairing_code.sql`; questo BT resta per lo strato HTTP/PostgREST (status/body reale), non coperto da pgTAP |
-| BT-56 | 🔴 | Con un JWT anonimo, `POST /rest/v1/membership` con un `household_id` di cui NON sei membro | Rifiutato (403 / `42501`); bootstrap e redeem del codice continuano a funzionare | P0.2 self-join in membership_insert (migration 00016) — **automatizzato**, `supabase/tests/02_membership_insert.sql`; BT mantenuto per lo strato HTTP |
-| BT-57 | 🟡 | Loop di redeem con ~6 codici casuali sbagliati dallo stesso device | Dopo 5 tentativi falliti in 10 min → `too_many_attempts` (blocco ~15 min); il messaggio UI è "Troppi tentativi", non il generico | P1.1 throttle brute-force (migration 00017) — **automatizzato**, `supabase/tests/05_pairing_hardening.sql`; BT mantenuto per il messaggio UI (fuori portata di pgTAP) |
-| BT-58 | 🟡 | Device A genera un codice, poi ne genera un secondo; prova a redimere il **primo** | Il primo codice non è più valido (uno solo attivo per household) | P1.1 single-active-code (migration 00017) — **automatizzato**, `supabase/tests/05_pairing_hardening.sql` |
-| BT-59 | 🟡 | Con un JWT anonimo, `PATCH /rest/v1/membership?id=eq.<tua>` con `{"role":"owner"}` | Rifiutato (`membership_immutable_field`); il ruolo non cambia | P2.1 anti-escalation (migration 00018) — **automatizzato**, `supabase/tests/04_membership_anti_escalation.sql`; BT mantenuto per lo strato HTTP |
-| BT-60b | 🟡 | Con un JWT anonimo, `DELETE /rest/v1/membership?id=eq.<unico membro>` sul tuo household a singolo device | Rifiutato (`cannot_remove_last_member`); bootstrap/pairing intatti | P2.1 no last-member delete (migration 00018) — **automatizzato**, `supabase/tests/04_membership_anti_escalation.sql`; BT mantenuto per lo strato HTTP |
+| BT-50 | 🔴 | Device A: generate a pairing code | 6 digits + countdown + QR image, no 400/403 | create_pairing_code, household 403 |
+| BT-51 | 🟡 | Scan the QR with the phone | Opens the PWA with the code field prefilled (not a Google search) | APP_URL in the build |
+| BT-52 | 🟡 | After pairing, refresh on the phone | Stays in the app, does **not** go back to "Abbina" ("Pair"); URL without `?code=` | replaceState deep-link |
+| BT-53 | 🔴 | Device B enters the code → joins | B sees **only** A's data (no extra empty set of "its own") | double household |
+| BT-53b | 🔴 | Freshly installed device B (launched, seed catalog+dishes generated) enters the code → joins | Success (adopts A's household); "Questo dispositivo ha già dati propri" ("This device already has its own data") does **not** appear | migration 00020: the `device_has_data` guard also counted the seed dishes → no device could ever pair; now it ignores `seed_key IS NOT NULL` — `supabase/tests/06_pairing_seed_dishes.sql` |
+| BT-53c | 🔴 | Freshly installed device B (launching is enough: the global List creates itself when the tab mounts, second frame) → pairing with the code | Success; no "Abbinamento non riuscito" ("Pairing failed") | migration 00026: the teardown of the abandoned household didn't clean the list chain — since 00021 the list is born by itself ~1s after first launch, its NO ACTION FK made `DELETE FROM household` fail → **no new device could pair** (found live 04/08/2026, first real pairing after v0.7.1) — `supabase/tests/09_redeem_list_chain.sql` |
+| BT-53d | 🔴 | Device B: let 2-3 min pass from first launch (the seed/import chain queues thousands of rows) → THEN do the pairing → watch the Sincronizzazione screen | Upload goes back **to idle within ~1 minute** and the family's data arrives right after; no hours of "Upload in corso" ("Upload in progress") | post-pairing poisoned queue (04/08/2026): the redeem deletes the bootstrap household, the ~30k queued seed rows were rejected by the server ONE BY ONE (per-row fallback), also blocking downloads. Double fix: `discardUploadQueue()` on household change + client-side skip in the connector of PUTs to foreign households (zero HTTP) — `powersync_connector_test`, group "skip client-side" |
+| BT-53e | 🔴 | Freshly paired device B, **restart the app** (or pair and let it run): watch Sincronizzazione in the first 2 minutes | The first checkpoint is applied (plan/catalog appear within seconds) and Upload stays **idle**: the seed chain does NOT restart for the family household | re-seed livelock (04/08/2026, final act): without the local `household` row (it arrives with the first checkpoint) `seedCatalogIfNeeded` saw an empty catalog + unknown `seeded_at` and re-seeded the family household (~30k rows rejected as duplicates, one by one) → queue never empty → downloads never applied → household row never arrived → re-seed at restart. Fix: the startup chain **waits for the local household row** before deciding (main.dart, documented gate) |
+| BT-53f | 🟡 | Freshly installed device B: open a dinner **without adding dishes** (creates empty `week_plan` + `plan_day`); then on B **generate a code** (Mostra codice ("Show code")) and right after enter A's code on B | It joins **without** a dialog; no "Abbinamento non riuscito" | migration 00031: (1) the `device_has_data` guard counted any `week_plan`, and opening a dinner is enough to create one → device blocked without having anything to lose; (2) B's still-live code, with a NO ACTION FK on `household`, made the teardown fail (23503) — exactly the "provo nell'altro verso" ("I'll try the other way round") of whoever got stuck. `supabase/tests/12_redeem_discard.sql` |
+| BT-53g | 🟡 | Device B used **before** pairing: create a dish by hand and plan 2 dinners; then enter A's code → in the dialog first **Annulla** ("Cancel"), then repeat and **Elimina e unisciti** ("Delete and join") | The dialog lists "1 piatto creato a mano" ("1 dish created by hand"), "2 cene pianificate" ("2 planned dinners") and the suggestion to do the opposite; Annulla changes nothing (B stays on its own data, the code stays valid); after the confirmation B sees **only** A's data, its own disappear by the first sync, Sincronizzazione goes back to idle. The other way round (A enters B's code) the dialog shows **A's** numbers: that's where you notice the wrong direction | migration 00031, reported 11/10/2026: new phone used before pairing → `device_has_data` in both directions and no way out from the app. `pairing_screen_test`, `supabase/tests/12_redeem_discard.sql` |
+| BT-54 | 🔴 | Change on A → watch B (and vice versa), without refresh | It propagates within a few seconds in both directions | sync bridge / queue — **automated**: SM-16 in `test/browser/pairing.spec.ts` (two contexts, assertions without reload in both directions) |
+| BT-54b | 🟡 | **On the same device**: create an ingredient → stay on the catalog, don't reload | The row appears **within a few seconds**, without reload | Seen once (run #26, 10/08/2026) and **not reproduced** in run #27, where the same step passed. It stays as a case because the symptom — seeing your own write only after a reload — is what the user would report. ⚠️ If it happens again, the `database.dart` fallback can't save it: it fires only when a checkpoint advances, and a device that is only uploading receives none. Diagnosis: Settings → Sincronizzazione → **"Diagnostica reattività"** row (see below) |
+| BT-54c | 🟡 | Freshly paired device, **while it is still downloading** (Sincronizzazione → Download "In corso…"): make a change on the other device and watch | ⚠️ **Behavior to be decided.** Today the change **does not arrive** until the bulk bucket has finished — with the FR-36 batch that's ~10 minutes | Observed in run #27 (10/08/2026) and **it is not a reactivity bug**: the reader's stream re-emitted 56 times, the last one a second earlier, but returned 334 rows against 335, and the bridge had received **a single** event on `ingredient` in the whole session (10 minutes earlier) against 59 on `dish_ingredient`. The data was not in the database. Priority 1 guarantees a fast **first** checkpoint (BT-277), not the subsequent deltas while the bulk bucket is streaming. To be assessed whether it is acceptable or whether the sync rules should be revised — **a product/architecture decision, not one to close in a test** |
+| BT-55 | 🔴 | With an anonymous JWT (e.g. `curl` with anon key + access token) do `GET /rest/v1/pairing_code?select=*` | 0 rows / `permission denied` — no other family's code readable | P0.1 pairing_code without RLS (migration 00015) — **automated at the Postgres/RLS level**, `supabase/tests/01_pairing_code.sql`; this BT remains for the HTTP/PostgREST layer (real status/body), not covered by pgTAP |
+| BT-56 | 🔴 | With an anonymous JWT, `POST /rest/v1/membership` with a `household_id` you are NOT a member of | Rejected (403 / `42501`); bootstrap and code redeem keep working | P0.2 self-join in membership_insert (migration 00016) — **automated**, `supabase/tests/02_membership_insert.sql`; BT kept for the HTTP layer |
+| BT-57 | 🟡 | Redeem loop with ~6 wrong random codes from the same device | After 5 failed attempts in 10 min → `too_many_attempts` (~15 min lockout); the UI message is "Troppi tentativi" ("Too many attempts"), not the generic one | P1.1 brute-force throttle (migration 00017) — **automated**, `supabase/tests/05_pairing_hardening.sql`; BT kept for the UI message (out of pgTAP's reach) |
+| BT-58 | 🟡 | Device A generates a code, then generates a second one; try to redeem the **first** | The first code is no longer valid (only one active per household) | P1.1 single-active-code (migration 00017) — **automated**, `supabase/tests/05_pairing_hardening.sql` |
+| BT-59 | 🟡 | With an anonymous JWT, `PATCH /rest/v1/membership?id=eq.<tua>` with `{"role":"owner"}` | Rejected (`membership_immutable_field`); the role doesn't change | P2.1 anti-escalation (migration 00018) — **automated**, `supabase/tests/04_membership_anti_escalation.sql`; BT kept for the HTTP layer |
+| BT-60b | 🟡 | With an anonymous JWT, `DELETE /rest/v1/membership?id=eq.<unico membro>` on your single-device household | Rejected (`cannot_remove_last_member`); bootstrap/pairing intact | P2.1 no last-member delete (migration 00018) — **automated**, `supabase/tests/04_membership_anti_escalation.sql`; BT kept for the HTTP layer |
 
-## 7. Eliminazione e protezioni (FR-16/17)
+## 7. Deletion and protections (FR-16/17)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-60 | 🟡 | Elimina un piatto (cestino nell'editor) → osserva l'altro device | Sparisce live su entrambi | propagazione delete |
-| BT-61 | 🟡 | Elimina un piatto che è in un piano | Avviso "usato in N cene" prima di procedere; poi la Lista mostra "Aggiorna" | delete protetta / FR-21 |
-| BT-62 | 🔴 | Crea un piatto con un ingrediente → vai in Ingredienti → prova a eliminare quell'ingrediente | Snackbar "Usato in N piatti", eliminazione bloccata | FR-17 delete protetta ingrediente |
-| BT-63 | 🟡 | Stesso ingrediente → tap "Dove è usato" | Mostra la lista dei piatti che lo usano | FR-17 info uso |
-| BT-64 | 🟡 | Crea una portata, assegnala a un piatto → prova a eliminarla | Snackbar "Usato in N piatti", eliminazione bloccata | FR-14 tag protetti |
-| BT-65 | 🟡 | Elimina una portata **non** usata in nessun piatto | Si elimina con successo | falso positivo su tag deletion |
+| BT-60 | 🟡 | Delete a dish (trash can in the editor) → watch the other device | It disappears live on both | delete propagation |
+| BT-61 | 🟡 | Delete a dish that is in a plan | Warning "usato in N cene" ("used in N dinners") before proceeding; then the List shows "Aggiorna" ("Refresh") | protected delete / FR-21 |
+| BT-62 | 🔴 | Create a dish with an ingredient → go to Ingredienti → try to delete that ingredient | Snackbar "Usato in N piatti" ("Used in N dishes"), deletion blocked | FR-17 protected ingredient delete |
+| BT-63 | 🟡 | Same ingredient → tap "Dove è usato" ("Where it's used") | Shows the list of dishes that use it | FR-17 usage info |
+| BT-64 | 🟡 | Create a course, assign it to a dish → try to delete it | Snackbar "Usato in N piatti", deletion blocked | FR-14 protected tags |
+| BT-65 | 🟡 | Delete a course **not** used in any dish | It is deleted successfully | false positive on tag deletion |
 
-## 8. Specifici web (bassa priorità)
+## 8. Web-specific (low priority)
 
-| ID | Pri | Passi | Atteso |
+| ID | Pri | Steps | Expected |
 | --- | --- | --- | --- |
-| BT-70 | ⚪ | Modifica dati, poi F5 | I dati persistono al reload |
-| BT-71 | ⚪ | Due tab aperte, modifiche in entrambe | Nessuna perdita dati |
-| BT-72 | ⚪ | "Aggiungi a Home" (iPhone/Android), apri da lì | A tutto schermo, barra/titolo corretti |
+| BT-70 | ⚪ | Change data, then F5 | Data persists on reload |
+| BT-71 | ⚪ | Two tabs open, changes in both | No data loss |
+| BT-72 | ⚪ | "Aggiungi a Home" (iPhone/Android), open from there | Full screen, correct bar/title |
 
-## 9. Ingredienti — vincoli e gestione (FR-16/18)
+## 9. Ingredients — constraints and management (FR-16/18)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-80 | 🔴 | Crea un ingrediente (es. "Farina", g) → usalo in un piatto → torna in Ingredienti → apri la modifica | Il dropdown **unità** e il toggle **q.b.** sono disabilitati; helper text "unità bloccata" | FR-16 unità bloccata |
-| BT-81 | 🟡 | Crea un ingrediente **non** usato in nessun piatto → apri la modifica | Dropdown unità e toggle q.b. restano **abilitati** | falso positivo su unit lock |
-| BT-82 | 🟡 | Crea due ingredienti con la stessa unità (es. "Pomodoro A" pz, "Pomodoro B" pz), usa entrambi in un piatto → unisci A in B | Merge riuscito: A sparisce, B ha le quantità sommate nel piatto | FR-18 merge duplicati |
-| BT-83 | 🟡 | Crea due ingredienti con unità **diverse** (es. "Latte" ml, "Latte" pz) → prova a unire | Merge bloccato: snackbar "le unità devono coincidere" | FR-18 guard merge |
-| BT-84 | 🔴 | Su un piano con guest presenti, genera la Lista in modo che l'ingrediente sorgente compaia in una riga generata (`list_generated_row`) o abbia un check/override; poi unisci il sorgente nel target. Dopo il merge attendi la sync (o ricarica su un secondo device/tab) | L'ingrediente sorgente non riappare nel catalogo dopo la sync; il conteggio ingredienti resta diminuito di 1. (Verifica anche in Supabase che la riga sia stata effettivamente cancellata, non solo localmente) | ghost duplicate dopo merge: delete rifiutata da FK su Supabase (list_generated_row/list_override/list_recurring_exclusion) e classificata come fatal da `isFatalUploadError`, riga sorgente sopravvive lato server e riappare al prossimo sync-down |
+| BT-80 | 🔴 | Create an ingredient (e.g. "Farina", g) → use it in a dish → go back to Ingredienti → open edit | The **unit** dropdown and the **q.b.** toggle are disabled; helper text "unità bloccata" ("unit locked") | FR-16 unit locked |
+| BT-81 | 🟡 | Create an ingredient **not** used in any dish → open edit | Unit dropdown and q.b. toggle stay **enabled** | false positive on unit lock |
+| BT-82 | 🟡 | Create two ingredients with the same unit (e.g. "Pomodoro A" pz, "Pomodoro B" pz), use both in a dish → merge A into B | Merge succeeded: A disappears, B has the summed quantities in the dish | FR-18 duplicate merge |
+| BT-83 | 🟡 | Create two ingredients with **different** units (e.g. "Latte" ml, "Latte" pz) → try to merge | Merge blocked: snackbar "le unità devono coincidere" ("units must match") | FR-18 merge guard |
+| BT-84 | 🔴 | On a plan with guests, generate the List so that the source ingredient appears in a generated row (`list_generated_row`) or has a check/override; then merge the source into the target. After the merge wait for the sync (or reload on a second device/tab) | The source ingredient doesn't reappear in the catalog after the sync; the ingredient count stays decreased by 1. (Also check in Supabase that the row was actually deleted, not only locally) | ghost duplicate after merge: delete rejected by an FK on Supabase (list_generated_row/list_override/list_recurring_exclusion) and classified as fatal by `isFatalUploadError`, the source row survives server-side and reappears at the next sync-down |
 
-## 10. Catalogo piatti — filtri (FR-14/15)
+## 10. Dish catalog — filters (FR-14/15)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-90 | 🟡 | Crea un piatto con difficoltà "Facile" e tempo "Veloce", un altro con "Difficile" e "Lento" | Entrambi visibili nel catalogo con i badge corretti | difficoltà/tempo non salvati |
-| BT-91 | 🟡 | Nella barra filtri, seleziona difficoltà "Difficile" | Solo il piatto "Difficile" resta visibile | filtro difficoltà rotto |
-| BT-92 | 🟡 | Seleziona tempo "Veloce" | Solo il piatto "Veloce" resta visibile | filtro tempo rotto |
-| BT-93 | 🟡 | Assegna una portata (es. "Primo") a un piatto → filtra per quella portata | Solo i piatti con quella portata restano visibili | filtro portata rotto |
-| BT-94 | 🟡 | Combina due filtri (portata + difficoltà) | Intersezione: solo i piatti che soddisfano entrambi | filtri combinati |
+| BT-90 | 🟡 | Create a dish with difficulty "Facile" ("Easy") and time "Veloce" ("Quick"), another with "Difficile" ("Hard") and "Lento" ("Slow") | Both visible in the catalog with the correct badges | difficulty/time not saved |
+| BT-91 | 🟡 | In the filter bar, select difficulty "Difficile" | Only the "Difficile" dish stays visible | broken difficulty filter |
+| BT-92 | 🟡 | Select time "Veloce" | Only the "Veloce" dish stays visible | broken time filter |
+| BT-93 | 🟡 | Assign a course (e.g. "Primo") to a dish → filter by that course | Only the dishes with that course stay visible | broken course filter |
+| BT-94 | 🟡 | Combine two filters (course + difficulty) | Intersection: only the dishes satisfying both | combined filters |
 
-## 11. Piano settimanale — navigazione, ospiti, copia (FR-19/20)
+## 11. Weekly plan — navigation, guests, copy (FR-19/20)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-100 | 🟡 | Piano → freccia destra | Intestazione mostra la settimana successiva (numero ISO + date) | navigazione settimane |
-| BT-101 | 🟡 | Vai avanti di 3 settimane → tap "Oggi" | Torna alla settimana corrente | pulsante Oggi |
-| BT-102 | 🔴 | Pianifica 2 cene nella settimana corrente → vai alla settimana dopo (vuota) → "Copia settimana precedente" | I piatti e il numero ospiti compaiono **subito nella vista corrente, senza navigare via e tornare**; la Lista si aggiorna | FR-19 copia su vuoto; copyWeek non atomico → notifiche di scrittura interlacciate lasciavano la card "Nessun piatto" finché non si ri-apriva la settimana (fix: `copyWeek` avvolto in `_db.transaction()`, un solo commit/notifica finale) |
-| BT-103 | 🟡 | Pianifica un piatto anche nella settimana di destinazione → "Copia settimana precedente" | Dialog chiede "Aggiungi" o "Sostituisci"; scegli Aggiungi → i piatti si sommano | FR-19 copia su non-vuoto |
-| BT-104 | 🔴 | Apri un giorno del piano → cambia ospiti da 4 a 6 → vai su Lista | Le quantità si riscalano (es. 600 g → 900 g per 6 ospiti) **senza refresh** | UI ospiti → riscalo reattivo |
-| BT-105 | 🟡 | Stesso di BT-104, poi rimetti ospiti a 4 | Le quantità tornano ai valori base | riscalo bidirezionale |
-| BT-228 | 🔴 | Pianifica un piatto sulla cena di **domenica** → resta sulla schermata ~15s (un giro di sync) → torna al Piano | Il piatto resta nella cena di domenica, come per gli altri sei giorni | **Bug 29/07/2026:** `plan_day.day_of_week` nasceva (00001) con `CHECK (day_of_week BETWEEN 0 AND 6)`, mentre il client usa la convenzione `DateTime.weekday` (1 = lunedì … 7 = domenica, vedi `lib/core/week.dart`). La riga di domenica violava il CHECK: errore di classe 23 → `isFatalUploadError` la classifica come permanente e la **salta** per non bloccare la coda → il server non la riceve mai e il sync-down successivo la revoca in locale. Effetto: la cena di domenica (piatti *e* commensali) spariva da sola dopo pochi secondi, senza errori a schermo; lunedì→sabato funzionavano. Fix: migration `00024`, regressione SQL in `supabase/tests/08_plan_day_dow.sql` |
-| BT-186 | 🔴 | Apri l'app in finestra incognito nuova (IndexedDB pulito), con piatti già pianificati sul backend per la settimana corrente e quella successiva → osserva il primo caricamento della vista Piano, poi naviga 27→28→29 con le frecce e torna con "Oggi" | Al cold start le card mostrano subito i piatti pianificati (nessuna card vuota residua); ad ogni cambio settimana le card riflettono esclusivamente la settimana selezionata, senza contenuto stantìo della settimana precedente | card Piano stantie su navigazione/cold start (stream giornaliero ricreato ad ogni rebuild invece di essere memoizzato per weekPlanId) |
-| BT-260 | 🔴 | Con il catalogo pieno (batch FR-36, ~1.500 ricette): Piano → apri una cena → "Aggiungi piatto" → digita qualche lettera nella ricerca del picker | La lista dei piatti **resta a schermo** e si restringe mentre digiti; non torna mai a uno spinner, e la ricerca trova anche scrivendo senza accenti (`ragu` → "Ragù") | `DishPickerScreen` passava la query allo stream (`watchAll(query:)`) **creandolo dentro `build()`**: ogni tasto produceva uno stream nuovo, e `StreamBuilder` su uno stream diverso scarta lo snapshot precedente e torna a `hasData == false`. Con ~1.500 ricette + coda di upload PowerSync attiva, il picker restava sullo spinner per tutta la digitazione e sembrava bloccato — è così che SM-10 falliva. Stesso difetto già corretto in `DishesScreen`; qui il `LIKE` SQL rendeva anche la ricerca sensibile agli accenti (FR-23) |
-| BT-261 | 🟡 | Cena con 2-3 piatti → cambia i commensali → osserva la lista dei piatti sotto | I piatti **non lampeggiano**: nessuno spinner intermedio al cambio ospiti | `watchDayDishes` creato dentro `build()`: ogni `setState` (compreso il cambio commensali) ne creava uno nuovo e la lista tornava a caricare |
-| BT-262 | 🟡 | Forza un errore all'apertura di una cena (es. household non ancora sincronizzato su un device appena abbinato) | Compare "Impossibile aprire questa cena" con il dettaglio e un bottone **Riprova**; niente spinner infinito | `_ensureDay()` senza try/catch: un throw lasciava `_loading` a true per sempre — schermata bloccata, nessun errore visibile, niente su cui agire |
-| BT-275 | 🟡 | Catalogo pieno (batch FR-36) e cene pianificate → apri l'app a freddo → osserva il Piano; poi tocca SUBITO Piatti, prima che il catalogo sia comparso; ripeti lasciando passare >5 s prima del tocco | Le card del Piano si popolano per prime (non aspettano il catalogo); Piatti toccata subito monta comunque e si popola; toccata dopo il warm-up (~5 s) è già pronta | tab montate tutte nello stesso frame dall'`IndexedStack`: le query di Ingredienti/Piatti (catalogo ×3 + GROUP BY su ~27.6k `dish_ingredient`) entravano nella coda del worker SQLite prima di quelle del Piano e in concorrenza col burst del primo sync. Ora `app_shell` monta Piano subito, Lista al frame dopo, Ingredienti/Piatti dopo ~5 s (un tocco anticipa il montaggio); la catena seed/import di `main.dart` parte con ~3 s di ritardo e il bootstrap (Supabase init ∥ WASM PowerSync ∥ traduzioni) è parallelizzato con tempi loggati `boot[...]` (visibili in `--profile`) |
-| BT-187 | 🔴 | Apri l'app in finestra incognito nuova con piatti già pianificati sul backend per la settimana corrente → **resta fermo sulla vista Piano senza toccare nulla** (niente frecce, niente "Oggi") → aspetta almeno 10-15s che il primo sync (`hasSynced`) completi | Le card si popolano da sole con i piatti pianificati non appena il primo sync termina, senza alcuna interazione di navigazione | idratazione al cold start: gli stream drift aperti prima del completamento del primo sync restavano bloccati sul primo risultato vuoto perché la notifica per-tabella del bridge PowerSync→drift può perdersi durante il burst iniziale (vedi `statusStream`/`hasSynced` fallback in `_listenPowerSyncStatus`) |
+| BT-100 | 🟡 | Piano → right arrow | The header shows the next week (ISO number + dates) | week navigation |
+| BT-101 | 🟡 | Go forward 3 weeks → tap "Oggi" ("Today") | Goes back to the current week | Oggi button |
+| BT-102 | 🔴 | Plan 2 dinners in the current week → go to the next week (empty) → "Copia settimana precedente" | The dishes and the number of guests appear **immediately in the current view, without navigating away and back**; the List updates | FR-19 copy onto empty; non-atomic copyWeek → interleaved write notifications left the card on "Nessun piatto" ("No dishes") until the week was reopened (fix: `copyWeek` wrapped in `_db.transaction()`, a single final commit/notification) |
+| BT-103 | 🟡 | Also plan a dish in the target week → "Copia settimana precedente" | Dialog asks "Aggiungi" ("Add") or "Sostituisci" ("Replace"); choose Aggiungi → the dishes add up | FR-19 copy onto non-empty |
+| BT-104 | 🔴 | Open a plan day → change guests from 4 to 6 → go to Lista | Quantities rescale (e.g. 600 g → 900 g for 6 guests) **without refresh** | guests UI → reactive rescaling |
+| BT-105 | 🟡 | Same as BT-104, then set guests back to 4 | Quantities go back to the base values | bidirectional rescaling |
+| BT-228 | 🔴 | Plan a dish on the **Sunday** dinner → stay on the screen ~15s (one sync round) → go back to Piano | The dish stays on the Sunday dinner, as for the other six days | **Bug 29/07/2026:** `plan_day.day_of_week` was born (00001) with `CHECK (day_of_week BETWEEN 0 AND 6)`, while the client uses the `DateTime.weekday` convention (1 = Monday … 7 = Sunday, see `lib/core/week.dart`). The Sunday row violated the CHECK: class-23 error → `isFatalUploadError` classifies it as permanent and **skips** it so as not to block the queue → the server never receives it and the next sync-down reverts it locally. Effect: the Sunday dinner (dishes *and* guests) disappeared by itself after a few seconds, with no errors on screen; Monday→Saturday worked. Fix: migration `00024`, SQL regression in `supabase/tests/08_plan_day_dow.sql` |
+| BT-186 | 🔴 | Open the app in a new incognito window (clean IndexedDB), with dishes already planned on the backend for the current week and the next → watch the first load of the Piano view, then navigate 27→28→29 with the arrows and come back with "Oggi" | At cold start the cards immediately show the planned dishes (no leftover empty card); at every week change the cards reflect only the selected week, with no stale content from the previous week | stale Plan cards on navigation/cold start (daily stream recreated at every rebuild instead of being memoized per weekPlanId) |
+| BT-260 | 🔴 | With the full catalog (FR-36 batch, ~1,500 recipes): Piano → open a dinner → "Aggiungi piatto" ("Add dish") → type a few letters in the picker's search | The dish list **stays on screen** and narrows as you type; it never goes back to a spinner, and the search finds results even when typing without accents (`ragu` → "Ragù") | `DishPickerScreen` passed the query to the stream (`watchAll(query:)`) **creating it inside `build()`**: every keystroke produced a new stream, and `StreamBuilder` on a different stream discards the previous snapshot and goes back to `hasData == false`. With ~1,500 recipes + an active PowerSync upload queue, the picker stayed on the spinner for the whole typing and looked stuck — that's how SM-10 failed. Same defect already fixed in `DishesScreen`; here the SQL `LIKE` also made the search accent-sensitive (FR-23) |
+| BT-261 | 🟡 | Dinner with 2-3 dishes → change the guests → watch the dish list below | The dishes **don't flash**: no intermediate spinner on guest change | `watchDayDishes` created inside `build()`: every `setState` (including the guest change) created a new one and the list went back to loading |
+| BT-262 | 🟡 | Force an error when opening a dinner (e.g. household not yet synced on a freshly paired device) | "Impossibile aprire questa cena" ("Could not open this dinner") appears with the detail and a **Riprova** ("Retry") button; no endless spinner | `_ensureDay()` without try/catch: a throw left `_loading` true forever — screen stuck, no visible error, nothing to act on |
+| BT-275 | 🟡 | Full catalog (FR-36 batch) and planned dinners → cold-start the app → watch the Plan; then IMMEDIATELY tap Piatti, before the catalog has appeared; repeat letting >5 s pass before the tap | The Plan cards populate first (they don't wait for the catalog); Piatti tapped immediately mounts anyway and populates; tapped after the warm-up (~5 s) it's already ready | tabs all mounted in the same frame by the `IndexedStack`: the Ingredients/Dishes queries (catalog ×3 + GROUP BY on ~27.6k `dish_ingredient`) entered the SQLite worker queue before the Plan's and competed with the first-sync burst. Now `app_shell` mounts Plan immediately, List on the next frame, Ingredients/Dishes after ~5 s (a tap brings the mounting forward); the `main.dart` seed/import chain starts with a ~3 s delay and the bootstrap (Supabase init ∥ PowerSync WASM ∥ translations) is parallelized with logged timings `boot[...]` (visible in `--profile`) |
+| BT-187 | 🔴 | Open the app in a new incognito window with dishes already planned on the backend for the current week → **stay still on the Piano view without touching anything** (no arrows, no "Oggi") → wait at least 10-15s for the first sync (`hasSynced`) to complete | The cards populate by themselves with the planned dishes as soon as the first sync ends, without any navigation interaction | cold-start hydration: drift streams opened before the first sync completed stayed stuck on the first empty result because the PowerSync→drift bridge's per-table notification can get lost during the initial burst (see the `statusStream`/`hasSynced` fallback in `_listenPowerSyncStatus`) |
 
-## 12. Navigazione e atterraggio (FR-23 v0.7)
+## 12. Navigation and landing (FR-23 v0.7)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-120 | 🔴 | Apri l'app in incognito (primo avvio) | Il tab attivo è **Piano**, non Ingredienti | A: default landing su tab sbagliato |
-| BT-121 | 🟡 | Osserva l'ordine dei tab nella barra di navigazione | Ingredienti · Piatti · Piano · Lista (da sinistra) | A: ordine tab invertito |
+| BT-120 | 🔴 | Open the app in incognito (first launch) | The active tab is **Piano**, not Ingredienti | A: default landing on the wrong tab |
+| BT-121 | 🟡 | Look at the tab order in the navigation bar | Ingredienti · Piatti · Piano · Lista (from the left) | A: tab order inverted |
 
-## 13. Link ricetta sul piatto (FR-14/P9)
+## 13. Recipe link on the dish (FR-14/P9)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-130 | 🟡 | Crea un piatto con un URL ricetta (es. `https://example.com/ricetta`) → salva → riaprilo | Il campo "Link alla ricetta" mostra l'URL salvato | C: recipe_url non persistito |
-| BT-131 | 🟡 | Piatto con URL → tap sull'icona di apertura | Si apre il browser esterno con l'URL | C: url_launcher non funziona |
-| BT-132 | 🟡 | Crea un piatto **senza** URL ricetta | Il campo resta vuoto, nessuna icona di apertura | C: campo obbligatorio per errore |
-| BT-133 | 🟡 | Inserisci `javascript:alert(1)` (o `file:///etc/passwd`) come URL → tap apertura | **Non** apre nulla; SnackBar "Link non valido: usa un indirizzo http(s)" | P2.3 allowlist schema recipe_url |
-| BT-134 | ⚪ | Inserisci `example.com/ricetta` senza schema → tap apertura | Apre `https://example.com/ricetta` (schema aggiunto) | P2.3 prepend https solo se sicuro |
+| BT-130 | 🟡 | Create a dish with a recipe URL (e.g. `https://example.com/ricetta`) → save → reopen it | The "Link alla ricetta" ("Recipe link") field shows the saved URL | C: recipe_url not persisted |
+| BT-131 | 🟡 | Dish with URL → tap on the open icon | The external browser opens with the URL | C: url_launcher doesn't work |
+| BT-132 | 🟡 | Create a dish **without** a recipe URL | The field stays empty, no open icon | C: field mandatory by mistake |
+| BT-133 | 🟡 | Enter `javascript:alert(1)` (or `file:///etc/passwd`) as the URL → tap open | Opens **nothing**; SnackBar "Link non valido: usa un indirizzo http(s)" ("Invalid link: use an http(s) address") | P2.3 recipe_url scheme allowlist |
+| BT-134 | ⚪ | Enter `example.com/ricetta` without a scheme → tap open | Opens `https://example.com/ricetta` (scheme added) | P2.3 prepend https only if safe |
 
-## 14. Autocomplete ingredienti nell'editor piatto (D3)
+## 14. Ingredient autocomplete in the dish editor (D3)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-140 | 🟡 | Nell'editor piatto, tap "Aggiungi" ingrediente → digita "pomo" | La lista filtra mostrando solo ingredienti con "pomo" nel nome | D3: filtro non attivo |
-| BT-141 | 🟡 | Digita "pomodroi" (typo) → tap "Crea nuovo ingrediente" | Dialog avviso "Ingredienti simili: Pomodori" → l'utente può annullare o creare comunque | D3: anti-doppioni assente |
-| BT-142 | 🟡 | Seleziona un ingrediente esistente dal catalogo | La riga eredita unità/q.b. dal catalogo; non viene creata una nuova voce | D3: selezione crea duplicato |
-| BT-143 | 🔴 | Crea un piatto con 2 ingredienti (A e B) → riaprilo in "Modifica piatto" → aggiungi un 3° ingrediente C, impostane la quantità → salva → riapri il piatto | Tutti e 3 gli ingredienti (A, B, C) sono presenti con le rispettive quantità | perdita ingredienti in editor piatto: batch() dopo DELETE nella stessa transazione su web PowerSync |
+| BT-140 | 🟡 | In the dish editor, tap "Aggiungi" ingredient → type "pomo" | The list filters showing only ingredients with "pomo" in the name | D3: filter not active |
+| BT-141 | 🟡 | Type "pomodroi" (typo) → tap "Crea nuovo ingrediente" ("Create new ingredient") | Warning dialog "Ingredienti simili: Pomodori" ("Similar ingredients: Pomodori") → the user can cancel or create anyway | D3: missing anti-duplicate |
+| BT-142 | 🟡 | Select an existing ingredient from the catalog | The row inherits unit/q.b. from the catalog; no new entry is created | D3: selection creates a duplicate |
+| BT-143 | 🔴 | Create a dish with 2 ingredients (A and B) → reopen it in "Modifica piatto" ("Edit dish") → add a 3rd ingredient C, set its quantity → save → reopen the dish | All 3 ingredients (A, B, C) are present with their quantities | ingredient loss in the dish editor: batch() after DELETE in the same transaction on PowerSync web |
 
-## 15. Reparti e raggruppamento (FR-22/23)
+## 15. Departments and grouping (FR-22/23)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-110 | 🟡 | Crea 3 ingredienti in reparti diversi (Ortofrutta, Carne, Dispensa) | Reparto visibile nella scheda ingrediente | reparto non salvato |
-| BT-111 | 🟡 | In Ingredienti, attiva "Raggruppa per reparto" | Le voci si raggruppano con intestazioni sticky per reparto, nell'ordine del percorso del supermercato | raggruppamento reparti |
-| BT-112 | 🟡 | Usa gli ingredienti in un piatto → vai alla Lista della spesa | Le righe sono raggruppate per reparto, stessa sequenza dei reparti | raggruppamento lista |
-| BT-113 | 🟡 | Crea un ingrediente **senza** reparto | Appare sotto "Senza reparto" (o in fondo alla lista) | fallback reparto null |
+| BT-110 | 🟡 | Create 3 ingredients in different departments (Ortofrutta ("Fruit & Vegetables"), Carne ("Meat"), Dispensa ("Pantry")) | Department visible on the ingredient card | department not saved |
+| BT-111 | 🟡 | In Ingredienti, turn on "Raggruppa per reparto" ("Group by department") | The items group under sticky department headers, in the order of the supermarket route | department grouping |
+| BT-112 | 🟡 | Use the ingredients in a dish → go to the shopping List | The rows are grouped by department, same department sequence | list grouping |
+| BT-113 | 🟡 | Create an ingredient **without** a department | It appears under "Senza reparto" ("No department") (or at the bottom of the list) | null department fallback |
 
 ---
 
-## Manutenzione (importante)
+## Maintenance (important)
 
-Questa suite è **viva**: ogni feature o fix che tocca un'area qui sotto deve aggiungere/aggiornare un caso BT.
+This suite is **alive**: every feature or fix that touches an area below must add/update a BT case.
 
-**Convenzione per ogni nuovo caso:**
-- ID progressivo `BT-NN` nella sezione giusta.
-- Colonna **"Previene"**: il bug/feature che il caso protegge (così non viene cancellato per sbaglio e si capisce perché esiste).
-- Priorità: 🔴 = entra nello SMOKE SET (regressione critica, ogni deploy) · 🟡 = standard · ⚪ = opzionale.
+**Convention for every new case:**
+- Sequential ID `BT-NN` in the right section.
+- **"Prevents"** column: the bug/feature the case protects (so it doesn't get deleted by mistake and it's clear why it exists).
+- Priority: 🔴 = goes into the SMOKE SET (critical regression, every deploy) · 🟡 = standard · ⚪ = optional.
 
-**Se il caso è nello SMOKE SET, tocca anche `test/browser/smoke.spec.ts`.** I due sono la stessa cosa scritta
-due volte: il test porta l'ID nel titolo (`SM-7 — …`) proprio perché il report generato si legga come la tabella
-qui sopra. Un caso 🔴 aggiunto qui e non lì è uno smoke set che mente sulla propria copertura; un test che
-cambia comportamento senza aggiornare la riga qui rende la checklist manuale inaffidabile. Se il caso non è
-automatizzabile in modo sensato (secondo device, orologio, fotocamera), dillo esplicitamente nell'elenco dei
-"restano manuali" in fondo alla sezione automatizzata dello smoke set, invece di lasciarlo scoperto in silenzio.
+**If the case is in the SMOKE SET, also touch `test/browser/smoke.spec.ts`.** The two are the same thing written
+twice: the test carries the ID in its title (`SM-7 — …`) precisely so that the generated report reads like the table
+above. A 🔴 case added here and not there is a smoke set lying about its own coverage; a test that
+changes behavior without updating the row here makes the manual checklist unreliable. If the case cannot
+sensibly be automated (second device, clock, camera), say so explicitly in the
+"still manual" list at the end of the smoke set's automated section, instead of leaving it silently uncovered.
 
-**Da incollare nel `CLAUDE.md` del repo**, così l'agente la tiene aggiornata da solo:
+**To paste into the repo's `CLAUDE.md`**, so the agent keeps it up to date by itself:
 
 ```
-Esiste una browser test suite manuale in docs/Forkast_Browser_Test_Suite.md per i comportamenti verificabili solo dal
-vivo (infrastruttura, header COOP/COEP, sync PowerSync, RLS, reattività degli stream, localizzazione, pairing
-multi-dispositivo). Regola: quando scrivi codice che tocca una di queste aree — schema/migration, powersync_connector,
-bootstrap, RLS/policy, bridge db.updates, rigenerazione lista, localizzazione, deploy/wrangler/header — aggiungi o
-aggiorna il caso BT corrispondente in quel file, con la colonna "Previene" che cita il bug/feature. Se il cambiamento
-introduce una regressione critica, marca il caso 🔴 (smoke set). Non rimuovere casi BT senza motivo esplicito.
+There is a manual browser test suite in docs/Forkast_Browser_Test_Suite.md for behaviours that can only be checked
+live (infrastructure, COOP/COEP headers, PowerSync sync, RLS, stream reactivity, localization, multi-device
+pairing). Rule: when you write code that touches one of these areas — schema/migration, powersync_connector,
+bootstrap, RLS/policy, the db.updates bridge, list regeneration, localization, deploy/wrangler/headers — add or
+update the corresponding BT case in that file, with the "Prevents" column citing the bug/feature. If the change
+introduces a critical regression, mark the case 🔴 (smoke set). Don't remove BT cases without an explicit reason.
 ```
 
-## Storico piani e reset spesa (P12, FR-30/31)
+## Plan history and shopping reset (P12, FR-30/31)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-150 | 🟡 | Pianifica piatti in settimana 25, avanza a settimana 26, torna a 25 via freccia sinistra | I piatti della settimana 25 sono ancora visibili | FR-30: ritenzione storico |
-| BT-151 | 🟡 | Piano → icona storico (orologio) | Si apre la vista storico con le settimane passate in ordine decrescente | FR-30: navigazione storico |
-| BT-152 | 🟡 | Storico: tocca una settimana passata | Si espande mostrando piatti e commensali per giorno (sola lettura) | FR-30: dettaglio storico |
-| BT-153 | 🟡 | Lista → menu ⋮ → "Reset spesa", conferma | Tutte le spunte spariscono **e** i ricorrenti esclusi tornano in lista; righe generate, override e voci manuali restano | FR-31 v0.7.1: reset spesa (spunte + riattiva ricorrenti) |
+| BT-150 | 🟡 | Plan dishes in week 25, move forward to week 26, go back to 25 via the left arrow | Week 25's dishes are still visible | FR-30: history retention |
+| BT-151 | 🟡 | Piano → history icon (clock) | The history view opens with the past weeks in descending order | FR-30: history navigation |
+| BT-152 | 🟡 | History: tap a past week | It expands showing dishes and guests per day (read-only) | FR-30: history detail |
+| BT-153 | 🟡 | Lista → ⋮ menu → "Reset spesa" ("Reset shopping"), confirm | All checks disappear **and** the excluded recurring items come back on the list; generated rows, overrides and manual items stay | FR-31 v0.7.1: shopping reset (checks + reactivate recurring) |
 
-## Da quanto non lo facciamo (P13, FR-24/25)
+## How long since we last made it (P13, FR-24/25)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-160 | 🟡 | Crea un piatto, pianificalo 3 settimane fa, apri catalogo Piatti | Sotto il piatto appare "3 settimane fa" | FR-24: da quanto |
-| BT-161 | 🟡 | Crea un piatto senza pianificarlo, apri catalogo | Sotto il piatto **non** compare nessuna riga di recenza (niente "mai") | FR-24 + FR-39 (09/10/2026): prima compariva "mai", che sulle ~4k ricette importate mai cucinate era rumore su ogni riga. Ordinamento "Meno recenti" e filtro "Non fatto da…" trattano ancora il mai-pianificato come il più vecchio (BT-162/163) |
-| BT-162 | 🟡 | Attiva filtro "Non fatto da oltre 2 settimane" | Solo piatti con ≥2 settimane o mai appaiono | FR-25: filtro settimane |
-| BT-163 | 🟡 | Attiva ordinamento "Meno recenti" | Piatti ordinati per data crescente, mai-pianificati in cima | FR-25: ordinamento |
+| BT-160 | 🟡 | Create a dish, plan it 3 weeks ago, open the Piatti catalog | "3 settimane fa" ("3 weeks ago") appears under the dish | FR-24: how long since |
+| BT-161 | 🟡 | Create a dish without planning it, open the catalog | **No** recency line appears under the dish (no "mai" ("never")) | FR-24 + FR-39 (09/10/2026): "mai" used to appear, which on the ~4k never-cooked imported recipes was noise on every row. The "Meno recenti" ("Least recent") sort and the "Non fatto da…" ("Not made for…") filter still treat never-planned as the oldest (BT-162/163) |
+| BT-162 | 🟡 | Turn on the filter "Non fatto da oltre 2 settimane" ("Not made for over 2 weeks") | Only dishes with ≥2 weeks or never appear | FR-25: weeks filter |
+| BT-163 | 🟡 | Turn on the "Meno recenti" sort | Dishes sorted by ascending date, never-planned at the top | FR-25: sorting |
 
-## Sorprendimi (P14, FR-26/27)
+## Sorprendimi ("Surprise me") (P14, FR-26/27)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-170 | 🟡 | Piano con 2 giorni pieni e 5 vuoti → tocca "Sorprendimi" | Solo i 5 giorni vuoti vengono riempiti; i 2 pieni restano invariati | FR-26: non sovrascrive |
-| BT-171 | 🟡 | Dopo Sorprendimi, verifica che non ci siano piatti ripetuti nella settimana | Ogni piatto appare al massimo una volta | FR-26: no ripetizioni |
-| BT-172 | 🟡 | Dopo Sorprendimi, tocca "Annulla" | I piatti auto-assegnati spariscono; quelli manuali restano | FR-27: annulla |
-| BT-173 | 🟡 | Con pochi piatti nel catalogo (meno dei giorni vuoti), tocca "Sorprendimi" | Riempimento parziale + snackbar di avviso | FR-26: riempimento parziale |
+| BT-170 | 🟡 | Plan with 2 full days and 5 empty ones → tap "Sorprendimi" | Only the 5 empty days get filled; the 2 full ones stay unchanged | FR-26: doesn't overwrite |
+| BT-171 | 🟡 | After Sorprendimi, check that there are no repeated dishes in the week | Every dish appears at most once | FR-26: no repetitions |
+| BT-172 | 🟡 | After Sorprendimi, tap "Annulla" ("Undo") | The auto-assigned dishes disappear; the manual ones stay | FR-27: undo |
+| BT-173 | 🟡 | With few dishes in the catalog (fewer than the empty days), tap "Sorprendimi" | Partial fill + warning snackbar | FR-26: partial fill |
 
-## Ricorrenti / Sempre in lista (P15, FR-28/29)
+## Recurring / Sempre in lista ("Always in list") (P15, FR-28/29)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-180 | 🔴 | Ingredienti → modifica → attiva "Sempre in lista" con qty 500g, genera lista | L'ingrediente appare nella lista con almeno 500g (sommato se anche in un piatto) | FR-28: ricorrente in lista |
-| BT-181 | 🟡 | Ingrediente ricorrente q.b., genera lista | Appare come promemoria senza quantità | FR-28: ricorrente q.b. |
-| BT-182 | 🟡 | Stesso ingrediente ricorrente (200g) + in un piatto (300g per 4, 4 commensali) → genera | Una sola riga con 500g | FR-28: aggregazione |
-| BT-183 | 🟡 | Lista → **tieni premuta** la riga ricorrente (il tap la spunta, FR-44) → "Escludi dalla lista" | L'ingrediente scompare dalla lista globale | FR-29 v0.7.1: esclusione |
-| BT-184 | 🟡 | Dopo l'esclusione, cambia il piano / rigenera più volte | L'ingrediente resta escluso (l'esclusione **persiste** tra le rigenerazioni); torna solo dopo "Reset spesa" | FR-29 v0.7.1: esclusione persiste fino al reset |
-| BT-185 | 🟡 | Ingredienti → filtro "Ricorrenti" | Mostra solo gli ingredienti con "Sempre in lista" attivo | FR-28: filtro ricorrenti |
+| BT-180 | 🔴 | Ingredienti → edit → turn on "Sempre in lista" with qty 500g, generate the list | The ingredient appears in the list with at least 500g (summed if also in a dish) | FR-28: recurring in list |
+| BT-181 | 🟡 | Recurring q.b. ingredient, generate the list | It appears as a reminder without quantity | FR-28: recurring q.b. |
+| BT-182 | 🟡 | Same recurring ingredient (200g) + in a dish (300g for 4, 4 guests) → generate | A single row with 500g | FR-28: aggregation |
+| BT-183 | 🟡 | Lista → **press and hold** the recurring row (a tap checks it, FR-44) → "Escludi dalla lista" ("Exclude from list") | The ingredient disappears from the global list | FR-29 v0.7.1: exclusion |
+| BT-184 | 🟡 | After the exclusion, change the plan / regenerate several times | The ingredient stays excluded (the exclusion **persists** across regenerations); it comes back only after "Reset spesa" | FR-29 v0.7.1: exclusion persists until the reset |
+| BT-185 | 🟡 | Ingredienti → "Ricorrenti" ("Recurring") filter | Shows only the ingredients with "Sempre in lista" on | FR-28: recurring filter |
 
-## Lista globale (FR-10/12/21 v0.7.1)
+## Global list (FR-10/12/21 v0.7.1)
 
-> La Lista non naviga più per settimana (la vecchia FR-32 è superata): è **una sola lista globale** che aggrega tutte le cene future (data ≥ oggi). I casi BT-200…204 sulla navigazione per settimana sono stati rimossi con la revisione v0.7.1.
+> The List no longer navigates by week (the old FR-32 is superseded): it is **a single global list** aggregating all future dinners (date ≥ today). Cases BT-200…204 on week navigation were removed with the v0.7.1 revision.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-200 | 🔴 | Pianifica cene in **due settimane diverse** (questa e la prossima) → apri Lista | Una **sola** lista mostra gli ingredienti aggregati di **tutte** le cene future; nessuna intestazione/freccia di navigazione per settimana | FR-10: lista globale |
-| BT-201 | 🔴 | Aggiungi un piatto a una cena futura (qualsiasi settimana) → Lista | La lista si aggiorna da sola includendo i nuovi ingredienti, senza refresh | FR-10/21: rigenerazione globale |
-| BT-202 | 🟡 | Pianifica una cena **per oggi**, poi lascia l'app aperta oltre la mezzanotte (o riaprila il giorno dopo) | Gli ingredienti di quella cena **escono** da soli dalla lista; spunte/override/voci manuali restano | FR-10: orizzonte data≥oggi + rigenerazione al cambio giorno |
-| BT-203 | 🟡 | Una cena **di ieri** con un ingrediente non presente in nessuna cena futura | Quell'ingrediente **non** compare nella lista | FR-10: cene passate escluse |
-| BT-204 | 🟡 | Modifica il piano (aggiungi un piatto a una cena futura) → torna su Lista e osserva la rigenerazione | La lista **resta a schermo** e si aggiorna sul posto; non sparisce lasciando uno spinner | `watchList()` creato dentro `build()`: `_generate()` fa due `setState` (spinner on/off) e ognuno rigenerava lo stream, quindi a ogni rigenerazione la spesa spariva — proprio quando il worker SQLite è più occupato e l'attesa più lunga |
+| BT-200 | 🔴 | Plan dinners in **two different weeks** (this one and the next) → open Lista | A **single** list shows the aggregated ingredients of **all** future dinners; no per-week navigation header/arrow | FR-10: global list |
+| BT-201 | 🔴 | Add a dish to a future dinner (any week) → Lista | The list updates by itself including the new ingredients, without refresh | FR-10/21: global regeneration |
+| BT-202 | 🟡 | Plan a dinner **for today**, then leave the app open past midnight (or reopen it the next day) | That dinner's ingredients **leave** the list by themselves; checks/overrides/manual items stay | FR-10: date≥today horizon + regeneration on day change |
+| BT-203 | 🟡 | A dinner **from yesterday** with an ingredient not present in any future dinner | That ingredient does **not** appear in the list | FR-10: past dinners excluded |
+| BT-204 | 🟡 | Change the plan (add a dish to a future dinner) → go back to Lista and watch the regeneration | The list **stays on screen** and updates in place; it doesn't disappear leaving a spinner | `watchList()` created inside `build()`: `_generate()` does two `setState`s (spinner on/off) and each regenerated the stream, so at every regeneration the shopping list disappeared — exactly when the SQLite worker is busiest and the wait longest |
 
-## Aggiunte manuali dal catalogo (FR-13 v0.7.1)
+## Manual additions from the catalog (FR-13 v0.7.1)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-210 | 🔴 | Lista → FAB "Voce manuale" → digita parte di un nome | Compaiono suggerimenti dal catalogo (sottostringa, accent-insensitive); selezionando una voce si eredita reparto e unità | FR-13: lookup catalogo (niente testo libero di default) |
-| BT-211 | 🔴 | Aggiungi a mano un ingrediente **già presente** in lista (dal piano) con una quantità | **Una sola** riga, quantità **sommata** (nessun doppione), raggruppata nel reparto corretto | FR-12/13: aggregazione voce manuale |
-| BT-212 | 🟡 | Aggiungi a mano un ingrediente **q.b.** dal catalogo | Compare come q.b. senza quantità, nel reparto corretto; nessuna richiesta di quantità | FR-13: q.b. manuale |
-| BT-213 | 🟡 | Nel picker digita un nome nuovo → "Crea «xyz»" | Se esistono simili (fuzzy) chiede conferma, poi apre il mini-form nuovo ingrediente (reparto/unità/q.b.); il testo libero passa **solo** da qui | FR-13: creazione deliberata + anti-doppione |
+| BT-210 | 🔴 | Lista → FAB "Voce manuale" → type part of a name | Suggestions from the catalog appear (substring, accent-insensitive); selecting an item inherits department and unit | FR-13: catalog lookup (no free text by default) |
+| BT-211 | 🔴 | Add by hand an ingredient **already present** in the list (from the plan) with a quantity | **A single** row, quantity **summed** (no duplicate), grouped in the correct department | FR-12/13: manual item aggregation |
+| BT-212 | 🟡 | Add by hand a **q.b.** ingredient from the catalog | It appears as q.b. without quantity, in the correct department; no quantity prompt | FR-13: manual q.b. |
+| BT-213 | 🟡 | In the picker type a new name → "Crea «xyz»" ("Create «xyz»") | If similar ones exist (fuzzy) it asks for confirmation, then opens the new-ingredient mini-form (department/unit/q.b.); free text goes **only** through here | FR-13: deliberate creation + anti-duplicate |
 
-## Spuntati nascosti, imbuto e audit log (Addendum tab Lista, FR-32/33/34 v0.7.1)
+## Hidden checked items, funnel and audit log (List tab Addendum, FR-32/33/34 v0.7.1)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-220 | 🔴 | Con imbuto su "nascondi" (default), spunta una voce (tap sulla riga o sulla casella, FR-44) | La voce **sparisce** dalla vista e la lista si **accorcia**; `list_check` NON viene toccato (resta spuntata sotto); compare la snackbar «✓ nome — Annulla» (BT-318) | FR-32: hide-checked è solo vista |
-| BT-221 | 🟡 | Spunta **tutte** le voci di un reparto (con nascondi attivo) | Sparisce anche l'**intestazione** di quel reparto | FR-33: header reparto vuoto nascosto |
-| BT-222 | 🔴 | Tap sull'**imbuto** → "mostra spuntati" | Gli spuntati riappaiono barrati e si possono **de-spuntare**; ritap → tornano nascosti | FR-33: toggle imbuto |
-| BT-223 | 🟡 | Imposta "mostra", chiudi e riapri l'app | La preferenza è **ricordata** (per-dispositivo, non sincronizzata: l'altro device può differire) | FR-33: pref `shared_preferences` |
-| BT-224 | 🔴 | Aggiungi a mano una voce, poi rimuovine un'altra → tap **occhio** | L'audit log mostra un evento `Aggiunto` e uno `Rimosso` con nome/quantità snapshot e ora locale, più recente in cima | FR-34: audit log append-only |
-| BT-225 | 🟡 | Su Device A aggiungi una voce → osserva l'**occhio** su Device B | L'evento appare anche su B (log condiviso household) | FR-34: sync del log |
-| BT-226 | 🟡 | Elimina l'ingrediente di una voce loggata → riapri l'audit log | L'evento resta **leggibile** grazie allo snapshot di nome/quantità | FR-34: snapshot durevole |
-| BT-227 | ⚪ | Cambia il piano (rigenerazione automatica) e spunta/de-spunta voci | **Nessun** evento generato dalla churn automatica né da check/uncheck | FR-34: ambito limitato alle azioni utente |
-| BT-280 | 🟡 | Con imbuto su "nascondi" (default): pianifica un piatto in una sera futura → **spunta** un suo ingrediente (sparisce) → pianifica **lo stesso piatto** anche la settimana prossima | L'ingrediente **ritorna visibile**, non spuntato, con la quantità **sommata** (es. 500 g → 1000 g) | Il fabbisogno raddoppiava correttamente ma `list_check` sopravviveva alla rigenerazione, e l'imbuto (default: nascondi) faceva sparire la riga **senza alcun segnale** — segnalato 08/08/2026 ("ho aggiunto la pizza a settimana prossima e gli ingredienti non sono comparsi"). Vedi `staleManualIngredientIds`. ⚠️ **Non è 🔴 per una ragione precisa**: il difetto vive interamente in `ListRepository.generate()` + una funzione pura, senza niente di specifico del browser, ed è coperto end-to-end da `list_stale_checks_test`. Metterlo nello smoke set significherebbe aggiungere a `smoke.spec.ts` un caso mai calibrato su un deploy — e un FAIL da locator lì dentro non si distingue da una regressione vera, che è esattamente la garanzia che quella suite vende |
-| BT-281 | 🟡 | Spunta un ingrediente di una cena **di oggi/domani** → lascia passare il giorno (o sposta la cena nel passato) → ripianifica lo stesso piatto in una sera futura | La riga rientra in lista **non spuntata** e visibile | Spunta orfana di una lista scorrevole: la riga rinasceva già spuntata e restava invisibile per sempre (fino a "Reset spesa") |
-| BT-328 | 🟡 | Imbuto di default → **+** → aggiungi dal catalogo **Carote 500 g** → **spunta** la riga (sparisce) → pianifica in una sera futura un piatto con carote (es. Polenta e brasato: 200 g a 4 coperti) → torna in Lista. Poi aggiungi a mano **Latte** e **Pane**, spunta solo il latte → ⋮ → **Reset spesa** (imbuto su "mostra spuntati") | Le carote **ritornano** visibili, non spuntate, con **200 g** (solo il piatto), **non 700**. Dopo il reset il **latte non c'è più**, il pane **sì** | Voci manuali eterne nella lista globale: una voce aggiunta a mano e già comprata non usciva mai (la ✕ c'è solo sulle voci a testo libero, il reset le conservava), si **sommava** a ogni piatto futuro con lo stesso ingrediente e la spunta azzerata (BT-280) la riportava a galla — segnalato 17/10/2026 («700 g di carote» con un piatto da 200 g), verificato sui dati dell'household. Vedi `boughtManualItemIds`; test `list_stale_checks_test` gruppo G (G1 è il caso segnalato). 🟡 per la stessa ragione di BT-280 |
-| BT-282 | 🟡 | **Rimuovi** una riga generata (pressione lunga → bottom sheet → "Rimuovi dalla lista") → pianifica una nuova cena che richiede quello stesso ingrediente | La riga **ritorna** normale (non più barrata "rimosso") | L'override `removed` era permanente: una cena nuova non riusciva più a far ricomparire l'ingrediente |
-| BT-283 | 🟡 | Spunta una voce, poi cambia il piano **senza toccare quell'ingrediente** (altra cena, altro ingrediente) | La voce spuntata **resta spuntata** (e nascosta) | Regressione opposta: azzerare le spunte a ogni rigenerazione violerebbe FR-21 e ricomincerebbe la spesa da capo a ogni modifica del piano |
+| BT-220 | 🔴 | With the funnel on "nascondi" ("hide") (default), check off an item (tap on the row or on the checkbox, FR-44) | The item **disappears** from the view and the list gets **shorter**; `list_check` is NOT touched (it stays checked underneath); the snackbar «✓ nome — Annulla» ("✓ name — Undo") appears (BT-318) | FR-32: hide-checked is only a view |
+| BT-221 | 🟡 | Check off **all** the items of a department (with hide on) | That department's **header** disappears too | FR-33: empty department header hidden |
+| BT-222 | 🔴 | Tap the **funnel** → "mostra spuntati" ("show checked") | The checked items reappear struck through and can be **unchecked**; tap again → they're hidden again | FR-33: funnel toggle |
+| BT-223 | 🟡 | Set "mostra" ("show"), close and reopen the app | The preference is **remembered** (per device, not synced: the other device may differ) | FR-33: `shared_preferences` pref |
+| BT-224 | 🔴 | Add an item by hand, then remove another → tap the **eye icon** | The audit log shows an `Aggiunto` ("Added") event and a `Rimosso` ("Removed") one with snapshot name/quantity and local time, newest at the top | FR-34: append-only audit log |
+| BT-225 | 🟡 | On Device A add an item → look at the **eye icon** on Device B | The event appears on B too (household-shared log) | FR-34: log sync |
+| BT-226 | 🟡 | Delete the ingredient of a logged item → reopen the audit log | The event stays **readable** thanks to the name/quantity snapshot | FR-34: durable snapshot |
+| BT-227 | ⚪ | Change the plan (automatic regeneration) and check/uncheck items | **No** event generated by the automatic churn nor by check/uncheck | FR-34: scope limited to user actions |
+| BT-280 | 🟡 | With the funnel on "nascondi" (default): plan a dish on a future evening → **check off** one of its ingredients (it disappears) → plan **the same dish** next week too | The ingredient **becomes visible again**, unchecked, with the **summed** quantity (e.g. 500 g → 1000 g) | The need doubled correctly but `list_check` survived the regeneration, and the funnel (default: hide) made the row disappear **without any signal** — reported 08/08/2026 ("ho aggiunto la pizza a settimana prossima e gli ingredienti non sono comparsi" ("I added the pizza to next week and the ingredients didn't show up")). See `staleManualIngredientIds`. ⚠️ **It is not 🔴 for a precise reason**: the defect lives entirely in `ListRepository.generate()` + a pure function, with nothing browser-specific, and it is covered end-to-end by `list_stale_checks_test`. Putting it in the smoke set would mean adding to `smoke.spec.ts` a case never calibrated on a deploy — and a locator FAIL in there can't be told apart from a real regression, which is exactly the guarantee that suite sells |
+| BT-281 | 🟡 | Check off an ingredient of a dinner **today/tomorrow** → let the day pass (or move the dinner into the past) → re-plan the same dish on a future evening | The row comes back on the list **unchecked** and visible | Orphan check on a rolling list: the row was reborn already checked and stayed invisible forever (until "Reset spesa") |
+| BT-328 | 🟡 | Default funnel → **+** → add from the catalog **Carote 500 g** → **check off** the row (it disappears) → on a future evening plan a dish with carrots (e.g. Polenta e brasato: 200 g for 4 servings) → go back to Lista. Then add **Latte** and **Pane** by hand, check off only the Latte → ⋮ → **Reset spesa** (funnel on "mostra spuntati") | The Carote **come back** visible, unchecked, with **200 g** (the dish only), **not 700**. After the reset the **Latte is gone**, the Pane **is still there** | Eternal manual items on the global list: an item added by hand and already bought never left (the ✕ exists only on free-text items, the reset kept them), it **added up** with every future dish using the same ingredient, and the cleared check (BT-280) brought it back to the surface — reported 17/10/2026 («700 g di carote» ("700 g of carrots") with a 200 g dish), verified on the household's data. See `boughtManualItemIds`; test `list_stale_checks_test` group G (G1 is the reported case). 🟡 for the same reason as BT-280 |
+| BT-282 | 🟡 | **Remove** a generated row (long press → bottom sheet → "Rimuovi dalla lista" ("Remove from list")) → plan a new dinner that requires that same ingredient | The row **comes back** to normal (no longer struck through as "rimosso" ("removed")) | The `removed` override was permanent: a new dinner could no longer make the ingredient reappear |
+| BT-283 | 🟡 | Check off an item, then change the plan **without touching that ingredient** (another dinner, another ingredient) | The checked item **stays checked** (and hidden) | Opposite regression: clearing the checks at every regeneration would violate FR-21 and restart the shopping from scratch at every plan change |
 
-## Sorgente ricetta e import CSV (Addendum import ricette, FR-35/36)
+## Recipe source and CSV import (Recipe import addendum, FR-35/36)
 
-> BT-235…242 e BT-297…303 valgono solo per una build che **include** un batch ricette in `assets/`: dal
-> 17/10/2026 il batch non è nel repository, quindi una build fatta dal repository (CI compresa) non ne ha e
-> quei casi non si applicano. Per una build senza batch vale BT-329.
+> BT-235…242 and BT-297…303 apply only to a build that **includes** a recipe batch in `assets/`: since
+> 17/10/2026 the batch is not in the repository, so a build made from the repository (CI included) has none and
+> those cases don't apply. For a build without a batch, BT-329 applies.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-230 | 🟡 | Editor piatto → compila "Sorgente" con `Giallo Zafferano` → salva → riapri il piatto | Il campo mostra `GialloZafferano` (label curata) e nel foglio filtri del catalogo, sezione "Sorgente", c'è il chip `GialloZafferano` con l'icona libro. La **riga** del catalogo non mostra la sorgente (FR-39) | FR-35: `recipe_source` non persistito / migration `00025` non applicata |
-| BT-231 | 🟡 | Ripeti su un secondo piatto scrivendo `giallozafferano`, e su un terzo scrivendo `Ricette di mamma` | I primi due finiscono sullo **stesso** valore (un solo chip nel filtro); il terzo compare come sorgente propria, senza migrazione | FR-35: vocabolario estensibile + canonicalizzazione (`giallo-zafferano` ≠ `GialloZafferano` produrrebbe due filtri per la stessa fonte) |
-| BT-232 | 🔴 | Piatti → filtri → sezione "Sorgente" → seleziona una sorgente → Conferma | Restano **solo** i piatti di quella sorgente (i piatti senza sorgente sono esclusi); il badge "filtri attivi" si accende e "Azzera filtri" lo svuota | FR-35: filtro per sorgente |
-| BT-233 | 🟡 | Con **nessun** piatto dotato di sorgente, apri i filtri Piatti | La sezione "Sorgente" **non compare** (niente sezione vuota) | FR-35: opzioni derivate dal catalogo (`watchDistinctSources`) |
-| BT-234 | 🟡 | Piatto con sorgente **e** URL → tap sull'icona di apertura | Si apre la ricetta originale nel browser esterno; la sorgente resta solo un'etichetta | FR-35: sorgente e link sono complementari, non alternativi |
-| BT-235 | 🔴 | Su un household **già seedato** (app usata da giorni), avvia una build che spedisce il batch → attendi l'import → apri Piatti | Compaiono ~2.800 ricette con portata/difficoltà/tempo e badge `GialloZafferano`; il catalogo pre-esistente è **intatto** e il seed run-once **non** viene rieseguito | FR-36: import slegato da `household.seeded_at` |
-| BT-241 | 🔴 | Primo avvio su profilo pulito con il batch completo: osserva l'app durante l'import (~30.000 righe) | L'app resta **usabile** (l'import è fire-and-forget, non blocca il primo frame); i piatti compaiono progressivamente; nessun freeze della UI | import in `batch()` invece che riga per riga: con insert singole su web sarebbero decine di migliaia di round-trip al worker SQLite e l'avvio resterebbe occupato per minuti |
-| BT-242 | 🟡 | Dopo l'import, Supabase → tabella `dish`: conta le righe; poi osserva un **secondo dispositivo** abbinato | Le ricette arrivano su Supabase e in sync-down sul secondo device senza errori in coda (la coda regge ~30k righe; può volerci parecchio) | volume del batch: coda di upload PowerSync bloccata o errori fatali che saltano righe |
-| BT-236 | 🔴 | Riavvia l'app 2-3 volte, poi ripeti su un secondo dispositivo abbinato | Le ricette importate **non si duplicano** (né in locale né su Supabase), nemmeno con due dispositivi che importano lo stesso batch offline | FR-36: idempotenza per `(household_id, seed_key)` + id deterministico (con id random due dispositivi creerebbero due copie). **Manuale, non automatizzabile**: richiede due dispositivi abbinati e più riavvii |
-| BT-237 | 🟡 | Apri una ricetta importata "per 6" nell'editor | Le quantità mostrate sono in **base 4** (es. 300 g nel CSV → 200 g), e la nota "Le quantità sono per 4 persone" è coerente | FR-36: riscalo `× 4/dosi_per` + arrotondamento centralizzato |
-| BT-238 | 🟡 | Se il batch cita un ingrediente nuovo, apri Ingredienti dopo l'import | L'ingrediente esiste **una sola volta**, con reparto e unità dal seed (non "Senza reparto", non unità libera) | FR-36: creazione ingredienti mancanti, idempotente per `seed_key` |
-| BT-239 | 🟡 | Rinomina una ricetta importata → riavvia l'app | Il nome modificato **resta** (l'import non sovrascrive una riga esistente) | FR-36(e): piatti importati normali ed editabili |
-| BT-240 | ⚪ | Build con un batch volutamente rotto (unità fuori enum o `dosi_per=0`) → avvia | L'app **parte normalmente**; in console compare "Import ricette non valido" con l'elenco dei problemi e **nessuna** riga scritta | FR-36: errore esplicito, validazione prima della transazione, import non fatale all'avvio |
-| BT-329 | 🟡 | Build fatta dal repository (**senza** batch in `assets/`), build `--profile` → primo avvio su profilo pulito → console; poi Impostazioni → Manutenzione → «Rilancia import ricette» | In console `importRecipes: RecipeImportResult(no recipe batch bundled in this build)`; nessun errore, catalogo e piatti di famiglia seedati come sempre. Lo SnackBar dice «Questa build non include un pacchetto di ricette», **non** «Import non riuscito». In Network **nessuna** richiesta a `assets/assets/import_ricette.csv` | Batch tolto dal repository (17/10/2026): l'assenza va letta dall'`AssetManifest`, non da un caricamento fallito — sul Worker un asset mancante risponde `index.html` con 200 (`not_found_handling = "single-page-application"`), e il CSV «caricato» sarebbe HTML |
-| BT-330 | ⚪ | Deploy da zero **senza dati veri**: copia `test/fixtures/recipe_batch/*.csv` in `assets/` → build → primo avvio → Piatti → vista **Tutti** | Compaiono le **8** ricette «(esempio)» con portata e chip sorgente `Esempio` nel foglio filtri; «Risotto al limone (esempio)» ha 320 g di riso (480 g per 6 → base 4). Mai su un'istanza con household veri: le ricette verrebbero importate lì | Percorso dell'import su una build reale con il batch sintetico (fase 4 del rilascio): prova che il formato del fixture è quello dell'app |
-| BT-316 | 🟡 | Dopo il deploy della migration `00030`: Piatti → vista **Tutti** → filtri → sezione "Sorgente"; poi seleziona **Valdemarsro** → Conferma. Ripeti sul secondo dispositivo | Nella sezione c'è un solo chip **Valdemarsro**: spariti "Familieliv Paa Budget", "Valdemarsro D" e "Valdemarsro Dk". I piatti che li avevano compaiono sotto Valdemarsro su **entrambi** i dispositivi (l'UPDATE arriva in sync-down), e quelli creati a mano restano in "Miei" | Migration `00030` (10/10/2026): sorgenti digitate a mano che spezzavano la stessa fonte in quattro chip. `recipeSourceKey` piega su una chiave nota solo la forma senza trattini, non un dominio (`valdemarsro.dk` → `valdemarsro-dk`) né il nome di una rubrica |
+| BT-230 | 🟡 | Dish editor → fill in "Sorgente" with `Giallo Zafferano` → save → reopen the dish | The field shows `GialloZafferano` (curated label) and in the catalog's filter sheet, "Sorgente" section, there is the `GialloZafferano` chip with the book icon. The catalog **row** doesn't show the source (FR-39) | FR-35: `recipe_source` not persisted / migration `00025` not applied |
+| BT-231 | 🟡 | Repeat on a second dish typing `giallozafferano`, and on a third typing `Ricette di mamma` | The first two end up on the **same** value (a single chip in the filter); the third appears as its own source, with no migration | FR-35: extensible vocabulary + canonicalization (`giallo-zafferano` ≠ `GialloZafferano` would produce two filters for the same source) |
+| BT-232 | 🔴 | Piatti → filters → "Sorgente" section → select a source → Conferma | **Only** that source's dishes remain (dishes without a source are excluded); the "filtri attivi" ("active filters") badge lights up and "Azzera filtri" ("Clear filters") empties it | FR-35: source filter |
+| BT-233 | 🟡 | With **no** dish having a source, open the Piatti filters | The "Sorgente" section **doesn't appear** (no empty section) | FR-35: options derived from the catalog (`watchDistinctSources`) |
+| BT-234 | 🟡 | Dish with source **and** URL → tap on the open icon | The original recipe opens in the external browser; the source stays just a label | FR-35: source and link are complementary, not alternatives |
+| BT-235 | 🔴 | On an **already seeded** household (app used for days), launch a build that ships the batch → wait for the import → open Piatti | ~2,800 recipes appear with course/difficulty/time and the `GialloZafferano` badge; the pre-existing catalog is **intact** and the run-once seed is **not** re-run | FR-36: import decoupled from `household.seeded_at` |
+| BT-241 | 🔴 | First launch on a clean profile with the full batch: watch the app during the import (~30,000 rows) | The app stays **usable** (the import is fire-and-forget, it doesn't block the first frame); dishes appear progressively; no UI freeze | import via `batch()` instead of row by row: with single inserts on web it would be tens of thousands of round trips to the SQLite worker and the startup would stay busy for minutes |
+| BT-242 | 🟡 | After the import, Supabase → `dish` table: count the rows; then watch a paired **second device** | The recipes reach Supabase and, via sync-down, the second device with no errors in the queue (the queue holds ~30k rows; it can take quite a while) | batch volume: PowerSync upload queue stuck or fatal errors skipping rows |
+| BT-236 | 🔴 | Restart the app 2-3 times, then repeat on a second paired device | The imported recipes **don't get duplicated** (neither locally nor on Supabase), not even with two devices importing the same batch offline | FR-36: idempotency by `(household_id, seed_key)` + deterministic id (with random ids two devices would create two copies). **Manual, not automatable**: requires two paired devices and several restarts |
+| BT-237 | 🟡 | Open an imported recipe "for 6" in the editor | The quantities shown are in **base 4** (e.g. 300 g in the CSV → 200 g), and the note "Le quantità sono per 4 persone" ("Quantities are for 4 people") is consistent | FR-36: rescaling `× 4/dosi_per` + centralized rounding |
+| BT-238 | 🟡 | If the batch mentions a new ingredient, open Ingredienti after the import | The ingredient exists **only once**, with department and unit from the seed (not "Senza reparto", not a free unit) | FR-36: creation of missing ingredients, idempotent by `seed_key` |
+| BT-239 | 🟡 | Rename an imported recipe → restart the app | The changed name **stays** (the import doesn't overwrite an existing row) | FR-36(e): imported dishes ordinary and editable |
+| BT-240 | ⚪ | Build with a deliberately broken batch (unit outside the enum or `dosi_per=0`) → launch | The app **starts normally**; the console shows "Import ricette non valido" ("Invalid recipe import") with the list of problems and **no** row written | FR-36: explicit error, validation before the transaction, import not fatal at startup |
+| BT-329 | 🟡 | Build made from the repository (**without** a batch in `assets/`), `--profile` build → first launch on a clean profile → console; then Settings → Manutenzione ("Maintenance") → «Rilancia import ricette» ("Re-run recipe import") | In the console `importRecipes: RecipeImportResult(no recipe batch bundled in this build)`; no errors, catalog and family dishes seeded as always. The SnackBar says «Questa build non include un pacchetto di ricette» ("This build includes no recipe batch"), **not** «Import non riuscito» ("Import failed"). In Network **no** request to `assets/assets/import_ricette.csv` | Batch removed from the repository (17/10/2026): absence must be read from the `AssetManifest`, not from a failed load — on the Worker a missing asset answers `index.html` with a 200 (`not_found_handling = "single-page-application"`), and the «loaded» CSV would be HTML |
+| BT-330 | ⚪ | Deploy from scratch **without real data**: copy `test/fixtures/recipe_batch/*.csv` into `assets/` → build → first launch → Piatti → **Tutti** ("All") view | The **8** «(esempio)» ("(example)") recipes appear with course, and the `Esempio` source chip in the filter sheet; «Risotto al limone (esempio)» has 320 g of rice (480 g for 6 → base 4). Never on an instance with real households: the recipes would be imported there | Import path on a real build with the synthetic batch (phase 4 of the release): proves that the fixture's format is the app's |
+| BT-316 | 🟡 | After the deploy of migration `00030`: Piatti → **Tutti** view → filters → "Sorgente" section; then select **Valdemarsro** → Conferma. Repeat on the second device | The section has a single **Valdemarsro** chip: "Familieliv Paa Budget", "Valdemarsro D" and "Valdemarsro Dk" are gone. The dishes that had them appear under Valdemarsro on **both** devices (the UPDATE arrives via sync-down), and the ones created by hand stay in "Miei" ("Mine") | Migration `00030` (10/10/2026): hand-typed sources that split the same source into four chips. `recipeSourceKey` folds onto a known key only the hyphen-less form, not a domain (`valdemarsro.dk` → `valdemarsro-dk`) nor the name of a site section |
 
-## Import da altre fonti (Addendum v0.9, FR-37)
+## Import from other sources (Addendum v0.9, FR-37)
 
-> Il batch spedito unisce GialloZafferano e le ricette danesi (Valdemarsro, Arla). Le regole di conversione sono
-> coperte dai test Dart (`test/tool/`); qui si verifica ciò che si vede solo nell'app.
+> The shipped batch combines GialloZafferano and the Danish recipes (Valdemarsro, Arla). The conversion rules are
+> covered by the Dart tests (`test/tool/`); here we verify what can only be seen in the app.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-297 | 🟡 | Piatti → filtri → sezione "Sorgente" | Oltre a `GialloZafferano` compaiono i chip **`Valdemarsro`** e **`Arla`** (label curate, non slug); selezionando `Arla` restano solo ricette Arla, ognuna col badge | FR-37.9: `recipe_source` non portato dal batch, o label mancanti in `knownRecipeSources` (il filtro mostrerebbe lo slug grezzo) |
-| BT-298 | 🟡 | Impostazioni → lingua **English**, poi **Italiano** → Piatti → cerca `Frikadeller` e aprilo | Il nome del piatto resta **"Frikadeller"** in ogni lingua; gli **ingredienti** invece si traducono (es. `Carne macinata mista` / `Mixed mince` / `Blandingsfars`) | FR-37.7: nomi dei piatti mai tradotti; un `seed_key` di ricetta che collidesse con uno di ingrediente ne erediterebbe la traduzione (namespace condiviso, vedi `CLAUDE.md`) |
-| BT-299 | 🟡 | Apri la ricetta Arla **"Lasagne"** (sorgente Arla) nell'editor | Fra gli ingredienti **non** c'è "Tomatsalat" (era la sezione Tilbehør); il concentrato di pomodoro è **140 g** (dal peso indicato "1 dåse (ca. 140 g)"), il latte **0,6 l** | FR-37.5 (contorno dentro il piatto) e FR-37.4 (indicazione di peso ignorata: "1 dåse" sarebbe diventata 400 g) |
-| BT-300 | 🟡 | Pianifica **"Bøf stroganoff"** (Arla) per una cena futura → Lista | In lista **non** compare acqua (`Kildevand` / `Acqua naturale`); compaiono sedano rapa, patate e cavolo riccio della sezione "Grov selleri-kartoffelmos"/"Grønkålschips" | decisioni del PO sul PoC: righe `vand` saltate; sezioni con nome proprio tenute |
-| BT-301 | 🟡 | Household già popolato col batch GZ → build che spedisce il batch esteso → attendi l'import → Piatti → filtro `GialloZafferano` | Le ricette GialloZafferano ci sono **tutte** (~2.810, nessuna sparita, nessun duplicato); le danesi si **aggiungono** | `--apply` del generatore che riscrive il CSV solo con le sorgenti dell'esecuzione: senza `PreservedRows` un batch solo danese avrebbe tolto le ricette GZ ai dispositivi nuovi. Guardato anche da `test/tool/recipe_import_test` (conteggio GZ nel CSV spedito) |
-| BT-302 | 🟡 | Primo avvio su profilo pulito, build `--profile` → console. **Annota T in CLAUDE.md** («Measured cost on web») | `importRecipes: RecipeImportResult(created: 3961, …) in T ms` con T nell'ordine dei **30 s** (29,6 s il 29/09/2026: build `--profile`, Chromium headless in locale); l'app resta usabile durante l'import | costo di primo avvio del batch più grande. Un T di minuti è quasi certamente una query delle schermate aperte che si riesegue a ogni blocco, non l'import: prima della correzione era 283 s, di cui il 93% nel conteggio d'uso del catalogo Ingredienti (LEFT JOIN che non poteva usare l'indice di PowerSync) |
-| BT-303 | 🟡 | Avvio **normale** (batch già importato), build `--profile` → console, poi tocca subito le tab | `importRecipes: RecipeImportResult(created: 0, skipped: 3961, …) in T ms` con T di **poche decine di ms**; nessun blocco della UI nei secondi dopo l'avvio | percorso rapido dell'import a vuoto (29/09/2026): prima costruiva il piano completo (~42k righe di CSV, ~50k id SHA-1) e leggeva tutti i piatti per scoprire che non c'era niente da fare — ~520 ms misurati sul web, sul thread principale, a ogni avvio |
+| BT-297 | 🟡 | Piatti → filters → "Sorgente" section | Besides `GialloZafferano` the **`Valdemarsro`** and **`Arla`** chips appear (curated labels, not slugs); selecting `Arla` leaves only Arla recipes, each with the badge | FR-37.9: `recipe_source` not carried by the batch, or labels missing in `knownRecipeSources` (the filter would show the raw slug) |
+| BT-298 | 🟡 | Settings → language **English**, then **Italiano** → Piatti → search `Frikadeller` and open it | The dish name stays **"Frikadeller"** in every language; the **ingredients** instead get translated (e.g. `Carne macinata mista` / `Mixed mince` / `Blandingsfars`) | FR-37.7: dish names never translated; a recipe `seed_key` that collided with an ingredient's would inherit its translation (shared namespace, see `CLAUDE.md`) |
+| BT-299 | 🟡 | Open the Arla recipe **"Lasagne"** (source Arla) in the editor | Among the ingredients there is **no** "Tomatsalat" (it was the Tilbehør section); the tomato paste is **140 g** (from the stated weight "1 dåse (ca. 140 g)"), the milk **0.6 l** | FR-37.5 (side dish inside the dish) and FR-37.4 (weight hint ignored: "1 dåse" would have become 400 g) |
+| BT-300 | 🟡 | Plan **"Bøf stroganoff"** (Arla) for a future dinner → Lista | **No** water appears in the list (`Kildevand` / `Acqua naturale`); celeriac, potatoes and kale from the "Grov selleri-kartoffelmos"/"Grønkålschips" section appear | product owner (PO) decisions on the PoC: `vand` rows skipped; sections with their own name kept |
+| BT-301 | 🟡 | Household already populated with the GZ batch → build that ships the extended batch → wait for the import → Piatti → `GialloZafferano` filter | The GialloZafferano recipes are **all** there (~2,810, none gone, no duplicates); the Danish ones are **added** | the generator's `--apply` rewriting the CSV with only the run's sources: without `PreservedRows` a Danish-only batch would have taken the GZ recipes away from new devices. Also guarded by `test/tool/recipe_import_test` (GZ count in the shipped CSV) |
+| BT-302 | 🟡 | First launch on a clean profile, `--profile` build → console. **Note T in CLAUDE.md** («Measured cost on web») | `importRecipes: RecipeImportResult(created: 3961, …) in T ms` with T in the order of **30 s** (29.6 s on 29/09/2026: `--profile` build, headless Chromium locally); the app stays usable during the import | first-launch cost of the largest batch. A T of minutes is almost certainly a query of the open screens re-running at every block, not the import: before the fix it was 283 s, 93% of it in the Ingredients catalog's usage count (a LEFT JOIN that couldn't use PowerSync's index) |
+| BT-303 | 🟡 | **Normal** launch (batch already imported), `--profile` build → console, then tap the tabs right away | `importRecipes: RecipeImportResult(created: 0, skipped: 3961, …) in T ms` with T of **a few tens of ms**; no UI blocking in the seconds after launch | fast path of the no-op import (29/09/2026): it used to build the full plan (~42k CSV lines, ~50k SHA-1 ids) and read all the dishes to find out there was nothing to do — ~520 ms measured on the web, on the main thread, at every launch |
 
-## Cosa posso fare? (Addendum v0.9, FR-38)
+## Cosa posso fare? ("What can I make?") (Addendum v0.9, FR-38)
 
-Tutti 🟡, e non per distrazione. La modalità non scrive nulla (niente sync, niente dati a rischio). Le regole stanno in un modulo puro coperto da `what_can_i_make_test`, e il collegamento con la UI da `test/ui/what_can_i_make_screen_test.dart`. Un caso 🔴 andrebbe aggiunto a `smoke.spec.ts` senza essere mai stato calibrato su un deploy: la stessa ragione di BT-280.
+All 🟡, and not by oversight. The mode writes nothing (no sync, no data at risk). The rules live in a pure module covered by `what_can_i_make_test`, and the wiring to the UI by `test/ui/what_can_i_make_screen_test.dart`. A 🔴 case would have to be added to `smoke.spec.ts` without ever having been calibrated on a deploy: the same reason as BT-280.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-290 | 🟡 | Piatti → chip **"Cosa posso fare?"** → nel selettore spunta due ingredienti comuni (es. `Uova`, `Zucchine`) → "Aggiungi (2)" | Il selettore si apre **da solo**, a scelta multipla, **senza** "Crea nuovo ingrediente". Al posto della ricerca compaiono i due chip. I risultati sono **ordinati per copertura**: prima "Hai tutto", poi "N di M ingredienti · Manca/Mancano K", e a parità di copertura prima chi ha meno mancanti. Tocca "Mancano K": compaiono i nomi localizzati dei mancanti, **senza** i q.b. Il conteggio "N piatti" torna | FR-38.2/3/4: ordinamento, conteggio e nomi dei mancanti, q.b. esclusi dal confronto |
-| BT-291 | 🟡 | Con la modalità attiva → filtri → Sorgente `GialloZafferano` (poi aggiungi Tempo `Veloce`) → Conferma | Restano solo i piatti di quella sorgente (e veloci), **sempre in ordine di copertura**. Nel foglio filtri la sezione "Ordina per" **non c'è**. Con zero risultati: "Nessun piatto con questi ingredienti rispetta i filtri attivi" + "Azzera filtri" | FR-38.5: la modalità si compone con i filtri esistenti (AND), senza un secondo sistema di filtri |
-| BT-292 | 🟡 | Scegli 2-3 ingredienti → tocca di nuovo il chip "Cosa posso fare?" (esci) → rientra. Tieni aperta la tab Network (Fetch/XHR) | All'uscita tornano la ricerca per nome e il catalogo completo. Al rientro la selezione è **vuota**: il selettore si riapre senza spunte e, se lo chiudi, la schermata chiede gli ingredienti. **Nessuna** scrittura REST (`POST`/`PATCH` su `/rest/v1/`) mentre usi la modalità, e niente compare sull'altro device | FR-38.6: selezione effimera, mai persistita né sincronizzata (fuori dalla gestione dispensa) |
-| BT-293 | 🟡 | Catalogo pieno (batch FR-36, ~2.800 ricette) → modalità → aggiungi e togli in rapida successione ingredienti molto comuni (`Cipolle`, `Uova`, `Patate`) | Dopo il primo caricamento dell'indice la lista si riordina **subito** a ogni tocco: niente spinner, niente lista che resta ferma sul risultato precedente | un indice ricostruito o una query SQL per tocco (W2), oppure uno stream creato dentro `build()`: col batch completo sarebbe la stessa "schermata bloccata" di BT-260 |
-| BT-294 | 🟡 | Scegli **solo** ingredienti q.b. (es. `Sale fino`, `Pinoli`) | I chip sono **attenuati**, con la spiegazione alla pressione lunga. La schermata continua a chiedere un ingrediente, con la nota sui q.b. **Non** dice "nessun piatto" | FR-38.3: i q.b. contano sempre come disponibili e non restringono nulla |
-| BT-295 | ⚪ | Nella modalità tocca un risultato → si apre la **scheda** del piatto → "Modifica" → aggiungi o togli un ingrediente del piatto → salva, torna alla scheda, poi al catalogo | Si apre la scheda (FR-40), con gli ingredienti che hai marcati da un segno di spunta; "Modifica" apre il normale editor. Al rientro la copertura di quel piatto riflette la modifica e la selezione è intatta | FR-38.7 + indice riagganciato al rientro (`_reloadAfter`), per la stessa precauzione dello stream del catalogo. Dal 09/10/2026 il tap apre la scheda, non più l'editor (FR-40) |
-| BT-296 | 🟡 | Nella modalità, con 2-3 ingredienti scelti → tocca la tab **Piano** → torna su **Piatti** | La modalità è **chiusa**: ricerca per nome e catalogo completo, chip "Cosa posso fare?" spento. Rientrando nella modalità la selezione è vuota. Invece aprire un piatto (BT-295) o le Impostazioni e tornare **non** chiude nulla | FR-38.6 (deciso col PO il 28/09/2026): la selezione finisce al cambio tab. L'`IndexedStack` di `app_shell` tiene viva la tab nascosta senza avvisarla, quindi senza `DishesScreen(isCurrentTab:)` la selezione sopravviverebbe al cambio tab |
+| BT-290 | 🟡 | Piatti → **"Cosa posso fare?"** chip → in the picker check two common ingredients (e.g. `Uova`, `Zucchine`) → "Aggiungi (2)" ("Add (2)") | The picker opens **by itself**, multiple-choice, **without** "Crea nuovo ingrediente". In place of the search the two chips appear. The results are **sorted by coverage**: first "Hai tutto" ("You have everything"), then "N di M ingredienti · Manca/Mancano K" ("N of M ingredients · K missing"), and at equal coverage those with fewer missing come first. Tap "Mancano K": the localized names of the missing ones appear, **without** the q.b. ones. The "N piatti" ("N dishes") count adds up | FR-38.2/3/4: ordering, count and names of the missing, q.b. excluded from the comparison |
+| BT-291 | 🟡 | With the mode active → filters → Sorgente `GialloZafferano` (then add Tempo ("Time") `Veloce`) → Conferma | Only that source's (and quick) dishes remain, **still in coverage order**. In the filter sheet the "Ordina per" ("Sort by") section **is not there**. With zero results: "Nessun piatto con questi ingredienti rispetta i filtri attivi" ("No dish with these ingredients matches the active filters") + "Azzera filtri" | FR-38.5: the mode composes with the existing filters (AND), without a second filter system |
+| BT-292 | 🟡 | Pick 2-3 ingredients → tap the "Cosa posso fare?" chip again (exit) → re-enter. Keep the Network tab (Fetch/XHR) open | On exit the name search and the full catalog come back. On re-entry the selection is **empty**: the picker reopens with no checks and, if you close it, the screen asks for the ingredients. **No** REST writes (`POST`/`PATCH` on `/rest/v1/`) while you use the mode, and nothing appears on the other device | FR-38.6: ephemeral selection, never persisted nor synced (outside pantry management) |
+| BT-293 | 🟡 | Full catalog (FR-36 batch, ~2,800 recipes) → mode → add and remove very common ingredients in quick succession (`Cipolle`, `Uova`, `Patate`) | After the first load of the index the list reorders **immediately** at every tap: no spinner, no list stuck on the previous result | an index rebuilt or a SQL query per tap (W2), or a stream created inside `build()`: with the full batch it would be the same "stuck screen" as BT-260 |
+| BT-294 | 🟡 | Pick **only** q.b. ingredients (e.g. `Sale fino`, `Pinoli`) | The chips are **dimmed**, with the explanation on long press. The screen keeps asking for an ingredient, with the note on q.b. It does **not** say "nessun piatto" ("no dish") | FR-38.3: q.b. ones always count as available and don't narrow anything |
+| BT-295 | ⚪ | In the mode tap a result → the **dish detail** opens → "Modifica" ("Edit") → add or remove one of the dish's ingredients → save, go back to the detail, then to the catalog | The detail opens (FR-40), with the ingredients you have marked by a check mark; "Modifica" opens the normal editor. On return that dish's coverage reflects the change and the selection is intact | FR-38.7 + index re-subscribed on return (`_reloadAfter`), as the same precaution as the catalog stream. Since 09/10/2026 the tap opens the detail, no longer the editor (FR-40) |
+| BT-296 | 🟡 | In the mode, with 2-3 ingredients chosen → tap the **Piano** tab → go back to **Piatti** | The mode is **closed**: name search and full catalog, "Cosa posso fare?" chip off. Re-entering the mode the selection is empty. Whereas opening a dish (BT-295) or Settings and coming back does **not** close anything | FR-38.6 (decided with the PO on 28/09/2026): the selection ends on tab switch. `app_shell`'s `IndexedStack` keeps the hidden tab alive without notifying it, so without `DishesScreen(isCurrentTab:)` the selection would survive the tab switch |
 
-## Audit 01/08/2026 — regressioni dei fix (sync, calcolo, catalogo)
+## Audit 01/08/2026 — fix regressions (sync, calculation, catalog)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-263 | 🔴 | Pianifica 2 cene con ≥3 ingredienti distinti → apri Lista → modifica il piano → lascia rigenerare | La lista mostra TUTTE le righe aggregate dopo ogni rigenerazione, non solo l'ultima | `generate()` usava `batch()` dopo il DELETE nella stessa transazione — la forma che sul backend web committava solo l'ultimo statement; con 1-2 righe il sintomo era invisibile |
-| BT-264 | 🔴 | Settimana con un giorno da 3 piatti → "Copia settimana precedente" su settimana NON vuota → "Sostituisci" | Tutti e 3 i piatti compaiono nel giorno di destinazione (anche dopo un reload) | `addDishes` usava `batch()` dentro la transazione di `copyWeek`, dopo il DELETE del replace |
-| BT-265 | 🔴 | PWA in background >1h (token scaduto) → riapri → spunta 2-3 voci in lista → attendi il sync | Le spunte ARRIVANO su Supabase (al più in ritardo); niente revoca silenziosa al sync-down | 401/403 classificati fatali: ogni riga in coda veniva saltata come permanente e poi revocata — le spunte del supermercato sparivano senza errori |
-| BT-266 | ⚪ | Elimina un piatto importato → Impostazioni → "Rilancia import ricette" → attendi sync → reload | Il piatto reimportato RESTA (stesso id deterministico) | il raggruppamento upsert-prima/delete-dopo collassava delete-then-recreate dello stesso id in "cancellato" |
-| BT-267 | 🔴 | Ingrediente "Sempre in lista" mai usato in un piatto → eliminalo dal catalogo → attendi ~15s | Resta eliminato: NON ricompare al giro di sync | `deleteIfUnused` non puliva i riferimenti lista: la FK respingeva il DELETE server-side e il sync-down resuscitava l'ingrediente |
-| BT-268 | 🟡 | Aggiungi a mano "Latte intero" alla lista → fondi "Latte intero" in "Latte" → attendi ~15s | Il duplicato resta fuso; la voce manuale segue il target | `merge()` ripuntava tutto TRANNE `list_manual_item` — la FK respingeva il DELETE e il "fuso" riappariva |
-| BT-269 | 🟡 | Piatto con 0,2 kg di un ingrediente (base 4) → cena da 6 → Lista | 0,3 kg, NON 0,4 | ceil secco sul drift binario: 0.2×1.5 = 0.30000000000000004 → 0,4 kg (+33%) |
-| BT-270 | 🟡 | Device A: escludi un ricorrente dalla lista → guarda Device B; poi "Reset spesa" su B | B rigenera da solo (il ricorrente sparisce); dopo il reset il ricorrente RIENTRA subito su entrambi | `watchPlanHash` non osservava `list_recurring_exclusion` e il reset non rigenerava |
-| BT-271 | 🟡 | Piatto con sorgente "Ricetta di famiglia" → riaprilo nell'editor → Salva senza toccare nulla → filtri | La sorgente resta UNA (`famiglia`), un solo chip | il round-trip label→slug corrompeva la chiave in `ricetta-di-famiglia` e sdoppiava il filtro |
-| BT-272 | 🟡 | Settimana che inizia di domenica (Impostazioni) → guarda l'intestazione del Piano e dello Storico | Piano: intervallo = prime/ultime date della FINESTRA mostrata (dom→sab), numero settimana = settimana ISO del lunedì in finestra. Storico: sempre lun→dom ISO | `_rangeLabel` passava `week_start_day` come weekday a `dateOfIsoWeek`: header spostato fino a 6 giorni avanti rispetto alle date reali |
-| BT-273 | ⚪ | "Sorprendimi" → rimuovi A MANO il piatto auto-assegnato dalla cena | Il bottone "Annulla" si spegne da solo | lo stream osservava solo `week_plan`, non `plan_day_dish` |
-| BT-274 | 🟡 | Impostazioni → "Inizio settimana" → domenica → torna al Piano (senza reload); poi cambialo dall'ALTRO device | La griglia diventa SUBITO la finestra dom→sab con **date crescenti** (es. dom 2 → sab 8, la domenica PRECEDENTE al lunedì ISO), in entrambi i casi; intestazione = intervallo della finestra | due bug: (1) `weekStartDay` letto one-shot in `didChangeDependencies` — col Piano in un IndexedStack "l'impostazione non faceva niente" fino a un reload; ora `watchWeekStartDay()` (stream). (2) il vecchio riordino della settimana ISO mostrava la domenica DI CHIUSURA in testa: "dom 9" sopra "lun 3", date fuori sequenza (segnalato 04/08/2026); ora la vista è una finestra di 7 date consecutive (`planWindow`), a cavallo di due settimane ISO |
-| BT-276 | 🟡 | Inizio settimana = domenica, cena pianificata sabato della finestra visibile → "Sorprendimi" → "Annulla"; poi "Copia settimana precedente" | Sorprendimi riempie SOLO i giorni visibili (inclusa la domenica a cavallo, che finisce nella settimana ISO precedente); Annulla svuota solo quelli; la copia porta la finestra precedente su quella visibile giorno-per-giorno | le azioni del Piano operavano sulla settimana ISO intera: con la finestra spostata avrebbero riempito/svuotato/copiato anche giorni non mostrati (es. la domenica di chiusura fuori vista). Primitive window-aware in `PlanRepository` (`surpriseMeWindow`, `undoSurpriseMeWindow`, `copyWindow`), test `plan_repository_test` gruppo "finestra spostata" |
+| BT-263 | 🔴 | Plan 2 dinners with ≥3 distinct ingredients → open Lista → change the plan → let it regenerate | The list shows ALL the aggregated rows after every regeneration, not only the last | `generate()` used `batch()` after the DELETE in the same transaction — the shape that on the web backend committed only the last statement; with 1-2 rows the symptom was invisible |
+| BT-264 | 🔴 | Week with a 3-dish day → "Copia settimana precedente" onto a NON-empty week → "Sostituisci" | All 3 dishes appear on the target day (even after a reload) | `addDishes` used `batch()` inside `copyWeek`'s transaction, after the replace's DELETE |
+| BT-265 | 🔴 | PWA in background >1h (token expired) → reopen → check off 2-3 items in the list → wait for the sync | The checks DO REACH Supabase (late at most); no silent revert at sync-down | 401/403 classified as fatal: every queued row was skipped as permanent and then reverted — the supermarket checks vanished with no errors |
+| BT-266 | ⚪ | Delete an imported dish → Settings → "Rilancia import ricette" → wait for sync → reload | The re-imported dish STAYS (same deterministic id) | the upsert-first/delete-after grouping collapsed delete-then-recreate of the same id into "deleted" |
+| BT-267 | 🔴 | "Sempre in lista" ingredient never used in a dish → delete it from the catalog → wait ~15s | It stays deleted: it does NOT reappear at the sync round | `deleteIfUnused` didn't clean the list references: the FK rejected the DELETE server-side and the sync-down resurrected the ingredient |
+| BT-268 | 🟡 | Add "Latte intero" to the list by hand → merge "Latte intero" into "Latte" → wait ~15s | The duplicate stays merged; the manual item follows the target | `merge()` repointed everything EXCEPT `list_manual_item` — the FK rejected the DELETE and the "merged" one reappeared |
+| BT-269 | 🟡 | Dish with 0.2 kg of an ingredient (base 4) → dinner for 6 → Lista | 0.3 kg, NOT 0.4 | plain ceil on binary drift: 0.2×1.5 = 0.30000000000000004 → 0.4 kg (+33%) |
+| BT-270 | 🟡 | Device A: exclude a recurring item from the list → look at Device B; then "Reset spesa" on B | B regenerates by itself (the recurring item disappears); after the reset the recurring item COMES BACK immediately on both | `watchPlanHash` didn't observe `list_recurring_exclusion` and the reset didn't regenerate |
+| BT-271 | 🟡 | Dish with source "Ricetta di famiglia" ("Family recipe") → reopen it in the editor → Salva ("Save") without touching anything → filters | The source stays ONE (`famiglia`), a single chip | the label→slug round trip corrupted the key into `ricetta-di-famiglia` and split the filter in two |
+| BT-272 | 🟡 | Week starting on Sunday (Settings) → look at the header of the Plan and of the History | Plan: range = first/last dates of the WINDOW shown (Sun→Sat), week number = ISO week of the Monday in the window. History: always ISO Mon→Sun | `_rangeLabel` passed `week_start_day` as the weekday to `dateOfIsoWeek`: header shifted up to 6 days ahead of the real dates |
+| BT-273 | ⚪ | "Sorprendimi" → remove BY HAND the auto-assigned dish from the dinner | The "Annulla" button turns off by itself | the stream observed only `week_plan`, not `plan_day_dish` |
+| BT-274 | 🟡 | Settings → "Inizio settimana" ("Week starts on") → Sunday → go back to Piano (without reload); then change it from the OTHER device | The grid IMMEDIATELY becomes the Sun→Sat window with **ascending dates** (e.g. Sun 2 → Sat 8, the Sunday BEFORE the ISO Monday), in both cases; header = window range | two bugs: (1) `weekStartDay` read one-shot in `didChangeDependencies` — with the Plan in an IndexedStack "l'impostazione non faceva niente" ("the setting did nothing") until a reload; now `watchWeekStartDay()` (stream). (2) the old reordering of the ISO week showed the CLOSING Sunday at the top: "dom 9" ("Sun 9") above "lun 3" ("Mon 3"), dates out of sequence (reported 04/08/2026); now the view is a window of 7 consecutive dates (`planWindow`), straddling two ISO weeks |
+| BT-276 | 🟡 | Week start = Sunday, dinner planned on the Saturday of the visible window → "Sorprendimi" → "Annulla"; then "Copia settimana precedente" | Sorprendimi fills ONLY the visible days (including the straddling Sunday, which falls in the previous ISO week); Annulla empties only those; the copy brings the previous window onto the visible one day by day | the Plan actions operated on the whole ISO week: with the shifted window they would also have filled/emptied/copied days not shown (e.g. the closing Sunday out of view). Window-aware primitives in `PlanRepository` (`surpriseMeWindow`, `undoSurpriseMeWindow`, `copyWindow`), test `plan_repository_test` group "finestra spostata" |
 
-## Sync più veloce 04/08/2026 — priorità bucket e batch di upload
+## Faster sync 04/08/2026 — bucket priorities and upload batches
 
-> Contesto: un re-pair col batch FR-36 (~30k righe) lasciava il telefono "in download" per minuti prima di mostrare
-> QUALSIASI cosa (segnalato 04/08/2026 su device Android reale). Le sync rules ora hanno **due bucket con priorità**
-> (menu-first: tutto tranne `dish_ingredient` a priorità 1) e il connector drena la coda di upload a blocchi da 1000
-> (prima 100), con la SINGOLA richiesta HTTP però limitata (250 righe/upsert, 100 id/delete): una POST monolitica da
-> 1000 righe moriva "Failed to fetch" su rete mobile debole e, ritentata identica, inchiodava la prima sync (04/08). ⚠️ Il file nel repo è la **fonte di verità**: `powersync-deploy.yml` lo applica all'istanza Cloud a ogni
-> push su `main` che tocca `powersync/**` (niente modifiche a mano in dashboard: verrebbero sovrascritte). Cambiare i
-> bucket fa ri-sincronizzare i bucket ridefiniti anche ai device esistenti (costo una-tantum).
-> Nota storage: dal SDK 2.2.0 i **nuovi** database web usano OPFS (veloce); un DB creato con SDK più vecchi resta su
-> IndexedDB (lento) finché non si cancellano i dati del sito.
+> Context: a re-pair with the FR-36 batch (~30k rows) left the phone "downloading" for minutes before showing
+> ANYTHING (reported 04/08/2026 on a real Android device). The sync rules now have **two buckets with priorities**
+> (menu-first: everything except `dish_ingredient` at priority 1) and the connector drains the upload queue in blocks of 1000
+> (previously 100), with the SINGLE HTTP request however capped (250 rows/upsert, 100 ids/delete): a monolithic POST of
+> 1000 rows died with "Failed to fetch" on a weak mobile network and, retried identical, kept the first sync stuck (04/08). ⚠️ The file in the repo is the **source of truth**: `powersync-deploy.yml` applies it to the Cloud instance on every
+> push to `main` touching `powersync/**` (no manual changes in the dashboard: they would be overwritten). Changing the
+> buckets makes existing devices re-sync the redefined buckets too (one-time cost).
+> Storage note: since SDK 2.2.0 **new** web databases use OPFS (fast); a DB created with older SDKs stays on
+> IndexedDB (slow) until the site data is cleared.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-277 | 🔴 | Abbina un device pulito a un household col batch completo (o profilo vergine + bootstrap) → guarda Piano/Piatti appena l'app parte | Menu, catalogo piatti e lista compaiono in **secondi** (checkpoint priorità 1); `dish_ingredient` (~27.6k righe) continua a scaricare dietro senza bloccare la UI | bucket unico senza priorità: niente a schermo finché l'intero checkpoint da ~30k righe non è scaricato e applicato — minuti di app "vuota" (il bug vissuto il 04/08/2026) |
-| BT-278 | 🟡 | Stesso scenario: apri Lista subito dopo il primo render, poi attendi il completamento del sync | La lista può nascere **parziale** ma si rigenera **da sola** quando `dish_ingredient` completa (il fingerprint diverge → FR-21); nessuna azione utente | lista generata su dati parziali che resta sbagliata dopo la fine del sync |
-| BT-279 | 🟡 | Device A: escludi un ricorrente + aggiungi/rimuovi una voce manuale → Device B: osserva lista e occhio (audit log) | Esclusione ed eventi arrivano su B (sovrapposto a BT-270/BT-225, che restano i casi operativi) | sync rules in dashboard prive di `list_recurring_exclusion`/`list_event`: il repo ne era privo fino al 04/08/2026 — esclusioni e log **non sincronizzavano affatto**. Tripwire automatico: `test/sync_rules_test.dart` (ogni tabella dello schema client deve comparire nelle rules) |
+| BT-277 | 🔴 | Pair a clean device with a household with the full batch (or virgin profile + bootstrap) → look at Piano/Piatti as soon as the app starts | Menu, dish catalog and list appear within **seconds** (priority-1 checkpoint); `dish_ingredient` (~27.6k rows) keeps downloading behind without blocking the UI | single bucket without priorities: nothing on screen until the whole ~30k-row checkpoint is downloaded and applied — minutes of "empty" app (the bug experienced on 04/08/2026) |
+| BT-278 | 🟡 | Same scenario: open Lista right after the first render, then wait for the sync to complete | The list may be born **partial** but regenerates **by itself** when `dish_ingredient` completes (the fingerprint diverges → FR-21); no user action | list generated on partial data that stays wrong after the sync ends |
+| BT-279 | 🟡 | Device A: exclude a recurring item + add/remove a manual item → Device B: watch the list and the eye icon (audit log) | Exclusion and events arrive on B (overlaps BT-270/BT-225, which remain the operational cases) | sync rules in the dashboard lacking `list_recurring_exclusion`/`list_event`: the repo lacked them until 04/08/2026 — exclusions and log **didn't sync at all**. Automatic tripwire: `test/sync_rules_test.dart` (every table of the client schema must appear in the rules) |
 
-## iOS PWA — safe area e viewport (bug segnalato 01/08/2026)
+## iOS PWA — safe area and viewport (bug reported 01/08/2026)
 
-> Strumentazione per il telefono: apri l'app con **`?debugInsets=1`** — overlay live con `env()`, `padding`, `viewPadding`, `viewInsets` e size; niente console necessaria. I casi vanno eseguiti su iPhone REALE, in (a) tab Safari e (b) PWA installata.
+> Instrumentation for the phone: open the app with **`?debugInsets=1`** — live overlay with `env()`, `padding`, `viewPadding`, `viewInsets` and size; no console needed. The cases must be run on a REAL iPhone, in (a) a Safari tab and (b) the installed PWA.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-280 | 🔴 | PWA standalone: apri a freddo → guarda la bottom nav e il FAB | Nav e FAB SOPRA l'home indicator; l'app bar sotto la status bar; nessun contenuto tagliato dal notch | l'engine Flutter web ignora `env(safe-area-inset-*)`: senza `viewport_fix.js` + `SafeAreaMediaQuery`, SafeArea è un no-op e il full-bleed copre i controlli |
-| BT-281 | 🔴 | Apri un form (nuovo ingrediente) → tastiera su → scrivi → chiudi la tastiera → ripeti 4-5 volte | Il layout torna SEMPRE al suo posto: niente contenuti "slittati" sotto le barre | lo scroll del layout viewport che iOS non riavvolge al blur — l'intermittenza segnalata; recovery in `viewport_fix.js` + body `position:fixed` |
-| BT-282 | 🟡 | Safari tab: scrolla per collassare la barra → torna in cima → ruota il device → ruota indietro | Header e bottom nav restano dentro l'area visibile in ogni transizione | inset non ricalcolati su rotazione (evento `forkast-safearea-changed`) |
-| BT-283 | 🟡 | Manda l'app in background → riaprila (anche dopo minuti) | Nessuno shift residuo; con `?debugInsets=1` i valori tornano coerenti | scroll stantio ripristinato da iOS al resume (recovery su `visibilitychange`) |
-| BT-284 | 🟡 | Picker ingredienti dalla Lista (tastiera su dall'apertura) | La voce "Crea «…»" e il fondo lista NON sono coperti dalla tastiera | `viewInsets.bottom` non applicato al foglio del picker |
-| BT-285 | ⚪ | Android/desktop: giro completo dello smoke set manuale | Nessuna regressione: su non-iOS `__forkastSafeArea` vale 0 e l'override è un passthrough | il fix iOS che sborda sulle altre piattaforme |
+| BT-280 | 🔴 | Standalone PWA: cold-start it → look at the bottom nav and the FAB | Nav and FAB ABOVE the home indicator; the app bar below the status bar; no content cut by the notch | the Flutter web engine ignores `env(safe-area-inset-*)`: without `viewport_fix.js` + `SafeAreaMediaQuery`, SafeArea is a no-op and the full-bleed covers the controls |
+| BT-281 | 🔴 | Open a form (new ingredient) → keyboard up → type → close the keyboard → repeat 4-5 times | The layout ALWAYS goes back in place: no content "slid" under the bars | the layout-viewport scroll that iOS doesn't rewind on blur — the reported intermittency; recovery in `viewport_fix.js` + body `position:fixed` |
+| BT-282 | 🟡 | Safari tab: scroll to collapse the bar → go back to the top → rotate the device → rotate back | Header and bottom nav stay inside the visible area at every transition | insets not recomputed on rotation (`forkast-safearea-changed` event) |
+| BT-283 | 🟡 | Send the app to the background → reopen it (even after minutes) | No residual shift; with `?debugInsets=1` the values come back consistent | stale scroll restored by iOS on resume (recovery on `visibilitychange`) |
+| BT-284 | 🟡 | Ingredient picker from the List (keyboard up from the opening) | The "Crea «…»" item and the bottom of the list are NOT covered by the keyboard | `viewInsets.bottom` not applied to the picker sheet |
+| BT-285 | ⚪ | Android/desktop: full round of the manual smoke set | No regression: on non-iOS `__forkastSafeArea` is 0 and the override is a passthrough | the iOS fix spilling over onto the other platforms |
 
-## Manutenzione: aggiorna app e re-import (Impostazioni)
+## Maintenance: update app and re-import (Settings)
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-250 | 🔴 | Con l'app aperta, pubblica un nuovo deploy → Impostazioni → Manutenzione → "Aggiorna l'app" → Conferma | L'app si ricarica e **esegue il build nuovo** (le funzionalità appena pubblicate ci sono); i dati locali restano | PWA bloccata su un `main.dart.js` vecchio: il server serve gli asset nuovi ma il codice che li legge non gira, quindi le novità "non esistono" senza nessun errore. Serve deregistrare i SW **e** svuotare CacheStorage: solo uno dei due non basta |
-| BT-251 | 🟡 | Su iPhone/Android (app nativa, non PWA) apri Impostazioni → Manutenzione | La voce "Aggiorna l'app" **non compare** (niente voce inattiva) | `canForceAppUpdate` via conditional import: su native non c'è service worker da aggiornare |
-| BT-252 | 🔴 | Household già popolato → Impostazioni → "Rilancia import ricette" | SnackBar "Nessuna ricetta nuova: sono già tutte in catalogo"; **nessun duplicato** in Piatti | FR-36 idempotente per `seed_key`: un re-import manuale non deve mai duplicare |
-| BT-253 | 🟡 | Device B appena abbinato, prima che il catalogo ingredienti sia sincronizzato → "Rilancia import ricette"; poi riprova a sync avvenuta | Prima: "Nessuna ricetta nuova" (l'import esce per catalogo vuoto, non scrive niente); dopo la sync: import eseguito con il conteggio | guardia sul catalogo vuoto: senza, un device appena abbinato creerebbe un catalogo parallelo |
-| BT-254 | 🟡 | Durante il re-import osserva la voce di menu | Mostra uno spinner ed è non toccabile finché non finisce | doppio tap → due import concorrenti |
-| BT-255 | 🔴 | Pubblica un deploy nuovo → sul telefono chiudi del tutto la PWA e riaprila (cold start, con rete) | Entro pochi secondi l'app si ricarica **da sola** ed esegue la build nuova (verifica: una funzionalità appena pubblicata c'è); i dati locali restano | auto-update silente (04/08/2026): PWA ferma a una build vecchia di settimane = "la sync è rotta" senza nessun errore — il guasto più costoso da diagnosticare finora. `maybeAutoUpdate` confronta `APP_BUILD_ID` con `/build_id.txt` (no-store) e chiama `forceAppUpdate()`; anti-loop in sessionStorage; offline → no-op |
-| BT-256 | 🟡 | Con l'app aperta, riavvia/ridisegna l'istanza PowerSync (redeploy sync rules) → NON toccare il telefono per ~3 minuti | La sync si riprende **da sola**: "ultima sincronizzazione" torna fresca senza reload manuale | `SyncWatchdog` (04/08/2026): dopo un redeploy gli stream cadono e il backoff dell'SDK teneva il client "Forbundet" ma fermo per decine di minuti; il watchdog fa disconnect+connect quando c'è errore + niente checkpoint da >2 min (logica pura in `sync_health_test`) |
-| BT-257 | 🟡 | Impostazioni → Manutenzione → riga "Versione build": leggila su entrambi i device, poi tap con l'app già aggiornata; ritap subito dopo un deploy nuovo | La riga mostra `#N · sha · data` (uguale sui device aggiornati — è il confronto a voce che mancava il 04/08); tap da aggiornati → "Sei già alla versione più recente"; tap con build nuova pubblicata → si aggiorna e ricarica | versioning visibile + controllo intelligente: il check manuale ignora l'anti-loop dell'auto-update (il tap è intento esplicito) e non tocca SW/cache quando non serve; "Aggiorna l'app" resta come riserva bruta in fondo |
+| BT-250 | 🔴 | With the app open, publish a new deploy → Settings → Manutenzione → "Aggiorna l'app" ("Update the app") → Conferma | The app reloads and **runs the new build** (the just-published features are there); local data stays | PWA stuck on an old `main.dart.js`: the server serves the new assets but the code that reads them doesn't run, so the new features "don't exist" with no error at all. You need to unregister the SWs **and** empty CacheStorage: only one of the two is not enough |
+| BT-251 | 🟡 | On iPhone/Android (native app, not PWA) open Settings → Manutenzione | The "Aggiorna l'app" item **doesn't appear** (no inactive item) | `canForceAppUpdate` via conditional import: on native there's no service worker to update |
+| BT-252 | 🔴 | Household already populated → Settings → "Rilancia import ricette" | SnackBar "Nessuna ricetta nuova: sono già tutte in catalogo" ("No new recipes: they are all in the catalog already"); **no duplicates** in Piatti | FR-36 idempotent by `seed_key`: a manual re-import must never duplicate |
+| BT-253 | 🟡 | Freshly paired device B, before the ingredient catalog is synced → "Rilancia import ricette"; then retry once the sync has happened | Before: "Nessuna ricetta nuova" ("No new recipes") (the import exits because of the empty catalog, writes nothing); after the sync: import run with the count | guard on the empty catalog: without it, a freshly paired device would create a parallel catalog |
+| BT-254 | 🟡 | During the re-import watch the menu item | It shows a spinner and can't be tapped until it finishes | double tap → two concurrent imports |
+| BT-255 | 🔴 | Publish a new deploy → on the phone close the PWA completely and reopen it (cold start, with network) | Within a few seconds the app reloads **by itself** and runs the new build (check: a just-published feature is there); local data stays | silent auto-update (04/08/2026): PWA stuck on a weeks-old build = "la sync è rotta" ("sync is broken") with no error at all — the most expensive failure to diagnose so far. `maybeAutoUpdate` compares `APP_BUILD_ID` with `/build_id.txt` (no-store) and calls `forceAppUpdate()`; anti-loop in sessionStorage; offline → no-op |
+| BT-256 | 🟡 | With the app open, restart/redeploy the PowerSync instance (sync rules redeploy) → do NOT touch the phone for ~3 minutes | The sync recovers **by itself**: "ultima sincronizzazione" ("Last sync") becomes fresh again without a manual reload | `SyncWatchdog` (04/08/2026): after a redeploy the streams drop and the SDK's backoff kept the client "Forbundet" ("Connected") but stuck for tens of minutes; the watchdog does disconnect+connect when there is an error + no checkpoint for >2 min (pure logic in `sync_health_test`) |
+| BT-257 | 🟡 | Settings → Manutenzione → "Versione build" ("Build version") row: read it on both devices, then tap with the app already updated; tap again right after a new deploy | The row shows `#N · sha · data` (equal on updated devices — it's the spoken comparison that was missing on 04/08); tap when up to date → "Sei già alla versione più recente" ("You're already on the latest version"); tap with a new build published → it updates and reloads | visible versioning + smart check: the manual check ignores the auto-update's anti-loop (the tap is explicit intent) and doesn't touch SW/cache when not needed; "Aggiorna l'app" stays as the blunt fallback at the bottom |
 
-## Keep-alive PowerSync (piano Free) e chiusura delle registrazioni (07/10/2026)
+## PowerSync keep-alive (Free plan) and closing sign-ups (07/10/2026)
 
-> Contesto: sul piano Free di PowerSync un'istanza **senza deploy né connessioni client per più di 7 giorni viene
-> deprovisionata**; ripristinarla è un redeploy, che riprocessa tutto e ri-sincronizza ogni device (~30k righe con i
-> batch ricette). `.github/workflows/powersync-keepalive.yml` (lun + gio 04:17 UTC, più a mano) si connette come
-> client PowerSync reale con un'identità **senza household**: login → `/sync/stream` → primo checkpoint (zero bucket,
-> zero righe) → disconnessione → logout. L'identità accede con email/password, quindi il provider Email è acceso: le
-> registrazioni pubbliche restano chiuse solo grazie all'hook `before_user_created` (migration `00028`). Runbook:
-> `docs/powersync_keepalive.md`; setup una-tantum: `docs/setup.md` §6. Nessuno dei due casi è nello smoke set: non
-> riguardano il bundle deployato, ma config di Supabase/PowerSync/GitHub.
+> Context: on the PowerSync Free plan an instance **with no deploy and no client connections for more than 7 days is
+> deprovisioned**; restoring it is a redeploy, which reprocesses everything and re-syncs every device (~30k rows with the
+> recipe batches). `.github/workflows/powersync-keepalive.yml` (Mon + Thu 04:17 UTC, plus by hand) connects as a
+> real PowerSync client with an identity **without a household**: login → `/sync/stream` → first checkpoint (zero buckets,
+> zero rows) → disconnect → logout. The identity signs in with email/password, so the Email provider is on: public
+> sign-ups stay closed only thanks to the `before_user_created` hook (migration `00028`). Runbook:
+> `docs/powersync_keepalive.md`; one-time setup: `docs/DEPLOY.md` §7. Neither case is in the smoke set: they don't
+> concern the deployed bundle, but Supabase/PowerSync/GitHub config.
 >
-> BT-315 (10/10/2026) protegge la **quota** dello stesso piano Free dai run di questa suite: vedi "Versione
-> automatizzata dello smoke set", il punto sul campione.
+> BT-315 (10/10/2026) protects the **quota** of the same Free plan from this suite's runs: see "Automated
+> version of the smoke set", the bullet on the sample.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-304 | 🟡 | GitHub → Actions → "PowerSync keep-alive" → *Run workflow* (`main`) → apri la run; poi dashboard PowerSync → istanza → log all'orario della run | Job `unit` e `keepalive` verdi; summary «✅ … first checkpoint in N ms — 0 buckets, 0 rows»; in PowerSync una connessione sync con client id `forkast-keepalive` (user agent `forkast-keepalive/1`) e **nessuna** operazione scaricata; l'istanza risulta attiva | Deprovisioning del piano Free dopo >7 giorni senza connessioni (una vacanza basta): il ripristino è un redeploy con reprocess completo e re-sync di tutti i device. E il keep-alive che scarica dati in silenzio: se l'identità finisce in un household o le sync rules acquisiscono un bucket non legato a `membership`, lo script fallisce con stage `payload` invece di proseguire. Alternativa scartata: redeploy schedulato delle sync rules (conta come attività ma causa proprio il reprocess) |
-| BT-305 | 🟡 | Con l'hook collegato (Authentication → Hooks → Before User Created → `public.hook_before_user_created`): `curl -s -w "\n%{http_code}\n" -X POST "https://<ref>.supabase.co/auth/v1/signup" -H "apikey: <publishable key>" -H "content-type: application/json" -d '{"email":"<un tuo alias +bt305>","password":"<random lunga>"}'`; poi finestra incognito nuova → carica l'app | La signup risponde **403** `{"code":403,…,"msg":"Sign-ups are closed: only anonymous device sign-in is allowed."}` (oppure 400 `email_provider_disabled` se il provider Email è ancora spento — prima del passo 4 del setup); **nessun** utente nuovo in Authentication → Users e nessuna mail ricevuta. L'app in incognito fa comunque il bootstrap (BT-01: `auth/v1/signup` anonima → `rpc/bootstrap_household`). Se la signup email risponde 200 → **spegni subito il provider Email** e cancella l'utente creato | Provider Email acceso per l'identità keep-alive = registrazioni email pubbliche: lo switch globale "Allow new users to sign up" non si può spegnere perché blocca anche l'accesso anonimo (GoTrue controlla lo stesso flag). L'hook è l'unico cancello, ed è anche sul percorso di **ogni** bootstrap: un hook rotto o che rifiuta il payload anonimo bloccherebbe ogni device nuovo. Logica e grant dell'hook: pgTAP Group 11; il collegamento in dashboard è verificabile solo così. Verificato end to end sullo stack locale il 07/10/2026 (`supabase/config.toml` lo cabla allo stesso modo) |
-| BT-315 | 🟡 | GitHub → Actions → "Browser smoke set" → *Run workflow* con `seed` = **predefinito** (variabile `BROWSER_SMOKE_SEED` non impostata) → summary e log dello step "Smoke set"; dashboard PowerSync → utilizzo prima e dopo. Poi di nuovo con `seed` = **completo** | Run predefinito: summary con «dati **campione**» e la nota che il run non misura il volume reale; nel log `[seed] batch ricette a CAMPIONE: 12 di N (giallozafferano 4, valdemarsro 4, arla 4)`; SM-7 e SM-15/16 passano lo stesso (l'attesa dell'import punta all'ultima ricetta del campione); l'utilizzo PowerSync cresce di qualche migliaio di operazioni, non di ~50k. Run completo: «dati **completo**» e `[seed] batch ricette COMPLETO: N ricette` | Quota del piano Free di PowerSync esaurita dai run della suite: ogni profilo vergine importava l'intero batch FR-36 (~50k righe fra piatti, ingredienti e tag), passate da PowerSync in upload, in sync-down su ogni device e alla pulizia. Un campione incoerente (righe ingrediente di ricette tolte) farebbe fallire l'import **in silenzio** lato app: `waitForRecipeImport` lo riporta con la causa. E la modalità completo che sparisce o non si raggiunge più senza codice: è quella che trova i bug di volume (luglio 2026) |
-| BT-331 | 🟡 | (a) Repository **senza** la variabile `FORKAST_URL` (un fork, o prima di impostarla): GitHub → Actions → "Browser smoke set" → *Run workflow* con `url` vuoto. (b) Imposta la variabile al tuo deploy e rilancia. (c) In locale: `npm test` senza `FORKAST_URL` | (a) Gira solo il job **no-target**, verde, con la notice «Smoke set skipped — set the repository variable FORKAST_URL…»; il job `smoke` è *skipped*, nessun household creato. (b) Il job `smoke` gira contro quell'URL e il summary lo cita come target. (c) La suite non parte: `FORKAST_URL is not set: point it at your deployed Worker…` | Igiene della configurazione per il rilascio pubblico (18/10/2026): l'URL dell'istanza del proprietario era il default del workflow e dei fixture, quindi un fork avrebbe testato — e riempito di household di QA — l'istanza di qualcun altro. Un default silenzioso al posto dell'errore lo riporterebbe |
+| BT-304 | 🟡 | GitHub → Actions → "PowerSync keep-alive" → *Run workflow* (`main`) → open the run; then PowerSync dashboard → instance → logs at the time of the run | `unit` and `keepalive` jobs green; summary «✅ … first checkpoint in N ms — 0 buckets, 0 rows»; in PowerSync a sync connection with client id `forkast-keepalive` (user agent `forkast-keepalive/1`) and **no** operations downloaded; the instance shows as active | Free plan deprovisioning after >7 days without connections (a holiday is enough): restoring is a redeploy with full reprocess and re-sync of all devices. And the keep-alive silently downloading data: if the identity ends up in a household or the sync rules acquire a bucket not tied to `membership`, the script fails with stage `payload` instead of carrying on. Rejected alternative: scheduled redeploy of the sync rules (it counts as activity but causes precisely the reprocess) |
+| BT-305 | 🟡 | With the hook wired (Authentication → Hooks → Before User Created → `public.hook_before_user_created`): `curl -s -w "\n%{http_code}\n" -X POST "https://<ref>.supabase.co/auth/v1/signup" -H "apikey: <publishable key>" -H "content-type: application/json" -d '{"email":"<un tuo alias +bt305>","password":"<random lunga>"}'`; then a new incognito window → load the app | The signup answers **403** `{"code":403,…,"msg":"Sign-ups are closed: only anonymous device sign-in is allowed."}` (or 400 `email_provider_disabled` if the Email provider is still off — before step 4 of the setup); **no** new user in Authentication → Users and no email received. The app in incognito still does the bootstrap (BT-01: anonymous `auth/v1/signup` → `rpc/bootstrap_household`). If the email signup answers 200 → **turn off the Email provider immediately** and delete the created user | Email provider on for the keep-alive identity = public email sign-ups: the global "Allow new users to sign up" switch can't be turned off because it also blocks anonymous access (GoTrue checks the same flag). The hook is the only gate, and it's also on the path of **every** bootstrap: a broken hook or one that rejects the anonymous payload would block every new device. The hook's logic and grants: pgTAP Group 11; the dashboard wiring can only be verified this way. Verified end to end on the local stack on 07/10/2026 (`supabase/config.toml` wires it the same way) |
+| BT-315 | 🟡 | GitHub → Actions → "Browser smoke set" → *Run workflow* with `seed` = **predefinito** (default) (variable `BROWSER_SMOKE_SEED` not set) → summary and log of the "Smoke set" step; PowerSync dashboard → usage before and after. Then again with `seed` = **completo** (full) | Default run: summary with «dati **campione**» ("data: sample") and the note that the run doesn't measure the real volume; in the log `[seed] batch ricette a CAMPIONE: 12 di N (giallozafferano 4, valdemarsro 4, arla 4)`; SM-7 and SM-15/16 pass all the same (the import wait targets the sample's last recipe); PowerSync usage grows by a few thousand operations, not by ~50k. Full run: «dati **completo**» ("data: full") and `[seed] batch ricette COMPLETO: N ricette` | PowerSync Free plan quota exhausted by the suite's runs: every virgin profile imported the whole FR-36 batch (~50k rows across dishes, ingredients and tags), which went through PowerSync on upload, on sync-down on every device and at cleanup. An inconsistent sample (ingredient rows of removed recipes) would make the import fail **silently** on the app side: `waitForRecipeImport` reports it with the cause. And the full mode disappearing or becoming unreachable without code: it's the one that finds volume bugs (July 2026) |
+| BT-331 | 🟡 | (a) Repository **without** the `FORKAST_URL` variable (a fork, or before setting it): GitHub → Actions → "Browser smoke set" → *Run workflow* with an empty `url`. (b) Set the variable to your deploy and run again. (c) Locally: `npm test` without `FORKAST_URL` | (a) Only the **no-target** job runs, green, with the notice «Smoke set skipped — set the repository variable FORKAST_URL…»; the `smoke` job is *skipped*, no household created. (b) The `smoke` job runs against that URL and the summary names it as the target. (c) The suite doesn't start: `FORKAST_URL is not set: point it at your deployed Worker…` | Configuration hygiene for the public release (18/10/2026): the owner's instance URL was the default of the workflow and of the fixtures, so a fork would have tested — and filled with QA households — someone else's instance. A silent default in place of the error would bring it back |
+| BT-332 | 🟡 | (a) Supabase → SQL Editor → the grants query of `docs/DEPLOY.md` §2.5. (b) On a virgin profile (new household): add an ingredient, wait for "Connesso" ("Connected") in Settings → Sincronizzazione ("Sync"), then reload the page. (c) Supabase → Logs → API at the time of (b) | (a) `app_can_write` = `true` for the 17 synced tables, `false` only for `pairing_code` and `pairing_attempt`. (b) The ingredient is still there after the reload. (c) No `42501` / "permission denied for table" on `/rest/v1/` | Supabase stopped granting new tables in `public` to the API roles (new projects since 30/05/2026, new tables of existing projects from 30/10/2026). Until migration `00032` (19/10/2026) the grants were not in the migrations: on a from-zero deploy every write got `42501`, the connector skipped it as permanent and the change vanished at the next sync, with no error on screen. pgTAP Group 13 pins the grants on the local stack; this case checks the live project. Most useful right after a from-zero deploy (DEPLOY §2.5) |
 
-## Catalogo a scala (FR-39…FR-43, 09/10/2026)
+## Catalog at scale (FR-39…FR-43, 09/10/2026)
 
-> Contesto: il catalogo è passato da ~40 piatti di famiglia a **3.961 ricette** (FR-36/37), ma la UI era pensata
-> per 40. Questi casi proteggono le modifiche che la riallineano alla nuova scala.
+> Context: the catalog went from ~40 family dishes to **3,961 recipes** (FR-36/37), but the UI was designed
+> for 40. These cases protect the changes that realign it to the new scale.
 >
-> Tutti 🟡: nessuno è ancora stato eseguito su un deploy, e un 🔴 in `smoke.spec.ts` mai calibrato sarebbe rumore
-> (la stessa ragione di BT-280 e della sezione FR-38). La logica è coperta dai test Dart: `dish_scope_test`,
-> `surprise_me_test`, `catalog_at_scale_repository_test`, `list_stale_checks_test` (gruppo F), e i widget test
-> `dish_detail_screen_test`, `dish_picker_screen_test`, `dish_catalog_row_test`. L'unico effetto sullo smoke set è
-> il default **"Miei"**: le ricette importate non sono più nella vista iniziale, quindi `waitForRecipeImport` passa a
-> "Tutti" e poi rimette "Miei" (helper `scegliVistaPiatti`, ruolo del segmento non ancora calibrato). Il piatto di
-> SM-7 è creato a mano, quindi è "Miei" anche con la sorgente GialloZafferano: SM-7, SM-10, SM-13 e SM-14 lo
-> trovano nella vista di default.
+> All 🟡: none has been run on a deploy yet, and an uncalibrated 🔴 in `smoke.spec.ts` would be noise
+> (the same reason as BT-280 and the FR-38 section). The logic is covered by the Dart tests: `dish_scope_test`,
+> `surprise_me_test`, `catalog_at_scale_repository_test`, `list_stale_checks_test` (group F), and the widget tests
+> `dish_detail_screen_test`, `dish_picker_screen_test`, `dish_catalog_row_test`. The only effect on the smoke set is
+> the **"Miei"** default: imported recipes are no longer in the initial view, so `waitForRecipeImport` switches to
+> "Tutti" and then puts "Miei" back (helper `scegliVistaPiatti`, segment role not yet calibrated). The SM-7
+> dish is created by hand, so it's "Miei" even with the GialloZafferano source: SM-7, SM-10, SM-13 and SM-14
+> find it in the default view.
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-306 | 🟡 | Catalogo pieno (batch FR-36/37) + un piatto di famiglia cucinato qualche settimana fa → Piatti → vista **Tutti** → scorri; poi apri i filtri | Le righe delle ricette importate mai cucinate mostrano **solo** nome e chip portata/difficoltà/tempo: niente "mai", niente badge sorgente. Il piatto di famiglia mostra ancora "N settimane fa". Nel foglio filtri la sezione "Sorgente" c'è ancora | FR-39: rumore di riga a 4k ricette ("mai" e la stessa sorgente ripetuti su ogni riga importata, ~2 righe di testo in più per voce). Il ritorno del badge o del "mai" sulla riga |
-| BT-307 | 🟡 | Piatti → tocca una ricetta importata con link → leggi la scheda → "Apri la ricetta originale" → torna → "Modifica" → indietro. Poi il **+** in basso | La scheda è in sola lettura (nessun campo): nome, chip portata/difficoltà/tempo **e sorgente**, "N settimane fa" solo se il piatto è stato pianificato, ingredienti in base 4 con unità e la pillola q.b., la riga "Le quantità sono per 4 persone". Il link mostra il dominio e apre il sito nel browser esterno. "Modifica" apre l'editor. Il **+** apre ancora l'editor di un piatto nuovo, senza passare dalla scheda | FR-40: con 4k ricette l'atterraggio era un form modificabile; ora consultare è il default e modificare un'azione voluta. Un link non `http(s)` (es. `javascript:`) **non** compare come riga (P2.3, `parseRecipeUri`) |
-| BT-308 | 🟡 | Impostazioni → inizio settimana **domenica**, commensali predefiniti **6** → scheda di un piatto → "Pianifica…" → scegli l'ultimo giorno del foglio → tab Piano | Il foglio mostra le 7 date della finestra del Piano (da domenica a sabato), con i piatti già presenti per sera e i giorni passati **disabilitati**; le frecce portano alle settimane successive (non a quelle passate). Snackbar "Pianificato per sab …". Nel Piano il piatto è su quel sabato con **6** commensali. Ripetere sullo stesso giorno → "Già pianificato per …", nessun doppione | FR-40: pianificare dalla scheda. Finestra spostata (FR-20) con coordinate ISO per giorno, commensali dal default letto in modo degradante (mai `getSingle()` sulla riga household, CLAUDE.md) |
-| BT-309 | 🟡 | Piatti con il batch importato → osserva la vista di default → **Tutti** → ricarica la pagina → **Preferiti** senza stelle | Default **Miei**: i piatti di famiglia, quelli creati a mano e i preferiti; nessuna ricetta importata. "Tutti" mostra il ricettario e **resta scelto** dopo il reload (preferenza del dispositivo, non sincronizzata: l'altro device tiene la sua). "Preferiti" vuoto spiega come aggiungerne e offre "Cerca in tutti". Una ricerca che "Miei" non trova offre lo stesso "Cerca in tutti" | FR-41: con ~4k ricette il catalogo si apriva sul ricettario intero invece che sui piatti della famiglia |
-| BT-310 | 🟡 | Vista **Tutti** → stella su una ricetta Valdemarsro → vista **Miei** → sull'altro dispositivo, entro ~30 s, apri Piatti → Miei | La ricetta stellata compare in "Miei" su **entrambi** i device (la stella è un dato del nucleo, sincronizzato). La stella resta accesa subito dopo il tap, senza tornare spenta per un istante | FR-41 + migration `00029` (`dish.is_favorite`): se il client va in produzione prima della migration l'upload riceve PGRST204 e la coda si ferma **per tutte le tabelle** finché la migration non arriva (by design, CLAUDE.md "Deploy ordering"). Il "torna spenta" era un rischio reale: un UPDATE attraverso le viste PowerSync non fa ri-emettere drift da solo, quindi la stella si conferma con una lettura diretta |
-| BT-311 | 🟡 | Settimana vuota → **Sorprendimi** → nel foglio scegli **Miei** → Annulla → Sorprendimi → **Preferiti** con una sola stella → Annulla → riapri Sorprendimi | Con "Miei" arrivano piatti di famiglia/propri, nessuna ricetta importata mai provata. Con "Preferiti" riempie un giorno e lo dice ("Riempito 1 giorno su 7…"). Riaprendo, il foglio ha già marcata l'**ultima** scelta. "Tutti" ripropone il comportamento di prima (anche ricette mai fatte) | FR-42: con "mai pianificato" in cima e ~3,9k ricette mai cucinate, Sorprendimi proponeva sconosciuti invece di far ruotare i piatti di casa |
-| BT-312 | 🟡 | Piano → una cena → "Aggiungi piatto" → osserva il picker → vista **Tutti** → filtri → portata "Unico" + "Meno recenti" → Conferma → cerca | Il picker ha la stessa vista Miei/Preferiti/Tutti del catalogo (**stessa** preferenza: cambiarla qui la cambia anche in Piatti), lo stesso foglio filtri, e righe con chip e recenza. Le righe restano caselle di spunta; "Aggiungi (N)" funziona come prima | FR-15 nel picker (M4): era una lista alfabetica piatta di ~4k caselle, con la sola ricerca per nome, nel momento in cui si decide |
-| BT-313 | 🟡 | Lista con la Spesa resettata → Piatti → "Cosa posso fare?" → scegli 5 ingredienti → su un risultato "N di M · Mancano K" tocca **"Pianifica…"** → oggi → tab **Lista** (imbuto "mostra spuntati" acceso) | Snackbar "Pianificato per … · N ingredienti che hai già sono spuntati". In Lista gli ingredienti del piatto che avevi sono **spuntati**, i mancanti no. Con l'imbuto di default (spuntati nascosti) restano visibili **solo i mancanti**. Pochi secondi dopo (rigenerazione automatica) le spunte sono ancora lì | FR-43: il giro "cosa ho in casa → cosa cucino → cosa compro" si chiude pianificando. ⚠️ L'ordine pianifica → rigenera → spunta è la feature: una spunta scritta prima della rigenerazione viene azzerata da `staleManualIngredientIds` (il fabbisogno è appena comparso). Test: `list_stale_checks_test` gruppo F |
-| BT-314 | 🟡 | Come BT-313, ma con un ingrediente posseduto (es. mozzarella) che serve **anche** a un'altra cena già pianificata | Quell'ingrediente resta **non spuntato**, con la quantità sommata, e la snackbar aggiunge "1 ingrediente che hai resta in lista: serve anche a un'altra cena" | FR-43: le spunte sono per ingrediente, non per cena: spuntarlo nasconderebbe anche il fabbisogno dell'altra cena — la riga che sparisce in silenzio contro cui FR-21 è stato rivisto. Si sbaglia verso la visibilità |
+| BT-306 | 🟡 | Full catalog (FR-36/37 batch) + a family dish cooked a few weeks ago → Piatti → **Tutti** view → scroll; then open the filters | The rows of never-cooked imported recipes show **only** name and course/difficulty/time chips: no "mai", no source badge. The family dish still shows "N settimane fa" ("N weeks ago"). In the filter sheet the "Sorgente" section is still there | FR-39: row noise at 4k recipes ("mai" and the same source repeated on every imported row, ~2 extra lines of text per item). The return of the badge or of "mai" on the row |
+| BT-307 | 🟡 | Piatti → tap an imported recipe with a link → read the dish detail → "Apri la ricetta originale" ("Open the original recipe") → back → "Modifica" → back. Then the **+** at the bottom | The detail is read-only (no fields): name, course/difficulty/time chips **and source**, "N settimane fa" only if the dish has been planned, ingredients in base 4 with units and the q.b. pill, the line "Le quantità sono per 4 persone". The link shows the domain and opens the site in the external browser. "Modifica" opens the editor. The **+** still opens the editor of a new dish, without going through the detail | FR-40: with 4k recipes the landing was an editable form; now browsing is the default and editing a deliberate action. A non-`http(s)` link (e.g. `javascript:`) does **not** appear as a row (P2.3, `parseRecipeUri`) |
+| BT-308 | 🟡 | Settings → week start **Sunday**, default guests **6** → a dish's detail → "Pianifica…" ("Plan…") → choose the last day of the sheet → Piano tab | The sheet shows the 7 dates of the Plan window (Sunday to Saturday), with the dishes already present per evening and past days **disabled**; the arrows go to the following weeks (not the past ones). Snackbar "Pianificato per sab …" ("Planned for Sat …"). In the Plan the dish is on that Saturday with **6** guests. Repeating on the same day → "Già pianificato per …" ("Already planned for …"), no duplicate | FR-40: planning from the detail. Shifted window (FR-20) with ISO coordinates per day, guests from the default read in a degrading way (never `getSingle()` on the household row, CLAUDE.md) |
+| BT-309 | 🟡 | Piatti with the imported batch → look at the default view → **Tutti** → reload the page → **Preferiti** ("Favorites") with no stars | Default **Miei**: family dishes, those created by hand and the favorites; no imported recipe. "Tutti" shows the recipe book and **stays selected** after the reload (device preference, not synced: the other device keeps its own). An empty "Preferiti" explains how to add some and offers "Cerca in tutti" ("Search all"). A search that "Miei" doesn't find offers the same "Cerca in tutti" | FR-41: with ~4k recipes the catalog opened on the whole recipe book instead of on the family's dishes |
+| BT-310 | 🟡 | **Tutti** view → star a Valdemarsro recipe → **Miei** view → on the other device, within ~30 s, open Piatti → Miei | The starred recipe appears in "Miei" on **both** devices (the star is household data, synced). The star stays lit right after the tap, without going back off for an instant | FR-41 + migration `00029` (`dish.is_favorite`): if the client goes to production before the migration, the upload gets PGRST204 and the queue stops **for all tables** until the migration lands (by design, CLAUDE.md "Deploy ordering"). The "goes back off" was a real risk: an UPDATE through the PowerSync views doesn't make drift re-emit by itself, so the star is confirmed with a direct read |
+| BT-311 | 🟡 | Empty week → **Sorprendimi** → in the sheet choose **Miei** → Annulla → Sorprendimi → **Preferiti** with a single star → Annulla → reopen Sorprendimi | With "Miei" family/own dishes come in, no never-tried imported recipe. With "Preferiti" it fills one day and says so ("Riempito 1 giorno su 7…" ("Filled 1 day of 7…")). On reopening, the sheet already has the **last** choice marked. "Tutti" brings back the previous behavior (never-made recipes too) | FR-42: with "never planned" at the top and ~3.9k never-cooked recipes, Sorprendimi proposed strangers instead of rotating the home dishes |
+| BT-312 | 🟡 | Piano → a dinner → "Aggiungi piatto" → look at the picker → **Tutti** view → filters → course "Unico" + "Meno recenti" → Conferma → search | The picker has the same Miei/Preferiti/Tutti view as the catalog (the **same** preference: changing it here changes it in Piatti too), the same filter sheet, and rows with chips and recency. The rows stay checkboxes; "Aggiungi (N)" works as before | FR-15 in the picker (M4): it was a flat alphabetical list of ~4k checkboxes, with only name search, at the very moment you decide |
+| BT-313 | 🟡 | List after a shopping reset → Piatti → "Cosa posso fare?" → choose 5 ingredients → on a "N di M · Mancano K" result tap **"Pianifica…"** → today → **Lista** tab (funnel "mostra spuntati" on) | Snackbar "Pianificato per … · N ingredienti che hai già sono spuntati" ("Planned for … · N ingredients you have are checked"). In Lista the dish's ingredients you had are **checked**, the missing ones aren't. With the default funnel (checked hidden) **only the missing ones** stay visible. A few seconds later (automatic regeneration) the checks are still there | FR-43: the "what I have at home → what I cook → what I buy" loop closes by planning. ⚠️ The order plan → regenerate → check is the feature: a check written before the regeneration gets cleared by `staleManualIngredientIds` (the need has just appeared). Test: `list_stale_checks_test` group F |
+| BT-314 | 🟡 | Like BT-313, but with an owned ingredient (e.g. mozzarella) that is **also** needed by another already-planned dinner | That ingredient stays **unchecked**, with the summed quantity, and the snackbar adds "1 ingrediente che hai resta in lista: serve anche a un'altra cena" ("1 ingredient you have stays on the list: another dinner needs it too") | FR-43: checks are per ingredient, not per dinner: checking it would also hide the other dinner's need — the silently disappearing row that FR-21 was revised against. It errs toward visibility |
 
-## Ergonomia touch (FR-44/FR-45, 10/10/2026)
+## Touch ergonomics (FR-44/FR-45, 10/10/2026)
 
-> Origine: revisione UX touch col PO sull'app usata a una mano al supermercato (Requisiti §17). Niente schema, niente sync rules: la logica è coperta da `list_screen_touch_test`, `qty_field_test`, `plan_swipe_test`, `dish_editor_save_bar_test`, `screen_wakelock_test`. Qui restano le cose che solo un telefono vero dice: schermo che non si spegne, vibrazione, tastiera e home indicator, swipe dal bordo. **Nessun caso 🔴, per la stessa ragione di BT-280**: un caso mai calibrato su un deploy nello smoke set non si distingue da una regressione vera. Nessun caso dello smoke set tocca una riga della Lista per *modificarla* (SM-10/11 leggono soltanto), quindi `smoke.spec.ts` non cambia; SM-7 trova ancora «Salva» con `.first()` (è quello dell'app bar).
+> Origin: a touch UX review with the PO of the app used one-handed at the supermarket (Requirements §17). No schema, no sync rules: the logic is covered by `list_screen_touch_test`, `qty_field_test`, `plan_swipe_test`, `dish_editor_save_bar_test`, `screen_wakelock_test`. What remains here are the things only a real phone tells you: screen that doesn't turn off, vibration, keyboard and home indicator, edge swipe. **No 🔴 case, for the same reason as BT-280**: a case never calibrated on a deploy in the smoke set can't be told apart from a real regression. No smoke-set case touches a List row to *edit* it (SM-10/11 only read), so `smoke.spec.ts` doesn't change; SM-7 still finds «Salva» with `.first()` (it's the app bar one).
 
-| ID | Pri | Passi | Atteso | Previene |
+| ID | Pri | Steps | Expected | Prevents |
 | --- | --- | --- | --- | --- |
-| BT-317 | 🟡 | Lista con imbuto di default → **tocca una riga** (non la casella) | La riga si spunta e **sparisce** (nascondi spuntati); la casella fa lo stesso; le righe sono alte ≥ 56 px | FR-44: il gesto più frequente ha il bersaglio più grande (prima spuntava solo la casella e il tap apriva la modifica) |
-| BT-318 | 🟡 | Subito dopo: snackbar «✓ nome — **Annulla**» → tocca Annulla | La riga **ritorna**, non spuntata; due spunte in rapida successione: la snackbar mostra **l'ultima** | FR-44: senza annullo un tocco involontario fa sparire una voce senza segnale — la snackbar è parte del gesto, non rifinitura. `list_screen_touch_test` |
-| BT-319 | 🟡 | **Tieni premuta** una riga | Si apre il foglio (Modifica quantità / Rimuovi / Escludi / Ripristina); un tap **non** lo apre mai | FR-44: modificare è un'azione voluta |
-| BT-320 | 🟡 | Riga **rimossa** (foglio → Rimuovi) → tocca la riga | Si apre il foglio con «Ripristina valore calcolato»; nessuna spunta | FR-44: una riga rimossa non si spunta, il tap ricade sul foglio |
-| BT-321 | 🟡 | iPhone PWA (o Android Chrome): Lista a schermo → lascia il telefono fermo oltre il timeout di blocco automatico; poi vai su Piano e ripeti; poi metti l'app in background e torna su Lista | Su Lista lo schermo **resta acceso**; su Piano si spegne come al solito; tornando dal background il blocco si riprende | FR-45: `wakelock_plus` solo con Lista corrente + app in primo piano (`isCurrentTab` dalla shell, come FR-38.6) |
-| BT-322 | 🟡 | Android Chrome: spunta una voce, usa lo stepper commensali, un chip dei filtri, «Sorprendimi»; conferma un «Elimina piatto» | Click leggero sulle selezioni, impatto più deciso sulla conferma distruttiva. Su iOS Safari/PWA **nessuna vibrazione e nessun errore** (il visivo — l'onda sulla riga — c'è su entrambi) | T3: `HapticFeedback` era assente; la vibrazione web non esiste su iOS |
-| BT-323 | 🟡 | Editor piatto con molti ingredienti, tastiera aperta su una quantità; iOS standalone | «Salva» è anche in una **barra in basso**, sopra la tastiera e sopra l'home indicator (non coperto); quello nell'app bar resta | T4: «Salva» solo in alto a destra dopo aver scorso una lista lunga |
-| BT-324 | 🟡 | Piano → swipe orizzontale **sul corpo** della griglia, a sinistra e a destra; poi swipe **dal bordo sinistro** su iOS | Il corpo cambia settimana (come ‹ ›); dal bordo è la navigazione indietro del sistema/Safari, **non** un cambio settimana, e l'app non si rompe | T4: swipe ancorato al bordo in conflitto col back di iOS |
-| BT-325 | 🟡 | Editor piatto → tocca il campo quantità di una riga con «600» (e l'override in Lista, l'aggiunta manuale, la quantità di default di un ricorrente) | Tastiera decimale; il valore è **tutto selezionato**: digitare «9» dà «9», non «6009» | T5: selezione al fuoco (su web Flutter la fa già; ora è esplicita e identica su nativo) |
-| BT-326 | ⚪ | Piatti: segmenti Miei/Preferiti/Tutti e «Pianifica…» sulla riga dei risultati | Bersagli a dimensione piena (niente `VisualDensity.compact`) | T5: regola «niente densità compatta» |
-| BT-327 | 🟡 | BT-07 dopo la prima spunta in Lista (il wake lock carica `no_sleep.js` di `wakelock_plus` al primo uso) | Nessuna violazione CSP: lo script è same-origin (`script-src 'self'`); un report `media-src` comparirebbe **solo** su un browser senza Screen Wake Lock API (fallback a video `data:`), non sui device target | FR-45 vs CSP P2.2 |
+| BT-317 | 🟡 | Lista with the default funnel → **tap a row** (not the checkbox) | The row gets checked and **disappears** (hide checked); the checkbox does the same; rows are ≥ 56 px tall | FR-44: the most frequent gesture has the biggest target (before, only the checkbox checked and the tap opened editing) |
+| BT-318 | 🟡 | Right after: snackbar «✓ nome — **Annulla**» → tap Annulla | The row **comes back**, unchecked; two checks in quick succession: the snackbar shows **the latest** | FR-44: without undo an accidental tap makes an item disappear with no signal — the snackbar is part of the gesture, not polish. `list_screen_touch_test` |
+| BT-319 | 🟡 | **Press and hold** a row | The sheet opens (Modifica quantità / Rimuovi / Escludi / Ripristina); a tap **never** opens it | FR-44: editing is a deliberate action |
+| BT-320 | 🟡 | **Removed** row (sheet → Rimuovi) → tap the row | The sheet opens with «Ripristina valore calcolato» ("Restore calculated value"); no check | FR-44: a removed row can't be checked, the tap falls back to the sheet |
+| BT-321 | 🟡 | iPhone PWA (or Android Chrome): Lista on screen → leave the phone still past the auto-lock timeout; then go to Piano and repeat; then put the app in the background and go back to Lista | On Lista the screen **stays on**; on Piano it turns off as usual; coming back from the background the lock is re-acquired | FR-45: `wakelock_plus` only with Lista current + app in the foreground (`isCurrentTab` from the shell, as in FR-38.6) |
+| BT-322 | 🟡 | Android Chrome: check off an item, use the guests stepper, a filter chip, «Sorprendimi»; confirm an «Elimina piatto» ("Delete dish") | Light click on selections, firmer impact on the destructive confirmation. On iOS Safari/PWA **no vibration and no error** (the visual — the ripple on the row — is there on both) | T3: `HapticFeedback` was missing; web vibration doesn't exist on iOS |
+| BT-323 | 🟡 | Dish editor with many ingredients, keyboard open on a quantity; iOS standalone | «Salva» is also in a **bottom bar**, above the keyboard and above the home indicator (not covered); the one in the app bar stays | T4: «Salva» only at the top right after scrolling a long list |
+| BT-324 | 🟡 | Piano → horizontal swipe **on the body** of the grid, left and right; then swipe **from the left edge** on iOS | The body changes week (like ‹ ›); from the edge it's the system/Safari back navigation, **not** a week change, and the app doesn't break | T4: edge-anchored swipe conflicting with iOS back |
+| BT-325 | 🟡 | Dish editor → tap the quantity field of a row with «600» (and the override in Lista, the manual add, a recurring item's default quantity) | Decimal keyboard; the value is **all selected**: typing «9» gives «9», not «6009» | T5: select on focus (on web Flutter already does it; now it's explicit and identical on native) |
+| BT-326 | ⚪ | Piatti: Miei/Preferiti/Tutti segments and «Pianifica…» on the results row | Full-size targets (no `VisualDensity.compact`) | T5: «no compact density» rule |
+| BT-327 | 🟡 | BT-07 after the first check in Lista (the wake lock loads `wakelock_plus`'s `no_sleep.js` on first use) | No CSP violation: the script is same-origin (`script-src 'self'`); a `media-src` report would appear **only** on a browser without the Screen Wake Lock API (fallback to a `data:` video), not on the target devices | FR-45 vs CSP P2.2 |
 
-## Storico esecuzioni (compila a ogni giro)
+## Run history (fill in at every round)
 
-| Data | Build / Version ID | Smoke | Note / fail |
+| Date | Build / Version ID | Smoke | Notes / fail |
 | --- | --- | --- | --- |
 | | | | |

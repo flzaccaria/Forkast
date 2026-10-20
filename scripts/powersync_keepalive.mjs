@@ -151,7 +151,7 @@ async function safeText(res) {
 const AUTH_HINTS = {
   invalid_credentials: 'check the POWERSYNC_KEEPALIVE_EMAIL / POWERSYNC_KEEPALIVE_PASSWORD secrets, and that the user still exists',
   invalid_grant: 'check the POWERSYNC_KEEPALIVE_EMAIL / POWERSYNC_KEEPALIVE_PASSWORD secrets, and that the user still exists',
-  email_provider_disabled: 'the Email provider is off in Supabase Auth — see docs/setup.md, section 6',
+  email_provider_disabled: 'the Email provider is off in Supabase Auth — see docs/DEPLOY.md, section 7',
   email_not_confirmed: 'the user was created without "Auto Confirm User" — confirm it in the dashboard',
   captcha_failed: 'CAPTCHA is on (P1.3): password sign-in now needs a captcha token — see docs/powersync_keepalive.md',
   over_request_rate_limit: 'Supabase rate limit — retry later with a manual run',

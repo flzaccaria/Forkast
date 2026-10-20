@@ -1,96 +1,96 @@
-# Forkast — FR-37 · Batch di ricette danesi (Valdemarsro + Arla)
+# Forkast — FR-37 · Danish recipe batch (Valdemarsro + Arla)
 
-*29/09/2026 · Seguito del proof of concept (`docs/PoC Report - FR-37 multi-source recipe import.md`) dopo il via libera del PO. **Stato: batch generato in `assets/`, test verdi, niente committato.***
+*29/09/2026 · Follow-up to the proof of concept (`docs/archive/PoC Report - FR-37 multi-source recipe import.md`) after the go-ahead from the product owner (PO). **Status: batch generated in `assets/`, tests green, nothing committed.***
 
 ---
 
-## In sintesi
+## In short
 
-| | Valdemarsro | Arla | Totale |
+| | Valdemarsro | Arla | Total |
 |---|---:|---:|---:|
-| URL nella sitemap (tutte lette) | 2.932 | 3.086 | 6.018 |
-| Pagine di ricetta | 1.764 | 3.086 | 4.850 |
-| Articoli del blog (non ricette) | 1.166 | — | 1.166 |
-| Pagine rotte | 2 | 0 | 2 |
-| Fuori ambito (non cena, FR-37.6) | 1.082 | 1.858 | 2.940 |
-| Senza dosi in persone (`people: 0`) | 46 | 134 | 180 |
-| Un ingrediente non riconosciuto | 104 | 462 | 566 |
-| Quantità non convertibile / altro | 2 | 11 | 13 |
-| **Ricette tenute** | **530** | **621** | **1.151** |
-| …sul totale delle cene | 78% | 51% | 60% |
-| Righe ingrediente riconosciute | 99% | 95% | — |
-| Righe ingrediente importate | 7.367 | 7.307 | 14.674 |
+| URLs in the sitemap (all read) | 2,932 | 3,086 | 6,018 |
+| Recipe pages | 1,764 | 3,086 | 4,850 |
+| Blog posts (not recipes) | 1,166 | — | 1,166 |
+| Broken pages | 2 | 0 | 2 |
+| Out of scope (not dinner, FR-37.6) | 1,082 | 1,858 | 2,940 |
+| No servings in persons (`people: 0`) | 46 | 134 | 180 |
+| One unrecognized ingredient | 104 | 462 | 566 |
+| Quantity not convertible / other | 2 | 11 | 13 |
+| **Recipes kept** | **530** | **621** | **1,151** |
+| …of all dinners | 78% | 51% | 60% |
+| Ingredient rows recognized | 99% | 95% | — |
+| Ingredient rows imported | 7,367 | 7,307 | 14,674 |
 
-- **Batch spedito**: da 2.810 a **3.961 ricette** (le 2.810 GialloZafferano restano identiche byte per byte), **42.293 righe ingrediente**.
-- **Catalogo**: da 333 a **414 voci** (+81), tutte con nomi it/en/da.
-- **Crawl**: circa 3.000 richieste, **una ogni 5 s**, `robots.txt` riletto a ogni avvio, user agent onesto, niente procedimenti né immagini. Durata circa 5 ore.
-- **Test**: `flutter test` **584/584 verdi**, incluso l'import reale del batch completo in un database; `flutter analyze` pulito.
-- **Costo di primo avvio**: **circa 30 s di import e un minuto e mezzo in tutto**, upload compreso, su un dispositivo nuovo (29,6 s per 3.961 ricette, 29/09, build di profilo in locale). Prima della correzione del 29/09 erano circa 5 minuti: il 93% del tempo andava in una query del catalogo Ingredienti, non nell'import (vedi CLAUDE.md). Un dispositivo già popolato importa solo le 1.151 nuove.
+- **Batch shipped**: from 2,810 to **3,961 recipes** (the 2,810 GialloZafferano ones stay identical byte for byte), **42,293 ingredient rows**.
+- **Catalog**: from 333 to **414 items** (+81), all with it/en/da names.
+- **Crawl**: about 3,000 requests, **one every 5 s**, `robots.txt` re-read at every start, honest user agent, no procedures or images. It took about 5 hours.
+- **Tests**: `flutter test` **584/584 green**, including the real import of the full batch into a database; `flutter analyze` clean.
+- **First-launch cost**: **about 30 s of import and a minute and a half in all**, upload included, on a new device (29.6 s for 3,961 recipes, 29/09, profile build, locally). Before the fix of 29/09 it was about 5 minutes: 93% of the time went into a query of the Ingredienti (Ingredients) catalog, not into the import (see CLAUDE.md). An already-populated device imports only the 1,151 new ones.
 
-## Le tue decisioni, come applicate
+## Your decisions, as applied
 
-- **Campione più grande prima del batch**: fatto, 50 ricette casuali per sito. Il pipeline ha retto: circa metà di ogni sito non è cena; metà della sitemap di Valdemarsro sono articoli del blog, riconosciuti.
-- **Sezioni con un nome proprio**: tenute. Si scartano solo i contorni dichiarati («Tilbehør», «Til servering»).
-- **Acqua**: le righe «vand» si saltano. Stesso trattamento per gli attrezzi elencati come ingredienti: stuzzicadenti, spago, carta forno, spiedini, carbonella.
-- **Cumino**: voce nuova `Cumino`; il mapping GialloZafferano non è stato toccato.
-- **Cavolo riccio**: voce nuova `Cavolo riccio`.
-- **Bacontern**: voce nuova `Pancetta a cubetti`.
-- **Alias approssimati**: applicati come deciso; l'elenco completo è più sotto.
-- **Dump GialloZafferano mancanti**: non servono. Il generatore **copia le righe GZ già spedite così come sono**. Il confronto su 2.838 dump GZ sintetici resta byte-identico; quello sui dump reali non si può più fare.
+- **Larger sample before the batch**: done, 50 random recipes per site. The pipeline held up: about half of each site is not dinner; half of Valdemarsro's sitemap is blog posts, recognized as such.
+- **Sections with their own name**: kept. Only the declared accompaniments are discarded («Tilbehør», «Til servering»).
+- **Water**: «vand» lines are skipped. Same treatment for tools listed as ingredients: toothpicks, string, baking paper, skewers, charcoal.
+- **Cumin**: new item `Cumino`; the GialloZafferano mapping was not touched.
+- **Kale**: new item `Cavolo riccio`.
+- **Bacontern**: new item `Pancetta a cubetti`.
+- **Approximate aliases**: applied as decided; the full list is further below.
+- **Missing GialloZafferano dumps**: not needed. The generator **copies the already-shipped GZ rows as they are**. The comparison on 2,838 synthetic GZ dumps stays byte-identical; the one on the real dumps can no longer be done.
 
-## Cosa è cambiato dopo il PoC
+## What changed after the PoC
 
-Dieci giri di curatela, ognuno guidato dalla classifica per frequenza degli ingredienti non riconosciuti.
+Ten curation rounds, each one guided by the frequency ranking of the unrecognized ingredients.
 
-**Grammatica** (una volta sola, vale per tutti i siti danesi):
-- plurali regolari (`citron` → `Citroner`);
-- parti di parole composte (`basilikum|blade`, `fuldkorns|pasta`);
-- misure scritte nel nome (`2` · «små hakkede **fed** hvidløg»);
-- aggettivi in testa tolti uno alla volta, così «dampede grønne bønner» trova *Grønne bønner* e non *bønner*;
-- coppie col trattino («skind- og benfri»);
-- alternative in cui il nome sta nell'ultima («friske eller optøede ærter»);
+**Grammar** (once only, it applies to every Danish site):
+- regular plurals (`citron` → `Citroner`);
+- parts of compound words (`basilikum|blade`, `fuldkorns|pasta`);
+- measures written in the name (`2` · «små hakkede **fed** hvidløg»);
+- leading adjectives removed one at a time, so «dampede grønne bønner» finds *Grønne bønner* and not *bønner*;
+- hyphenated pairs («skind- og benfri»);
+- alternatives where the name is in the last one («friske eller optøede ærter»);
 - «saften fra ½ citron», «ca. 300 g», «1 lille dåse»;
-- intestazioni di sezione scritte come riga («Til servering»).
+- section headings written as a line («Til servering»).
 
-**Tre difetti trovati e corretti prima di spedire**:
-1. **Rese che non sono persone.** «1 tærte», «12 stk», un numero nudo di Arla (pezzi), e soprattutto **«1 portion»**: su entrambi i siti è l'etichetta di default per «tutta la ricetta», ed è su 535 ricette. Riscalate a 4 persone quadruplicavano ogni quantità: una torta salata con 20 uova, 6 kg di maiale. Ora contano come dosi solo persone e porzioni vere; le altre ricette si scartano (180).
-2. **`--apply` avrebbe tolto le 2.810 ricette GZ** dal CSV spedito: riscriveva il file con le sole sorgenti dell'esecuzione. Ora copia le righe delle altre sorgenti così come sono, e un test lo verifica.
-3. **Il crawler si fermava al primo HTTP 500.** Una sola pagina rotta di Valdemarsro («duftpinde-hjemmelavet») ha fermato il crawl. Ora un 500 isolato salta la pagina; 403/429/503 fermano ancora subito, e anche 3 errori su 10 richieste.
+**Three defects found and fixed before shipping**:
+1. **Yields that are not people.** «1 tærte», «12 stk», a bare number from Arla (pieces), and above all **«1 portion»**: on both sites it is the default label for «the whole recipe», and it is on 535 recipes. Rescaled to 4 people they quadrupled every quantity: a savory tart with 20 eggs, 6 kg of pork. Now only real persons and portions count as servings; the other recipes are discarded (180).
+2. **`--apply` would have removed the 2,810 GZ recipes** from the shipped CSV: it rewrote the file with only the sources of the run. Now it copies the rows of the other sources as they are, and a test checks it.
+3. **The crawler stopped at the first HTTP 500.** A single broken Valdemarsro page («duftpinde-hjemmelavet») stopped the crawl. Now an isolated 500 skips the page; 403/429/503 still stop immediately, and so do 3 errors in 10 requests.
 
-## Controlli di qualità
+## Quality checks
 
-- **Plausibilità**: ho cercato ogni quantità base 4 oltre soglia (più di 12 pezzi, più di 1,5 kg/l). Dopo le correzioni ne restano 20, tutte verificate e corrette. Esempi: 15 fogli di lasagne, 16 fogli di carta di riso per gli involtini, 2 kg di cozze per quattro (500 g a testa), 4 barattoli di pomodoro per una zuppa, 2¼ l di brodo per una pasta cotta nel brodo.
-- **Lettura riga per riga** di ricette tenute a caso: conversioni, pesi indicati, densità, acqua saltata e riscalo corretti.
-- **Letto alla lettera, non indovinato**: su Valdemarsro «4 brød» (probabilmente 4 fette) diventa 4 pani.
+- **Plausibility**: I looked for every base-4 quantity above a threshold (more than 12 pieces, more than 1.5 kg/l). After the fixes 20 remain, all checked and correct. Examples: 15 lasagne sheets, 16 sheets of rice paper for the rolls, 2 kg of mussels for four (500 g each), 4 jars of tomatoes for a soup, 2¼ l of stock for a pasta cooked in the stock.
+- **Line-by-line reading** of random kept recipes: conversions, stated weights, densities, skipped water and rescaling are correct.
+- **Read literally, not guessed**: on Valdemarsro «4 brød» (probably 4 slices) becomes 4 loaves.
 
-## Alias approssimati (dichiarati, nei mapping)
+## Approximate aliases (declared, in the mappings)
 
-Oltre a quelli già decisi dopo il PoC, seguono i precedenti GialloZafferano dove esistono:
-- **Pesce e carne**:
+Besides those already decided after the PoC, they follow the GialloZafferano precedents where these exist:
+- **Fish and meat**:
   - «hvid fisk», «fiskefileter», kuller, lyssej → Merluzzo;
   - skinkeschnitzler → Carne di maiale;
   - flæskesteg, grisekam, ribbensteg → Arrosto di maiale;
   - hakket kalvekød → Carne macinata mista;
   - røget skinke → Speck.
-- **Latticini**:
-  - mornaysauce e ostesauce → Besciamella (come mælkesauce);
+- **Dairy**:
+  - mornaysauce and ostesauce → Besciamella (like mælkesauce);
   - revet ost → Mozzarella a strisce, revet hård ost → Parmigiano;
   - skyr → Yogurt greco.
-- **Dispensa**:
+- **Pantry**:
   - grødris → Riso arborio;
   - bearnaiseessens → Aceto;
-  - filodej → Pasta sfoglia (precedente GZ «Pasta fillo»);
+  - filodej → Pasta sfoglia (GZ precedent «Pasta fillo»);
   - naanbrød → Pane pita, fladbrød → Piadina.
-- **Funghi**: kantareller, bøgehatte, østershatte → Funghi champignon (precedente GZ «finferli»/«pleurotus»).
-- **Densità dichiarate**: 48 (1 dl farina = 60 g, riso 85 g, fiocchi d'avena 40 g, formaggio grattugiato 40 g…). Per spinaci e rucola «in dl/litri» vale 0,05 g/ml, perché le foglie sfuse non pesano quasi nulla.
+- **Mushrooms**: kantareller, bøgehatte, østershatte → Funghi champignon (GZ precedent «finferli»/«pleurotus»).
+- **Declared densities**: 48 (1 dl flour = 60 g, rice 85 g, oat flakes 40 g, grated cheese 40 g…). For spinach and rocket «in dl/litres» it is 0.05 g/ml, because loose leaves weigh almost nothing.
 
-## Curatela, in numeri
+## Curation, in numbers
 
-352 alias · **81 ingredienti nuovi** · 48 densità · 16 `qb_fallback` nuovi (149 ereditati da GZ) · 207 parole di preparazione · 24 voci saltate (acqua, attrezzi). Tutto in `tool/mappings/da_base.json` (base comune) e `arla.json` (lessico Arla).
+352 aliases · **81 new ingredients** · 48 densities · 16 new `qb_fallback` (149 inherited from GZ) · 207 preparation words · 24 skipped items (water, tools). All in `tool/mappings/da_base.json` (common base) and `arla.json` (Arla vocabulary).
 
-Gli 81 ingredienti nuovi, con quante ricette tenute li usano:
+The 81 new ingredients, with how many kept recipes use them:
 
-| it (catalog name) | en | da | Reparto | Unit | q.b. | seed_key | Kept recipes using it |
+| it (catalog name) | en | da | Department | Unit | q.b. | seed_key | Kept recipes using it |
 | --- | --- | --- | --- | --- | --- | --- | ---: |
 | Cumino | Cumin | Spidskommen | Dispensa | g | yes | `cumino` | 150 |
 | Sedano rapa | Celeriac | Knoldselleri | Ortofrutta | pz | no | `sedano-rapa` | 19 |
@@ -174,15 +174,15 @@ Gli 81 ingredienti nuovi, con quante ricette tenute li usano:
 | Datteri | Dates | Dadler | Dispensa | g | no | `datteri` | 1 |
 | Cavoletti di Bruxelles | Brussels sprouts | Rosenkål | Ortofrutta | g | no | `cavoletti-di-bruxelles` | 3 |
 
-## Decisioni per te
+## Decisions for you
 
-1. **Commit e push.** ✅ Fatto il 29/09 (`da25f22`). Al primo avvio ogni dispositivo già in uso importa le ricette nuove, una volta sola, e carica circa 16.000 righe in coda.
-2. **Categorie tematiche di Valdemarsro.** 76 ricette stanno solo in «Børnenes livretter» (18), «Festmad» (18), «Asiatisk» (16), «Bålmad» (14) e «Fisk & Skaldyr» (10), e molte sono probabilmente cene. Oggi si scartano (FR-37.6). Mapparle a *Unico* ne aggiungerebbe una parte. Le mappo?
-3. **Dopo il deploy**: eseguire i casi BT-297…302 nella browser suite (filtro sorgente, nomi non tradotti, lasagne Arla, niente acqua in lista, ricette GZ intatte, tempo di primo avvio).
+1. **Commit and push.** ✅ Done on 29/09 (`da25f22`). At first launch every device already in use imports the new recipes, once only, and queues about 16,000 rows for upload.
+2. **Valdemarsro's thematic categories.** 76 recipes are only in «Børnenes livretter» (18), «Festmad» (18), «Asiatisk» (16), «Bålmad» (14) and «Fisk & Skaldyr» (10), and many are probably dinners. Today they are discarded (FR-37.6). Mapping them to *Unico* would add some of them. Shall I map them?
+3. **After the deploy**: run cases BT-297…302 in the browser suite (source filter, untranslated names, Arla lasagne, no water in the list, GZ recipes intact, first-launch time).
 
-## Coda residua (ingredienti non riconosciuti più frequenti)
+## Residual queue (most frequent unrecognized ingredients)
 
-Per il prossimo giro, se servirà. In testa ci sono sotto-ricette («karrysauce», «tomatsuppe», «rødvinssauce»), che vanno scartate e non mappate.
+For the next round, if one is needed. At the top are sub-recipes («karrysauce», «tomatsuppe», «rødvinssauce»), which should be discarded, not mapped.
 
 | Name (cleaned) | Lines | Recipes | Alone | Example as published |
 |---|---:|---:|---:|---|

@@ -1,71 +1,71 @@
-# Re-seeding del catalogo (ingredienti + piatti)
+# Re-seeding the catalog (ingredients + dishes)
 
-Come rigenerare i dati "di partenza" dell'app (ingredienti, piatti, portate,
-traduzioni) a partire dai file di seed.
+How to regenerate the app's "starting" data (ingredients, dishes, courses,
+translations) from the seed files.
 
-## Cos'è "il seed"
+## What "the seed" is
 
-Il seed è **client-side**: non è uno script SQL sul database, ma vive nei file
-bundle dell'app e viene applicato al primo avvio di ogni household.
+The seed is **client-side**: it is not an SQL script on the database, it lives
+in the app's bundled files and is applied at the first launch of each household.
 
-Sorgenti (in `assets/`):
-- [`seed_ingredienti.csv`](../assets/seed_ingredienti.csv) — catalogo ingredienti (`nome,reparto,unita,qb,seed_key`)
-- [`seed_piatti_template.csv`](../assets/seed_piatti_template.csv) — piatti (`nome,portata,difficolta,tempo,ricetta_url`)
-- [`seed_piatti_ingredienti_template.csv`](../assets/seed_piatti_ingredienti_template.csv) — righe piatto→ingrediente (`piatto,ingrediente,quantita`)
-- [`seed_translations.json`](../assets/seed_translations.json) — traduzioni it/en/da per `seed_key`
+Sources (in `assets/`):
+- [`seed_ingredienti.csv`](../assets/seed_ingredienti.csv) — ingredient catalog (`nome,reparto,unita,qb,seed_key`)
+- [`seed_piatti_template.csv`](../assets/seed_piatti_template.csv) — dishes (`nome,portata,difficolta,tempo,ricetta_url`)
+- [`seed_piatti_ingredienti_template.csv`](../assets/seed_piatti_ingredienti_template.csv) — dish→ingredient rows (`piatto,ingrediente,quantita`)
+- [`seed_translations.json`](../assets/seed_translations.json) — it/en/da translations per `seed_key`
 
-Applicati da `lib/data/seed_catalog.dart` (ingredienti) e
-`lib/data/seed_dishes.dart` (piatti + portate). **Curare questi file = cambiare
-il seed per tutti**: ogni nuovo household viene seminato in modo identico da
-questi file.
+Applied by `lib/data/seed_catalog.dart` (ingredients) and
+`lib/data/seed_dishes.dart` (dishes + courses). **Curating these files = changing
+the seed for everyone**: every new household is seeded identically from
+these files.
 
-## Quando serve un re-seed
+## When a re-seed is needed
 
-- **Nuovi utenti**: niente da fare. Dopo il deploy, chiunque apra l'app per la
-  prima volta viene seminato dai CSV correnti. Automatico.
-- **Installazioni già esistenti** (es. il tuo device): le guardie anti-riseed
-  (`household.seeded_at` per gli ingredienti, `dish.seed_key` per i piatti)
-  impediscono di ri-seminare un household già popolato. Per aggiornarlo bisogna
-  **azzerarlo** e lasciarlo ri-seminare (procedura sotto).
+- **New users**: nothing to do. After the deploy, anyone opening the app for the
+  first time is seeded from the current CSVs. Automatic.
+- **Existing installations** (e.g. your device): the anti-reseed guards
+  (`household.seeded_at` for the ingredients, `dish.seed_key` for the dishes)
+  prevent re-seeding an already populated household. To update it you have to
+  **reset it** and let it re-seed (procedure below).
 
-## Procedura
+## Procedure
 
-### 1. Modifica e valida i CSV
+### 1. Edit and validate the CSVs
 
-Modifica i file in `assets/`. Regole (le stesse che verifica il test):
-- unità e reparti validi; enum piatti = difficoltà `facile/medio/difficile`,
-  tempo `veloce/medio/lento`;
-- ogni ingrediente citato nel mapping deve esistere nel catalogo (match esatto
-  del nome);
-- ogni nuovo ingrediente ha un `seed_key` e la traduzione it/en/da in
+Edit the files in `assets/`. Rules (the same ones the test checks):
+- valid units and departments; dish enums = difficulty `facile/medio/difficile`,
+  time `veloce/medio/lento`;
+- every ingredient cited in the mapping must exist in the catalog (exact match
+  on the name);
+- every new ingredient has a `seed_key` and the it/en/da translation in
   `seed_translations.json`.
 
-Valida **prima di committare**:
+Validate **before committing**:
 
 ```bash
 flutter test test/data/seed_integrity_test.dart test/data/seed_dishes_test.dart
 ```
 
-`seed_integrity_test` controlla la coerenza dei file; `seed_dishes_test` prova
-l'import end-to-end sui dati reali (0 ingredienti irrisolti). Committa solo a
-verde.
+`seed_integrity_test` checks the consistency of the files; `seed_dishes_test` tests
+the end-to-end import on the real data (0 unresolved ingredients). Commit only
+when green.
 
-### 2. Pubblica (deploy)
+### 2. Publish (deploy)
 
 ```bash
 git push origin main
 ```
 
-Fa partire `deploy.yml` → la PWA viene ricostruita con i CSV aggiornati. Aspetta
-che **Deploy web to Cloudflare Workers** sia verde nel tab Actions. Da questo
-momento i nuovi utenti hanno già il seed nuovo.
+It triggers `deploy.yml` → the PWA is rebuilt with the updated CSVs. Wait
+for **Deploy web to Cloudflare Workers** to turn green in the Actions tab. From
+this moment new users already get the new seed.
 
-> Se non deployi, un eventuale re-seed userebbe ancora il bundle vecchio.
+> If you don't deploy, any re-seed would still use the old bundle.
 
-### 3. Svuota il database hosted (solo per aggiornare installazioni esistenti)
+### 3. Empty the hosted database (only to update existing installations)
 
-Supabase → **SQL Editor** (gira come superuser, RLS non blocca). ⚠️ **Cancella
-tutti i dati dell'app**:
+Supabase → **SQL Editor** (runs as superuser, RLS doesn't block it). ⚠️ **Deletes
+all the app's data**:
 
 ```sql
 truncate table
@@ -78,33 +78,33 @@ truncate table
 cascade;
 ```
 
-`cascade` copre le dipendenze FK. **Non** tocca `supabase_migrations.schema_migrations`,
-quindi il baseline delle migration resta intatto.
+`cascade` covers the FK dependencies. It does **not** touch `supabase_migrations.schema_migrations`,
+so the migration baseline stays intact.
 
-### 4. Azzera i dati locali su ogni device
+### 4. Reset the local data on every device
 
-Cancella i dati del sito (svuota SQLite locale + sessione anonima):
+Clear the site data (empties the local SQLite + the anonymous session):
 - **Desktop Chrome/Edge**: F12 → Application → Storage → **Clear site data**.
-- **Android Chrome**: info app / impostazioni sito dell'origine → **Cancella dati**.
-- **iPhone Safari**: Impostazioni → Safari → Avanzate → Dati siti web → elimina
-  l'origine dell'app (e rimuovi/riaggiungi l'icona PWA dalla Home).
+- **Android Chrome**: app info / site settings of the origin → **Clear data**.
+- **iPhone Safari**: Settings → Safari → Advanced → Website Data → delete
+  the app's origin (and remove/re-add the PWA icon from the Home Screen).
 
-### 5. Riapri l'app (serve rete)
+### 5. Reopen the app (network needed)
 
-Nuovo sign-in anonimo → `bootstrap_household` crea un household pulito →
-sync-down vuoto → **i seed girano dai CSV attuali**. Verifica: nel tab **Piatti**
-compare il catalogo aggiornato.
+New anonymous sign-in → `bootstrap_household` creates a clean household →
+empty sync-down → **the seeds run from the current CSVs**. Check: in the **Piatti**
+(Dishes) tab the updated catalog appears.
 
-## Note
+## Notes
 
-- Il full reset crea un **household nuovo** (nuova identità anonima). Per un
-  utente singolo è irrilevante; se avevi un **secondo device abbinato**, va
-  **ri-abbinato** (l'household vecchio è stato truncato).
-- Il re-seed va fatto su **ogni** device (ognuno ha il suo storage locale).
-- **Alternativa senza truncate dell'household** (per conservare lo stesso
-  household): `UPDATE household SET seeded_at = NULL;` + `truncate` solo delle
-  tabelle catalogo (`ingredient, tag, dish, dish_tag, dish_ingredient`) e delle
-  derivate, poi lascia che il sync-down svuoti il locale e l'app ri-semini. È
-  più delicata (race di sync, può servire un doppio avvio); usala solo se hai un
-  motivo per non ripartire da un household pulito.
+- The full reset creates a **new household** (new anonymous identity). For a
+  single user it makes no difference; if you had a **second paired device**, it
+  has to be **re-paired** (the old household has been truncated).
+- The re-seed has to be done on **every** device (each one has its own local storage).
+- **Alternative without truncating the household** (to keep the same
+  household): `UPDATE household SET seeded_at = NULL;` + `truncate` of only the
+  catalog tables (`ingredient, tag, dish, dish_tag, dish_ingredient`) and of the
+  derived ones, then let the sync-down empty the local data and the app re-seed. It is
+  more delicate (sync races, it may take two launches); use it only if you have a
+  reason not to start over from a clean household.
 ```

@@ -1,107 +1,113 @@
 # Forkast
 
-Weekly dinner planning and shopping-list app for a household. Built **local-first**, so it stays fully usable offline (e.g. in the supermarket) and syncs across devices in the background.
+Weekly dinner planning and a shopping list that writes itself. Plan the week's dinners, and the app builds one shopping list with quantities scaled to how many people sit at the table each evening. It is **local-first**, so it keeps working offline at the supermarket and syncs between phones in the background.
 
 [![db-tests](https://github.com/flzaccaria/Forkast/actions/workflows/db-tests.yml/badge.svg)](https://github.com/flzaccaria/Forkast/actions/workflows/db-tests.yml)
 [![deploy](https://github.com/flzaccaria/Forkast/actions/workflows/deploy.yml/badge.svg)](https://github.com/flzaccaria/Forkast/actions/workflows/deploy.yml)
 
----
+> **Status: finished personal project, provided as-is, with no support.** Forkast was built for one family's kitchen and is published so others can read it, learn from it, or run their own copy. There is no hosted service to sign up to: if you want to use it, [deploy your own instance](docs/DEPLOY.md) on free plans.
 
-## Overview
+## Why it exists
 
-Forkast connects three moments into one flow: cataloguing reusable **dishes** (with ingredient quantities defined per 4 people), planning **dinners** across the week, and auto-generating an aggregated **shopping list** with quantities rescaled to each evening's guest count. Reads and writes hit a local database instantly; sync happens in the background when a connection is available.
+Every week the same conversation: what are we cooking next week, and what do we need to buy? Things got bought twice, ingredients got forgotten, and the same arithmetic was redone by hand. Forkast connects the three steps: a catalog of dishes, a plan of dinners, and the shopping list that follows from them.
 
-**Scope:** private, family use. Dinners only. Two devices, paired with a 6-digit code or QR. Accounts, invites and formal sharing are intentionally deferred — but the data model and backend are built so they can be added later without restructuring.
+It is also an experiment in building a real, synced, multi-device app by coordinating AI "specialists" rather than writing the code by hand. That story is in [How it was built](docs/HOW_IT_WAS_BUILT.md).
+
+## Features
+
+- **Dishes.** Quantities are defined for 4 people and rescaled per dinner. Each dish has a course, difficulty, time, an optional link to the recipe and its source, and a favorite star. The catalog has filters, search, and "how long since we last made it".
+- **Weekly plan.** Dinners with a guest count per evening and a configurable first day of the week. "Copy previous week", "Sorprendimi" (*Surprise me*: fills empty evenings, preferring dishes not made in a while), and a history of past weeks.
+- **One shopping list** for all future dinners:
+  - quantities rescaled and summed per ingredient, rounded by one shared rule, grouped by store department in the order of the walk through the shop;
+  - items added from the catalog, editable quantities, recurring "always on the list" items;
+  - tap to check off, with undo, and checked items hidden by default;
+  - an audit log of additions and removals, and the screen kept awake while you shop.
+- **"What can I make?"** Pick what you have, and see the dishes that use it, ranked by how much of each dish you already have.
+- **Ingredient catalog** with closed units, unit lock once an ingredient is used, protected deletion, and duplicate merging, so the list's sums stay right.
+- **Offline-first sync** between devices, paired with a 6-digit code or a QR code. No accounts: each device signs in anonymously and joins a household.
+- **Optional recipe library.** The app can import a batch of recipes; the tools to build your own batch are included (see below).
+- Italian, English and Danish UI. Metric units only.
+
+## Deliberately not included
+
+Leaving these out was a decision, written down with its reasons in the [requirements](docs/Functional_Requirements.md), not an oversight:
+- breakfast and lunch: dinners only;
+- **pantry management**: "what I have at home" is never stored. The "What can I make?" selection is forgotten on purpose;
+- nutrition advice;
+- **store prices** and "which supermarket is cheapest";
+- accounts, invitations and formal sharing (the data model leaves room for them);
+- runtime integration with recipe sites: the import is one-off data, and the app never fetches from those sites;
+- native App Store / Play Store apps: Forkast ships as an installable PWA.
+
+## Screenshots
+
+*To come, captured from a demo instance with invented data.*
 
 ## Architecture
 
-Local-first: each device holds the source-of-truth data in an on-device **SQLite** database; a sync engine replicates to a durable cloud hub in the background. `household_id` is the scoping and authorization boundary throughout, and the same key becomes the future multi-user boundary.
+```mermaid
+flowchart LR
+  subgraph device["Phone or browser (PWA)"]
+    ui["Flutter UI"] --> local[("SQLite (drift)")]
+  end
+  local -- "sync stream" --- ps["PowerSync Cloud"]
+  ps -- "logical replication" --- pg[("Supabase Postgres<br/>+ row-level security")]
+  local -- "upload queue (PostgREST)" --> pg
+  worker["Cloudflare Worker<br/>(COOP/COEP headers)"] -- "serves the app" --> device
+  gh["GitHub Actions"] --> worker
+  gh --> pg
+  gh --> ps
+```
+
+- **Local-first.** The SQLite database on each device is the source of truth for the UI; every read and write is local and instant. The backend is a sync hub and a durable archive. ([ADR-001](docs/ADR_Architecture.md))
+- **Sync the inputs, derive the outputs.** The shopping list is computed from the plan, the dishes and the catalog, never synced as data.
+- **Simple conflicts.** Last write wins per field, client-generated UUIDs, no CRDTs.
+- **The household is the aggregate root.** Every row carries a `household_id`, which is the sync bucket key and the authorization boundary.
+- **Security model.** The publishable key is in the bundle, and anyone can sign in anonymously, so **row-level security is the access control**. It has its own pgTAP test suite.
+- **Hosting.** A Cloudflare Worker serves the PWA and adds the cross-origin isolation headers PowerSync's WASM SQLite needs.
+- **CI** (GitHub Actions) deploys the Worker, applies database migrations, deploys the sync rules, runs the RLS tests, keeps the free PowerSync instance alive and runs a browser smoke suite after each deploy.
 
 | Layer | Choice |
 | --- | --- |
-| Client | Flutter + drift (SQLite) — iOS, Android, Web |
+| Client | Flutter + drift (SQLite), web (PWA); Android scaffold only |
 | Sync | PowerSync (Postgres ↔ SQLite, offline upload queue) |
-| Backend | Supabase — Postgres + Auth + Row-Level Security (EU region) |
-| Hosting (web) | Cloudflare Workers (static assets, COOP/COEP headers) |
-| Identity | Supabase anonymous sign-in per device; 6-digit + QR pairing |
-
-The authoritative record of design decisions, invariants and implementation notes is [`CLAUDE.md`](CLAUDE.md).
-
-## Key features
-
-- Dish catalog with course, difficulty and time, plus filtering
-- Weekly dinner planner with a per-evening guest-count override
-- Two-layer shopping list: an auto-generated layer (rescaled, aggregated, grouped by store aisle) plus a persistent manual layer (additions, reversible overrides, purchase checks)
-- Ingredient catalog with a locked unit per item and protected deletion, so list aggregation stays coherent
-- Localization: Italian / English / Danish
-- Extras: "Sorprendimi" (surprise pick), recurring "always on the list" items, plan history
-
-## Getting started
-
-### Prerequisites
-
-- Flutter SDK ≥ 3.24 (Dart ≥ 3.5)
-- A Supabase project (Postgres, EU) and a PowerSync instance
-- For the RLS test suite: Docker + the Supabase CLI
-
-### Configure
-
-The app is compiled with its backend endpoints as **build-time** defines (Supabase URL + anon key, PowerSync URL, and the app URL used in QR pairing links). These are baked in at compile time — hosting-level environment variables have no effect. See [`docs/setup.md`](docs/setup.md) for the exact variables and how they're passed (`--dart-define`).
-
-### Run
-
-```bash
-flutter pub get
-flutter gen-l10n            # generate localization code from lib/l10n/*.arb
-flutter run                # mobile device / emulator
-flutter run -d chrome      # web
-```
-
-For the web target, download the PowerSync SQLite WASM + worker assets once:
-
-```bash
-dart run powersync:setup_web
-```
-
-### Build (web)
-
-```bash
-flutter build web          # -> build/web (static site, deployed to Cloudflare Workers)
-```
-
-## Testing
-
-```bash
-flutter analyze
-flutter test               # unit tests: rescaling/rounding, list aggregation, repository logic, ...
-```
-
-Row-Level Security is the real access-control boundary (the Supabase anon key is public, bundled in the client), so it has a dedicated **pgTAP** suite run against a local Postgres:
-
-```bash
-supabase start
-supabase db reset          # applies supabase/migrations/** then supabase/seed.sql
-supabase test db           # runs supabase/tests/*.sql
-```
-
-CI runs both paths: `.github/workflows/deploy.yml` (Flutter + Cloudflare) and `.github/workflows/db-tests.yml` (pgTAP, fully local — no secrets). A manual end-to-end checklist for the deployed web app lives in [`docs/Forkast_Browser_Test_Suite.md`](docs/Forkast_Browser_Test_Suite.md).
+| Backend | Supabase: Postgres, anonymous auth, row-level security (EU region) |
+| Hosting | Cloudflare Workers |
+| Identity | anonymous sign-in per device; pairing by 6-digit code or QR |
 
 ## Documentation
 
-- [`CLAUDE.md`](CLAUDE.md) — architecture, invariants, implementation notes (authoritative)
-- [`docs/setup.md`](docs/setup.md) — backend setup and build configuration
-- [`docs/bootstrap_household.md`](docs/bootstrap_household.md) — household bootstrap & device pairing rationale
-- [`docs/auth_jwt_migration.md`](docs/auth_jwt_migration.md) — HS256 → ES256/JWKS migration guide
-- [`docs/db_migrations_ci.md`](docs/db_migrations_ci.md) — migration ordering & CI notes
-- [`docs/Forkast_Browser_Test_Suite.md`](docs/Forkast_Browser_Test_Suite.md) — manual E2E checklist
+- [**Deploy guide**](docs/DEPLOY.md): your own instance from zero, on free plans.
+- [Functional requirements](docs/Functional_Requirements.md), [flow and screen map](docs/Flows_and_Screens.md), [architecture decision records](docs/ADR_Architecture.md).
+- [`CLAUDE.md`](CLAUDE.md): the working context file used while building. It holds every invariant, pitfall and implementation note, with the regression test that guards each one.
+- [How it was built](docs/HOW_IT_WAS_BUILT.md): the method, with what worked and what didn't.
+- [Browser test suite](docs/Forkast_Browser_Test_Suite.md) and its [automated smoke set](test/browser/README.md).
+- Operational notes: [household bootstrap and pairing](docs/bootstrap_household.md), [migrations in CI](docs/db_migrations_ci.md), [PowerSync keep-alive](docs/powersync_keepalive.md), [JWT signing-key migration](docs/auth_jwt_migration.md), [re-seeding](docs/reseeding.md).
+- [Archive](docs/archive/README.md): dev prompts, reports and superseded documents from the build phases.
 
-## Known open items
+## Development
 
-Security hardening to apply before any use beyond the trusted family circle (Supabase/PowerSync dashboard config, not code):
+```bash
+flutter pub get
+flutter analyze
+flutter test                      # unit and widget tests
+cp env.example.json env.json      # fill in your instance (see the deploy guide)
+dart run powersync:setup_web      # before every web build
+flutter build web --release --dart-define-from-file=env.json
+```
 
-- **P1.2** — migrate the Supabase JWT from the shared HS256 secret to asymmetric ES256/JWKS (guide written, not yet applied).
-- **P1.3** — enable CAPTCHA/attestation on anonymous sign-in. This is the prerequisite that makes the pairing brute-force throttle effective, since anonymous sign-in otherwise mints device identities for free.
+The row-level security suite runs against a local Postgres (Docker + Supabase CLI) and never touches a hosted project:
 
-## Status
+```bash
+supabase start && supabase db reset && supabase test db
+```
 
-Private, non-commercial project for personal/family use. Not published to the App Store or Google Play — distribution is via the web PWA ("Add to Home Screen"). Not intended for public contributions.
+## Recipes: tools included, content not
+
+The recipe batch the app can import is **not** part of this repository. It was generated from third-party sites for private use, and it is not covered by this project's license. The repository contains the tools to build your own batch for private use only: a polite crawler and the generator with its mappings (see [the deploy guide](docs/DEPLOY.md#9-generating-your-own-recipe-batch-optional-private-use-only)). Respect each site's terms and `robots.txt`.
+
+The site names mentioned in the code and docs (GialloZafferano, Valdemarsro, Arla) belong to their respective owners. This project is not affiliated with them.
+
+## License
+
+The code is released under the [MIT License](LICENSE). Third-party recipe content is not included and is not covered by it.
