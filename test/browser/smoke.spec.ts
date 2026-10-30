@@ -413,6 +413,11 @@ test.describe('SMOKE SET', () => {
 
     // La cena di OGGI: è l'unico giorno garantito dentro l'orizzonte della
     // Lista (FR-10: date ≥ today) qualunque sia il giorno in cui gira la suite.
+    // Sopra la griglia c'è la card «Stasera» (FR-46), che mostra la stessa
+    // cena: `.first()` resta sulla riga perché la card non dice mai «Nessun
+    // piatto» (né «Oggi», che SM-11/13 cliccano in strict mode, né ha bottoni
+    // senza nome — le frecce qui sotto). `semAny(piatto).last()` è la riga
+    // della griglia: la card viene prima nell'albero semantico.
     const oggi = await s.page.evaluate(() => new Date().getDate());
     await s.page
       .getByRole('button', { name: new RegExp(`\\b${oggi}\\b.*Nessun piatto`) })

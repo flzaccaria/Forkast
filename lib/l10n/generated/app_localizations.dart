@@ -1893,6 +1893,48 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'Tutto il ricettario, anche le ricette mai provate'**
   String get surpriseScopeAllDetail;
+
+  /// No description provided for @tonightTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Stasera'**
+  String get tonightTitle;
+
+  /// No description provided for @tonightEmpty.
+  ///
+  /// In it, this message translates to:
+  /// **'niente in programma'**
+  String get tonightEmpty;
+
+  /// No description provided for @tonightChoose.
+  ///
+  /// In it, this message translates to:
+  /// **'Scegli…'**
+  String get tonightChoose;
+
+  /// No description provided for @tonightSurprise.
+  ///
+  /// In it, this message translates to:
+  /// **'Sorprendimi stasera'**
+  String get tonightSurprise;
+
+  /// No description provided for @tonightSurpriseNoDishes.
+  ///
+  /// In it, this message translates to:
+  /// **'Nessun piatto disponibile per stasera.'**
+  String get tonightSurpriseNoDishes;
+
+  /// No description provided for @tonightSurpriseDone.
+  ///
+  /// In it, this message translates to:
+  /// **'La cena di stasera è scelta.'**
+  String get tonightSurpriseDone;
+
+  /// No description provided for @tonightLoadError.
+  ///
+  /// In it, this message translates to:
+  /// **'Impossibile pianificare la cena di stasera.'**
+  String get tonightLoadError;
 }
 
 class _AppLocalizationsDelegate

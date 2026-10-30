@@ -72,6 +72,19 @@ class PlanWindowDay {
   final int dayOfWeek;
 }
 
+/// The plan coordinates of the calendar date of [date] (its time part is
+/// ignored): the day the "Stasera" card is pinned to (FR-46), whatever week
+/// the grid is showing.
+PlanWindowDay planDayOf(DateTime date) {
+  final d = DateTime.utc(date.year, date.month, date.day);
+  return PlanWindowDay(
+    date: DateTime(date.year, date.month, date.day),
+    year: isoWeekYear(d),
+    week: isoWeekNumber(d),
+    dayOfWeek: d.weekday,
+  );
+}
+
 /// The 7 consecutive dates of the plan-view window containing [reference],
 /// starting on [weekStartDay] (1 = Monday … 7 = Sunday; out-of-range values —
 /// including the schema default 0 — fall back to Monday).

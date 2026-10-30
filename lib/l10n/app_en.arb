@@ -341,5 +341,12 @@
   "surpriseScopeTitle": "Surprise me with…",
   "surpriseScopeMineDetail": "Family dishes, the ones you created and your favorites",
   "surpriseScopeFavoritesDetail": "Starred dishes only",
-  "surpriseScopeAllDetail": "The whole recipe book, untried recipes included"
+  "surpriseScopeAllDetail": "The whole recipe book, untried recipes included",
+  "tonightTitle": "Tonight",
+  "tonightEmpty": "nothing planned",
+  "tonightChoose": "Choose…",
+  "tonightSurprise": "Surprise me tonight",
+  "tonightSurpriseNoDishes": "No dishes available for tonight.",
+  "tonightSurpriseDone": "Tonight's dinner is picked.",
+  "tonightLoadError": "Couldn't plan tonight's dinner."
 }

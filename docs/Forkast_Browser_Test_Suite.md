@@ -619,6 +619,20 @@ All 🟡, and not by oversight. The mode writes nothing (no sync, no data at ris
 | BT-335 | 🟡 | On A add **two** dishes in quick succession, then Settings → Sincronizzazione | Upload goes back to idle within **a few seconds** | connector per-op fallback triggered by *put then delete* of the same row (two regenerations in one upload batch): ~130 requests, ~15 s |
 | BT-336 | 🟡 | **Once, after the first deploy with this fix**: open the device that was not used since before the deploy (its upload queue may still hold rows written by the old version) → Lista | If doubled items appear, they disappear by themselves **within seconds**, with no action | rows with random ids from an old queue: the fingerprint can't see them; `watchHasDuplicateGeneratedRows` + regeneration in `list_screen.dart` |
 
+## «Stasera» card (FR-46, 30/10/2026)
+
+> Origin: the daily-moments UX review with the PO (Requirements §18): tonight's dinner was four taps away. No schema, no sync rules: the logic is covered by `plan_tonight_card_test` (full/empty, tap targets, «Sorprendimi stasera» + «Annulla», pinned to today while the grid moves, midnight and resume through an injected clock), `plan_repository_test` (group "Sorprendimi stasera") and `week_test` (`planDayOf`). **No 🔴 case**, for BT-280's reason. The card sits **above** the grid, so the smoke set's Piano locators were checked against it rather than changed: it never says «Nessun piatto» (SM-10 picks today's row by number + «Nessun piatto» with `.first()`), never «Oggi» (SM-11/13 click the header's «Oggi» by substring, in strict mode), and has no icon-only button (the week arrows are found as the only two unnamed buttons). `plan_tonight_card_test` pins the first two; if SM-10/11/13 go red right after a change to the card, look there first.
+
+| ID | Pri | Steps | Expected | Prevents |
+| --- | --- | --- | --- | --- |
+| BT-337 | 🟡 | Plan a dish for **tonight** → Piano | At the top, the «Stasera» card: today's date · guests, the dish name(s). Tap a dish → its **detail**, with «Apri la ricetta originale» when it has a link | FR-46: tonight's dinner and its recipe were four taps away |
+| BT-338 | 🟡 | Tap the card's **header** («Stasera» + date) | Today's dinner screen (guests, add/remove dishes) | FR-46: the header is the way to change tonight |
+| BT-339 | 🟡 | Nothing planned tonight → the card reads «… · niente in programma» → **«Scegli…»** → pick a dish → «Aggiungi (1)» | Back on the Piano, the card shows the dish and today's row too. Do it again and **back out** of the selection without picking: nothing changes, no empty dinner appears | FR-46: «Scegli…» goes straight to the selection; the dinner is created only when something is picked |
+| BT-340 | 🟡 | Tonight empty, other days of the week planned or empty → **«Sorprendimi stasera»** → choose a scope | Only **tonight** gets a dish (the other empty days stay empty), not one already planned this week; the scope sheet marks the last choice; snackbar with **«Annulla»** → tonight empties again. Without the snackbar, the footer's «Annulla» removes it as well | FR-46: one-day Sorprendimi on the same rules as FR-27/42, auto-assigned |
+| BT-341 | 🟡 | Card full → ‹ › to the next week, two weeks ahead, back with «Oggi» | The card keeps showing **tonight** throughout, without flashing empty or to a spinner | FR-46: the card is pinned to the date; its source switches between the grid's read and its own |
+| BT-342 | 🟡 | Two paired devices, both on Piano: on A plan tonight's dinner | B's card shows it **without refresh** | FR-46 reactivity: the card reads the same stream as the grid (or today's own) |
+| BT-343 | ⚪ | Leave the PWA on Piano across **midnight** (or in the background overnight, then reopen in the morning) | The card shows the **new** day; the grid stays on the week it was showing | FR-46: local-midnight timer + re-check on resume (a suspended PWA runs no timer) |
+
 ## Run history (fill in at every round)
 
 | Date | Build / Version ID | Smoke | Notes / fail |

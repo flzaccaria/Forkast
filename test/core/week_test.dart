@@ -174,4 +174,36 @@ void main() {
       expect(w.last.year, 2026);
     });
   });
+
+  group('planDayOf (FR-46 — la card "Stasera")', () {
+    test('ignora l\'ora: le 23:59 sono ancora oggi, a mezzanotte', () {
+      final d = planDayOf(DateTime(2026, 8, 2, 23, 59, 59));
+      expect(d.date, DateTime(2026, 8, 2));
+      expect(d.year, 2026);
+      expect(d.week, 31);
+      expect(d.dayOfWeek, DateTime.sunday);
+    });
+
+    test('al confine d\'anno usa l\'anno ISO, non quello di calendario', () {
+      // Venerdì 1/1/2027 appartiene alla settimana 53 del 2026.
+      final d = planDayOf(DateTime(2027, 1, 1, 8));
+      expect((d.year, d.week, d.dayOfWeek), (2026, 53, DateTime.friday));
+    });
+
+    test('coincide con il giorno della finestra che lo contiene', () {
+      for (var start = 1; start <= 7; start++) {
+        for (var offset = 0; offset < 14; offset++) {
+          final date = DateTime(2026, 12, 25).add(Duration(days: offset));
+          final d = planDayOf(date);
+          final inWindow =
+              planWindow(date, start).singleWhere((w) => w.date == d.date);
+          expect(
+            (d.year, d.week, d.dayOfWeek),
+            (inWindow.year, inWindow.week, inWindow.dayOfWeek),
+            reason: '$date, start $start',
+          );
+        }
+      }
+    });
+  });
 }

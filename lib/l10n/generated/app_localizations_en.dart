@@ -1126,4 +1126,25 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get surpriseScopeAllDetail =>
       'The whole recipe book, untried recipes included';
+
+  @override
+  String get tonightTitle => 'Tonight';
+
+  @override
+  String get tonightEmpty => 'nothing planned';
+
+  @override
+  String get tonightChoose => 'Choose…';
+
+  @override
+  String get tonightSurprise => 'Surprise me tonight';
+
+  @override
+  String get tonightSurpriseNoDishes => 'No dishes available for tonight.';
+
+  @override
+  String get tonightSurpriseDone => 'Tonight\'s dinner is picked.';
+
+  @override
+  String get tonightLoadError => 'Couldn\'t plan tonight\'s dinner.';
 }

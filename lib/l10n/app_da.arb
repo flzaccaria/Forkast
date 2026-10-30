@@ -341,5 +341,12 @@
   "surpriseScopeTitle": "Overrask mig med…",
   "surpriseScopeMineDetail": "Familiens retter, dem du har oprettet, og dine favoritter",
   "surpriseScopeFavoritesDetail": "Kun retter med stjerne",
-  "surpriseScopeAllDetail": "Hele opskriftsamlingen, også opskrifter I aldrig har prøvet"
+  "surpriseScopeAllDetail": "Hele opskriftsamlingen, også opskrifter I aldrig har prøvet",
+  "tonightTitle": "I aften",
+  "tonightEmpty": "intet planlagt",
+  "tonightChoose": "Vælg…",
+  "tonightSurprise": "Overrask mig i aften",
+  "tonightSurpriseNoDishes": "Ingen retter tilgængelige til i aften.",
+  "tonightSurpriseDone": "Aftensmaden er valgt.",
+  "tonightLoadError": "Kunne ikke planlægge aftensmaden."
 }

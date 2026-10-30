@@ -9,11 +9,14 @@ import '../database.dart';
 /// Seed-translatable dish name carried by plan DTOs.
 class DishSeedInfo {
   const DishSeedInfo({
+    required this.dishId,
     required this.name,
     this.seedKey,
     this.nameModified = false,
   });
 
+  /// The catalog dish: the "Stasera" card opens its detail (FR-46).
+  final String dishId;
   final String name;
   final String? seedKey;
   final bool nameModified;
@@ -173,7 +176,7 @@ class PlanRepository {
         .customSelect(
           'SELECT pd.id AS id, pd.day_of_week AS day_of_week, '
           'pd.guests AS guests, '
-          'd.name AS dish_name, d.seed_key AS dish_seed_key, '
+          'd.id AS dish_id, d.name AS dish_name, d.seed_key AS dish_seed_key, '
           'd.name_modified AS dish_name_modified '
           'FROM plan_day pd '
           'LEFT JOIN plan_day_dish pdd ON pdd.plan_day_id = pd.id '
@@ -198,6 +201,7 @@ class PlanRepository {
         final dishName = row.readNullable<String>('dish_name');
         if (dishName != null) {
           accum.dishes.add(DishSeedInfo(
+            dishId: row.read<String>('dish_id'),
             name: dishName,
             seedKey: row.readNullable<String>('dish_seed_key'),
             nameModified:
@@ -261,7 +265,7 @@ class PlanRepository {
         .customSelect(
           'SELECT wp.year AS year, wp.week AS week, '
           'pd.id AS id, pd.day_of_week AS day_of_week, pd.guests AS guests, '
-          'd.name AS dish_name, d.seed_key AS dish_seed_key, '
+          'd.id AS dish_id, d.name AS dish_name, d.seed_key AS dish_seed_key, '
           'd.name_modified AS dish_name_modified '
           'FROM week_plan wp '
           'JOIN plan_day pd ON pd.week_plan_id = wp.id '
@@ -296,6 +300,7 @@ class PlanRepository {
         final dishName = row.readNullable<String>('dish_name');
         if (dishName != null) {
           accum.dishes.add(DishSeedInfo(
+            dishId: row.read<String>('dish_id'),
             name: dishName,
             seedKey: row.readNullable<String>('dish_seed_key'),
             nameModified:
@@ -676,8 +681,18 @@ class PlanRepository {
   /// first. Days outside the window are never touched. [scope] (FR-42)
   /// limits the candidates: by default the household's own dishes, not the
   /// whole imported library.
+  ///
+  /// [only] narrows what gets FILLED to a subset of the window ("Sorprendimi
+  /// stasera", FR-46: just today), while every day of [days] still counts as
+  /// context — a dish already planned elsewhere in the window is not proposed
+  /// again, exactly as with the whole-window fill.
   Future<SurpriseMeResult> surpriseMeWindow(List<PlanWindowDay> days,
-      {DishScope scope = DishScope.mine}) async {
+      {DishScope scope = DishScope.mine, List<PlanWindowDay>? only}) async {
+    // Days are matched by weekday: unique within a window (7 consecutive
+    // dates), the same key used for the rows below.
+    final fill = only?.map((d) => d.dayOfWeek).toSet();
+    assert(fill == null ||
+        fill.every((dow) => days.any((d) => d.dayOfWeek == dow)));
     // Piatti già assegnati nei giorni della finestra: tutte le righe, anche
     // quelle di eventuali week_plan duplicati transitori — un duplicato non
     // deve far sembrare vuota una cena piena.
@@ -705,7 +720,9 @@ class PlanRepository {
     for (final d in days) {
       final dishes = dishesPerDow[d.dayOfWeek] ?? const [];
       if (dishes.isEmpty) {
-        emptyDays.add(d.dayOfWeek);
+        if (fill == null || fill.contains(d.dayOfWeek)) {
+          emptyDays.add(d.dayOfWeek);
+        }
       } else {
         assigned.addAll(dishes);
       }

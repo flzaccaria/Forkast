@@ -1134,4 +1134,26 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get surpriseScopeAllDetail =>
       'Tutto il ricettario, anche le ricette mai provate';
+
+  @override
+  String get tonightTitle => 'Stasera';
+
+  @override
+  String get tonightEmpty => 'niente in programma';
+
+  @override
+  String get tonightChoose => 'Scegli…';
+
+  @override
+  String get tonightSurprise => 'Sorprendimi stasera';
+
+  @override
+  String get tonightSurpriseNoDishes =>
+      'Nessun piatto disponibile per stasera.';
+
+  @override
+  String get tonightSurpriseDone => 'La cena di stasera è scelta.';
+
+  @override
+  String get tonightLoadError => 'Impossibile pianificare la cena di stasera.';
 }

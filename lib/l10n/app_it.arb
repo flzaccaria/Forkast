@@ -359,5 +359,12 @@
   "surpriseScopeTitle": "Sorprendimi con…",
   "surpriseScopeMineDetail": "I piatti di famiglia, quelli che hai creato e i preferiti",
   "surpriseScopeFavoritesDetail": "Solo i piatti con la stella",
-  "surpriseScopeAllDetail": "Tutto il ricettario, anche le ricette mai provate"
+  "surpriseScopeAllDetail": "Tutto il ricettario, anche le ricette mai provate",
+  "tonightTitle": "Stasera",
+  "tonightEmpty": "niente in programma",
+  "tonightChoose": "Scegli…",
+  "tonightSurprise": "Sorprendimi stasera",
+  "tonightSurpriseNoDishes": "Nessun piatto disponibile per stasera.",
+  "tonightSurpriseDone": "La cena di stasera è scelta.",
+  "tonightLoadError": "Impossibile pianificare la cena di stasera."
 }

@@ -1,6 +1,6 @@
 # Flow and Screen Map — Weekly Menu & Shopping List App (Forkast)
 
-*v1.3 • 9 October 2026 • Companion to the Functional Requirements v0.8 (0.9.1)*
+*v1.3.2 • 30 October 2026 • Companion to the Functional Requirements v0.8 (0.9.4)*
 
 ## 1. Purpose
 
@@ -27,7 +27,7 @@ The app is organized into **four sections** in data-flow order (FR-23), reachabl
 | Dishes | «Pianifica per…» ("Plan for…") sheet | The 7 evenings of the Plan window with the dishes already there; past evenings not selectable; forward week by week | FR-20, 40 |
 | Dishes | Dish editor | Name, course, difficulty, time, Recipe URL, ingredients in base 4, q.b. Reached from «Modifica» on the detail, or from the «+» for a new dish. «Salva» ("Save") in the app bar **and** in a fixed bar at the bottom | FR-1, 2, 3, 6, 14 |
 | Dishes | Ingredient picker | Search in the shared catalog (typeahead); creation of a new item with an anti-duplicate check; in «Cosa posso fare?» multiple selection, without creation | FR-3, 4, 13, 38 |
-| Plan | Weekly plan | Week of dinners (‹ › arrows and **horizontal swipe** on the body); copy previous week; «Sorprendimi» ("Surprise me") (with the Miei/Preferiti/Tutti scope sheet) / «Annulla» ("Undo"); history | FR-7, 9, 19, 20, 26, 27, 30, 42 |
+| Plan | Weekly plan | **«Stasera»** ("Tonight") card at the top: today's dinner, whatever week is shown; week of dinners (‹ › arrows and **horizontal swipe** on the body); copy previous week; «Sorprendimi» ("Surprise me") (with the Miei/Preferiti/Tutti scope sheet) / «Annulla» ("Undo"); history | FR-7, 9, 19, 20, 26, 27, 30, 42, 46 |
 | Plan | Dinner of the day | Guests per evening (overridable default) and dishes | FR-8, 9 |
 | Plan | Dish selection | Multiple selection with the catalog's tools: same Miei/Preferiti/Tutti view, same filter sheet, same rows (chips, «da quanto») | FR-7, 15, 41 |
 | Plan | Week history | Past weeks, read-only (days, dishes, guests) | FR-30 |
@@ -68,6 +68,7 @@ The app is organized into **four sections** in data-flow order (FR-23), reachabl
 
 ### Plan
 
+- **«Stasera» card** at the top (FR-46), pinned to **today** while the arrows move the grid: tap a dish → Dish detail (recipe link); tap the header → Dinner of the day. With nothing planned tonight: «Scegli…» → Dish selection → back to the Plan with tonight planned (backing out creates nothing); «Sorprendimi stasera» → scope sheet → tonight only gets one dish (a snackbar offers «Annulla»). «Today» changes at midnight.
 - The grid shows the **calendar window** of 7 consecutive dates starting on the «Inizio settimana» ("Week starts on") day (FR-20 v0.8.2): with a start ≠ Monday it straddles two ISO weeks, and the dates always ascend. Header = range of the window + number of the ISO week of its Monday.
 - Weekly plan → Dinner of the day (tap a day; the dinner belongs to ITS ISO week, even when the window spans two).
 - Dinner of the day → Dish selection («+ aggiungi piatto» ("+ add dish")): multiple-choice rows with the Catalog's tools (Miei/Preferiti/Tutti view, filter sheet, chips and «da quanto»); no «Cosa posso fare?».
@@ -121,6 +122,7 @@ The app is organized into **four sections** in data-flow order (FR-23), reachabl
 - Protected deletions when an item is in use; merging duplicates only with matching units.
 - **«Cosa posso fare?»** is a mode of the Dish catalog, not a section: you decide what to cook with the same filters as always. The comparison is **binary** (no quantities) and **ignores q.b. items**, which always count as available. The selection is **ephemeral**: neither saved nor synced, because a saved list of «what I have at home» would be a pantry, and pantry management is out of scope.
 
+- **«Stasera»** (FR-46) is pinned to the date, not to the week shown, and has no time-of-day logic: until midnight «tonight» is today's dinner, even after it has been eaten. «Scegli…» skips the dinner screen: tonight's dinner is created only when a dish is picked.
 - **Touch ergonomics** (FR-44/45): in the List the frequent gesture (checking) gets the whole row, the rare one (editing) a long press; the «Annulla» snackbar is part of the gesture, because checked items are hidden by default and an accidental tap would make the item vanish. The screen stays on only with the List in the foreground. No compact density: the targets stay the default ones.
 - **Catalog at scale** (FR-39…43, with ~4k recipes): tapping a dish **consults** it, editing it is a deliberate action («Modifica»). The default view is **«Miei»**, not the whole recipe collection. The **star** is household data (synced), the view a device preference. «Miei · Preferiti · Tutti» is a single three-item control, not a switch plus a chip: favorites are always inside «Miei». «Cosa posso fare?» ends by **planning**, not by adding manual items, which would add up with the generated rows (full reasoning in the Requirements §16).
 
@@ -144,3 +146,4 @@ The app is organized into **four sections** in data-flow order (FR-23), reachabl
 | **v1.2.1** | 28 September 2026 | **Dishes**: new **«Cosa posso fare?»** mode of the Catalog (FR-38, Requirements 0.8.3). New row in §3, flow in §4, reuse of the Ingredient picker in multiple selection without creation (§3, §5), design decision in §7. Source filter (FR-35) added to the Catalog row in §3. File name unchanged. |
 | **v1.3** | 9 October 2026 | **Catalog at scale** (FR-39…43, Requirements 0.9.1). New screens in §3: read-only **Dish detail** and the **«Pianifica per…»** sheet. **Dishes**: tap on a dish → Detail → «Modifica» → Editor (the «+» still goes straight to the Editor); **Miei · Preferiti · Tutti** view; star on the row; row without «mai» ("never") or source. **«Cosa posso fare?»**: tap → Detail, «Pianifica…» on the results with what you have checked in the List. **Plan**: Dish selection on a par with the Catalog; scope sheet for «Sorprendimi». §5 and §7 updated. File renamed `v1.2 → v1.3`. |
 | **v1.3.1** | 10 October 2026 | **Touch ergonomics** (FR-44/45, Requirements 0.9.2). **List**: tap on the row = check with «Annulla» in a snackbar, long press = edit, taller rows, screen kept on while it is on screen. **Dishes**: «Salva» also in a bottom bar in the Editor; quantity fields with select-on-focus. **Plan**: horizontal swipe between weeks. §3, §4, §7 updated. File name unchanged. |
+| **v1.3.2** | 30 October 2026 | **Daily moments** (FR-46, Requirements 0.9.4). **Plan**: «Stasera» card at the top — tonight's dishes to the detail, the header to the dinner, «Scegli…» and «Sorprendimi stasera» when tonight is empty. §3, §4, §7 updated. File name unchanged. |

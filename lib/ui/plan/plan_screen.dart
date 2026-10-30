@@ -9,12 +9,15 @@ import '../../core/week.dart';
 import '../../data/repositories/plan_repository.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
+import '../dishes/dish_detail_screen.dart';
 import '../dishes/dish_scope_bar.dart';
 import '../haptics.dart';
 import '../theme.dart';
 import '../widgets/forkast_app_bar.dart';
 import 'day_screen.dart';
+import 'dish_picker_screen.dart';
 import 'history_screen.dart';
+import 'tonight_card.dart';
 
 /// Weeks to move for a horizontal swipe on the plan body (T4): +1 for a swipe
 /// to the left (next week), −1 to the right (previous), 0 when the gesture is
@@ -30,13 +33,17 @@ int weekSwipeDelta({required double dx, required double velocity}) {
 }
 
 class PlanScreen extends StatefulWidget {
-  const PlanScreen({super.key});
+  const PlanScreen({super.key, @visibleForTesting this.now = DateTime.now});
+
+  /// The wall clock: what "today" is for the grid and the "Stasera" card.
+  /// Injectable so the midnight rollover (FR-46) is testable.
+  final DateTime Function() now;
 
   @override
   State<PlanScreen> createState() => _PlanScreenState();
 }
 
-class _PlanScreenState extends State<PlanScreen> {
+class _PlanScreenState extends State<PlanScreen> with WidgetsBindingObserver {
   late PlanRepository _repo;
   int _weekStartDay = DateTime.monday;
   StreamSubscription<int>? _weekStartDaySub;
@@ -46,7 +53,23 @@ class _PlanScreenState extends State<PlanScreen> {
   Stream<bool>? _autoAssignedStream;
   String? _autoAssignedKey;
 
-  DateTime _reference = DateTime.now();
+  /// Today's own evening, read only while the grid shows a window WITHOUT
+  /// today (FR-46): when the visible window covers today the card reads the
+  /// grid's overview instead — one query, not two.
+  Stream<Map<PlanDayKey, DayOverview>>? _tonightStream;
+  String? _tonightKey;
+
+  /// The last tonight's evening the card showed, and for which date. Week
+  /// navigation switches the card's source (grid ⇄ its own stream), and a
+  /// StreamBuilder keeps the OLD stream's data while the new one is pending —
+  /// so the card shows this instead, never a stale window nor a spinner.
+  ({DateTime date, DayOverview? overview})? _tonightLast;
+
+  /// Local midnight: the card is "today" until then (FR-46), and the grid's
+  /// today highlight moves with it. Same pattern as the List's horizon timer.
+  Timer? _midnightTimer;
+
+  late DateTime _reference = widget.now();
 
   /// Spostamento orizzontale accumulato dello swipe in corso (T4).
   double _swipeDx = 0;
@@ -61,6 +84,13 @@ class _PlanScreenState extends State<PlanScreen> {
   String get _windowKey => _window.first.date.toIso8601String();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleMidnightRefresh();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
@@ -70,6 +100,8 @@ class _PlanScreenState extends State<PlanScreen> {
     _overviewKey = null;
     _autoAssignedStream = null;
     _autoAssignedKey = null;
+    _tonightStream = null;
+    _tonightKey = null;
     // In STREAM, non one-shot: il Piano vive in un IndexedStack, quindi il
     // suo State sopravvive alla navigazione e `didChangeDependencies` non
     // rigira tornando da Impostazioni — con la lettura singola, cambiare il
@@ -92,8 +124,35 @@ class _PlanScreenState extends State<PlanScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midnightTimer?.cancel();
     _weekStartDaySub?.cancel();
     super.dispose();
+  }
+
+  /// A PWA resumed in the morning may not have run its midnight timer yet
+  /// (a suspended page runs no timers): re-read the clock on resume too.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _onClockMoved();
+  }
+
+  void _scheduleMidnightRefresh() {
+    _midnightTimer?.cancel();
+    final now = widget.now();
+    final nextMidnight =
+        DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    final delay = nextMidnight.difference(now) + const Duration(seconds: 1);
+    _midnightTimer = Timer(delay, _onClockMoved);
+  }
+
+  /// Rebuilds with the current date: the card moves to the new day (its
+  /// source is chosen in build). `_reference` is NOT moved: the grid stays on
+  /// the window the user is looking at, as before.
+  void _onClockMoved() {
+    if (!mounted) return;
+    _scheduleMidnightRefresh();
+    setState(() {});
   }
 
   /// Memoizzato per finestra: creato dentro build() veniva ricreato a ogni
@@ -119,6 +178,18 @@ class _PlanScreenState extends State<PlanScreen> {
     return _autoAssignedStream!;
   }
 
+  /// Memoized per day, like the others: the card's source when the visible
+  /// window does not contain today.
+  Stream<Map<PlanDayKey, DayOverview>> _ensureTonightStream(
+      PlanWindowDay today) {
+    final key = today.date.toIso8601String();
+    if (_tonightKey != key) {
+      _tonightKey = key;
+      _tonightStream = _repo.watchWindowOverview([today]);
+    }
+    return _tonightStream!;
+  }
+
   /// Best-effort cleanup of duplicate week plans created by a cross-device race
   /// (see [PlanRepository.watchWeekPlan]); a no-op when there is nothing to
   /// merge. Fire-and-forget: the streams already read the canonical row, so a
@@ -137,7 +208,7 @@ class _PlanScreenState extends State<PlanScreen> {
   }
 
   void _goToday() {
-    _reference = DateTime.now();
+    _reference = widget.now();
     _convergeWindow();
     setState(() {});
   }
@@ -208,19 +279,26 @@ class _PlanScreenState extends State<PlanScreen> {
     }
   }
 
-  /// Sorprendimi (FR-26/27) with a scope (FR-42): a one-tap sheet, the last
-  /// choice remembered per device and marked. "Annulla" is unchanged.
-  Future<void> _surpriseMe() async {
-    final l = AppLocalizations.of(context);
+  /// The Sorprendimi scope (FR-42): a one-tap sheet, the last choice
+  /// remembered per device and marked. Null when dismissed.
+  Future<DishScope?> _pickSurpriseScope() async {
     final last = await loadDishScope(kSurpriseScopePrefKey);
-    if (!mounted) return;
+    if (!mounted) return null;
     final scope = await showModalBottomSheet<DishScope>(
       context: context,
       builder: (_) => _SurpriseScopeSheet(selected: last),
     );
-    if (scope == null || !mounted) return;
+    if (scope == null || !mounted) return null;
     Haptics.selection();
     unawaited(saveDishScope(kSurpriseScopePrefKey, scope));
+    return scope;
+  }
+
+  /// Sorprendimi (FR-26/27) with a scope (FR-42). "Annulla" is unchanged.
+  Future<void> _surpriseMe() async {
+    final l = AppLocalizations.of(context);
+    final scope = await _pickSurpriseScope();
+    if (scope == null) return;
     final result = await _repo.surpriseMeWindow(_window, scope: scope);
     if (!mounted) return;
     if (result.filledCount == 0) {
@@ -242,6 +320,115 @@ class _PlanScreenState extends State<PlanScreen> {
 
   Future<void> _undoSurpriseMe() async {
     await _repo.undoSurpriseMeWindow(_window);
+  }
+
+  // --- "Stasera" (FR-46) -----------------------------------------------------
+
+  void _openTonight() {
+    Haptics.selection();
+    _openDay(planDayOf(widget.now()));
+  }
+
+  void _openTonightDish(String dishId) {
+    Haptics.selection();
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => DishDetailScreen(dishId: dishId),
+    ));
+  }
+
+  /// Straight to the picker, not through the day screen: the evening is
+  /// created only when something was picked, so backing out leaves nothing.
+  Future<void> _chooseTonight() async {
+    Haptics.selection();
+    final selected = await Navigator.of(context).push<List<String>>(
+      MaterialPageRoute(builder: (_) => const DishPickerScreen()),
+    );
+    if (selected == null || selected.isEmpty) return;
+    final today = planDayOf(widget.now());
+    try {
+      final day =
+          await _repo.ensurePlanDay(today.year, today.week, today.dayOfWeek);
+      await _repo.addDishes(day.id, selected);
+    } catch (e, st) {
+      debugPrint('PlanScreen._chooseTonight fallita: $e\n$st');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context).tonightLoadError),
+      ));
+    }
+  }
+
+  /// Sorprendimi for today only: the same pure selection, scope sheet and
+  /// remembered choice as the week's, through the window primitive with a
+  /// one-day subset — the rest of today's window is context, so a dish
+  /// already planned this week is not proposed again. `auto_assigned` is set,
+  /// so the week's "Annulla" covers it too; the SnackBar's undoes just today.
+  Future<void> _surpriseTonight() async {
+    final l = AppLocalizations.of(context);
+    final scope = await _pickSurpriseScope();
+    if (scope == null) return;
+    final now = widget.now();
+    final today = planDayOf(now);
+    final result = await _repo.surpriseMeWindow(
+      planWindow(now, _weekStartDay),
+      scope: scope,
+      only: [today],
+    );
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (result.filledCount == 0) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l.tonightSurpriseNoDishes)),
+      );
+      return;
+    }
+    messenger.showSnackBar(SnackBar(
+      content: Text(l.tonightSurpriseDone),
+      action: SnackBarAction(
+        label: l.surpriseMeUndo,
+        onPressed: () => _repo.undoSurpriseMeWindow([today]),
+      ),
+    ));
+  }
+
+  /// The card's data: the grid's overview when the visible window contains
+  /// today, otherwise today's own (memoized) stream.
+  Widget _buildTonight(
+    List<PlanWindowDay> window,
+    AsyncSnapshot<Map<PlanDayKey, DayOverview>> visible,
+  ) {
+    final today = planDayOf(widget.now());
+    final PlanDayKey key =
+        (year: today.year, week: today.week, dayOfWeek: today.dayOfWeek);
+
+    Widget card(AsyncSnapshot<Map<PlanDayKey, DayOverview>> snap) {
+      // Only an `active` snapshot belongs to the current stream: right after
+      // a switch the StreamBuilder still holds the previous stream's data.
+      if (snap.connectionState == ConnectionState.active && snap.hasData) {
+        _tonightLast = (date: today.date, overview: snap.data![key]);
+      }
+      final last = _tonightLast;
+      final known = last != null && last.date == today.date;
+      return TonightCard(
+        date: today.date,
+        overview: known ? last.overview : null,
+        loading: !known,
+        onOpenDay: _openTonight,
+        onOpenDish: _openTonightDish,
+        onChoose: _chooseTonight,
+        onSurprise: _surpriseTonight,
+      );
+    }
+
+    final inWindow = window.any((d) =>
+        d.year == today.year &&
+        d.week == today.week &&
+        d.dayOfWeek == today.dayOfWeek);
+    if (inWindow) return card(visible);
+    return StreamBuilder<Map<PlanDayKey, DayOverview>>(
+      stream: _ensureTonightStream(today),
+      builder: (context, snap) => card(snap),
+    );
   }
 
   Future<void> _openDay(PlanWindowDay day) async {
@@ -280,54 +467,56 @@ class _PlanScreenState extends State<PlanScreen> {
     final window = _window;
     return Scaffold(
       appBar: forkastAppBar(context),
-      body: Column(
-        children: [
-          _WeekHeader(
-            label: l.planWeekLabel(_labelWeek.week, _labelWeek.year),
-            range: _rangeLabel(),
-            onPrev: () => _shiftWeek(-1),
-            onNext: () => _shiftWeek(1),
-            onToday: _goToday,
-            onHistory: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const HistoryScreen()),
-            ),
-          ),
-          Divider(
-            height: 0.5,
-            color: Theme.of(context).extension<ForkastTokens>()!.border,
-          ),
-          Expanded(
-            // T4 reachability: a horizontal swipe on the week BODY is exactly
-            // a tap on ‹/› — no new data path, the window model and the
-            // memoized streams are untouched. On the body, not the screen
-            // edge: edge swipes belong to iOS back navigation (and, in the
-            // PWA, to Safari's own back). The arrows stay.
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragStart: (_) => _swipeDx = 0,
-              onHorizontalDragUpdate: (d) => _swipeDx += d.delta.dx,
-              onHorizontalDragEnd: (d) {
-                final delta = weekSwipeDelta(
-                  dx: _swipeDx,
-                  velocity: d.primaryVelocity ?? 0,
-                );
-                _swipeDx = 0;
-                if (delta == 0) return;
-                Haptics.selection();
-                _shiftWeek(delta);
-              },
-              child: StreamBuilder<Map<PlanDayKey, DayOverview>>(
-                stream: _ensureOverviewStream(),
-                builder: (context, overviewSnap) {
-                  final overview = overviewSnap.data ?? const {};
-                  final isEmpty =
-                      overview.values.every((ov) => ov.dishCount == 0);
-                  return _buildDayList(window, overview, weekEmpty: isEmpty);
-                },
+      // The grid's overview feeds the "Stasera" card too (FR-46) whenever the
+      // visible window contains today, so it wraps both.
+      body: StreamBuilder<Map<PlanDayKey, DayOverview>>(
+        stream: _ensureOverviewStream(),
+        builder: (context, overviewSnap) {
+          final overview = overviewSnap.data ?? const {};
+          final isEmpty = overview.values.every((ov) => ov.dishCount == 0);
+          return Column(
+            children: [
+              _buildTonight(window, overviewSnap),
+              _WeekHeader(
+                label: l.planWeekLabel(_labelWeek.week, _labelWeek.year),
+                range: _rangeLabel(),
+                onPrev: () => _shiftWeek(-1),
+                onNext: () => _shiftWeek(1),
+                onToday: _goToday,
+                onHistory: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                ),
               ),
-            ),
-          ),
-        ],
+              Divider(
+                height: 0.5,
+                color: Theme.of(context).extension<ForkastTokens>()!.border,
+              ),
+              Expanded(
+                // T4 reachability: a horizontal swipe on the week BODY is exactly
+                // a tap on ‹/› — no new data path, the window model and the
+                // memoized streams are untouched. On the body, not the screen
+                // edge: edge swipes belong to iOS back navigation (and, in the
+                // PWA, to Safari's own back). The arrows stay.
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => _swipeDx = 0,
+                  onHorizontalDragUpdate: (d) => _swipeDx += d.delta.dx,
+                  onHorizontalDragEnd: (d) {
+                    final delta = weekSwipeDelta(
+                      dx: _swipeDx,
+                      velocity: d.primaryVelocity ?? 0,
+                    );
+                    _swipeDx = 0;
+                    if (delta == 0) return;
+                    Haptics.selection();
+                    _shiftWeek(delta);
+                  },
+                  child: _buildDayList(window, overview, weekEmpty: isEmpty),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -339,7 +528,7 @@ class _PlanScreenState extends State<PlanScreen> {
   }) {
     final l = AppLocalizations.of(context);
     final tokens = Theme.of(context).extension<ForkastTokens>()!;
-    final today = DateTime.now();
+    final today = widget.now();
     return Column(
       children: [
         if (weekEmpty)

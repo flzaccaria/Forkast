@@ -1129,4 +1129,26 @@ class AppLocalizationsDa extends AppLocalizations {
   @override
   String get surpriseScopeAllDetail =>
       'Hele opskriftsamlingen, også opskrifter I aldrig har prøvet';
+
+  @override
+  String get tonightTitle => 'I aften';
+
+  @override
+  String get tonightEmpty => 'intet planlagt';
+
+  @override
+  String get tonightChoose => 'Vælg…';
+
+  @override
+  String get tonightSurprise => 'Overrask mig i aften';
+
+  @override
+  String get tonightSurpriseNoDishes =>
+      'Ingen retter tilgængelige til i aften.';
+
+  @override
+  String get tonightSurpriseDone => 'Aftensmaden er valgt.';
+
+  @override
+  String get tonightLoadError => 'Kunne ikke planlægge aftensmaden.';
 }

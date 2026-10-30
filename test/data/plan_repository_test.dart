@@ -520,4 +520,71 @@ void main() {
       expect(await repo.watchHasAutoAssigned(2026, 33).first, false);
     });
   });
+
+  group('Sorprendimi stasera — un giorno della finestra (FR-46)', () {
+    // Una finestra nel futuro lontano: lì nessun piatto ha una "ultima
+    // volta" (contano solo le settimane passate/correnti), quindi l'unica
+    // cosa che può scartare un candidato è il contesto della finestra.
+    final window = planWindow(DateTime(2099, 8, 5), DateTime.monday);
+    final today = window[2];
+    PlanDayKey keyOf(PlanWindowDay d) =>
+        (year: d.year, week: d.week, dayOfWeek: d.dayOfWeek);
+
+    test('riempie SOLO il giorno richiesto, con auto_assigned', () async {
+      final repo = PlanRepository(db, householdId);
+      await seedDish('Pasta');
+      await seedDish('Riso');
+      final result = await repo.surpriseMeWindow(window, only: [today]);
+      expect(result.requestedCount, 1);
+      expect(result.filledCount, 1);
+
+      final overview = await repo.watchWindowOverview(window).first;
+      expect(overview.keys, [keyOf(today)],
+          reason: 'gli altri sei giorni vuoti restano vuoti');
+      expect(await repo.watchHasAutoAssignedWindow([today]).first, isTrue,
+          reason: '"Annulla" deve poterlo togliere');
+    });
+
+    test('il resto della finestra è contesto: un piatto già in settimana '
+        'non viene riproposto', () async {
+      final repo = PlanRepository(db, householdId);
+      final pasta = await seedDish('Pasta'); // primo per id a parità
+      final riso = await seedDish('Riso');
+      final fri = window[4];
+      final day = await repo.ensurePlanDay(fri.year, fri.week, fri.dayOfWeek);
+      await repo.addDishes(day.id, [pasta]);
+
+      final result = await repo.surpriseMeWindow(window, only: [today]);
+      expect(result.assignments, {today.dayOfWeek: riso});
+    });
+
+    test('stasera già pianificata: niente da riempire', () async {
+      final repo = PlanRepository(db, householdId);
+      final pasta = await seedDish('Pasta');
+      await seedDish('Riso');
+      final day =
+          await repo.ensurePlanDay(today.year, today.week, today.dayOfWeek);
+      await repo.addDishes(day.id, [pasta]);
+
+      final result = await repo.surpriseMeWindow(window, only: [today]);
+      expect(result.requestedCount, 0);
+      expect(result.filledCount, 0);
+      expect(await repo.watchDayDishes(day.id).first, hasLength(1));
+    });
+
+    test("l'Annulla della SnackBar (finestra di un giorno) toglie solo "
+        'stasera', () async {
+      final repo = PlanRepository(db, householdId);
+      await seedDish('Pasta');
+      await seedDish('Riso');
+      await repo.surpriseMeWindow(window, only: [today]);
+      await repo.surpriseMeWindow(window, only: [window[0]]);
+      await repo.undoSurpriseMeWindow([today]);
+
+      final overview = await repo.watchWindowOverview(window).first;
+      expect(overview[keyOf(today)]?.dishCount ?? 0, 0);
+      expect(overview[keyOf(window[0])]!.dishCount, 1,
+          reason: "l'auto-assegnato di un altro giorno sopravvive");
+    });
+  });
 }
