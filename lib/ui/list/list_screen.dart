@@ -197,6 +197,7 @@ class _ListContent extends StatefulWidget {
 
 class _ListContentState extends State<_ListContent> {
   StreamSubscription<String>? _planHashSub;
+  StreamSubscription<bool>? _duplicatesSub;
   Timer? _midnightTimer;
   late Stream<List<GeneratedItemView>> _generatedStream;
 
@@ -210,6 +211,7 @@ class _ListContentState extends State<_ListContent> {
     super.initState();
     _generatedStream = widget.repo.watchGeneratedItems(widget.list.id);
     _subscribePlanHash();
+    _subscribeDuplicates();
     _scheduleMidnightCheck();
     SharedPreferences.getInstance().then((prefs) {
       if (!mounted) return;
@@ -238,11 +240,14 @@ class _ListContentState extends State<_ListContent> {
       _generatedStream = widget.repo.watchGeneratedItems(widget.list.id);
       _planHashSub?.cancel();
       _subscribePlanHash();
+      _duplicatesSub?.cancel();
+      _subscribeDuplicates();
     }
     // After regeneration completes, re-check in case the plan changed
     // while regeneration was in progress.
     if (old.generating && !widget.generating) {
       _autoRegenIfNeeded();
+      _repairDuplicatesIfNeeded();
     }
   }
 
@@ -255,6 +260,33 @@ class _ListContentState extends State<_ListContent> {
     _planHashSub = widget.repo
         .watchPlanHash(listId: widget.list.id)
         .listen((hash) => _autoRegenIfNeeded(emittedHash: hash));
+  }
+
+  /// Una lista con due righe per lo stesso ingrediente arriva solo dal sync
+  /// (vedi [ListRepository.watchHasDuplicateGeneratedRows]) e ha l'impronta
+  /// "giusta": il confronto dell'impronta non la vedrebbe mai. Si rigenera,
+  /// in silenzio come ogni rigenerazione (FR-21).
+  void _subscribeDuplicates() {
+    _duplicatesSub = widget.repo
+        .watchHasDuplicateGeneratedRows(widget.list.id)
+        .listen((hasDuplicates) {
+      if (hasDuplicates && mounted && !widget.generating) {
+        widget.onRegenerate();
+      }
+    });
+  }
+
+  /// Riletta fresca a fine rigenerazione: doppioni arrivati dal sync MENTRE
+  /// si rigenerava sono stati ignorati dal listener qui sopra, e lo stream
+  /// non li riannuncerebbe più. Una lista appena rigenerata non ne ha, quindi
+  /// non c'è ciclo.
+  Future<void> _repairDuplicatesIfNeeded() async {
+    final hasDuplicates = await widget.repo
+        .watchHasDuplicateGeneratedRows(widget.list.id)
+        .first;
+    if (hasDuplicates && mounted && !widget.generating) {
+      widget.onRegenerate();
+    }
   }
 
   /// The horizon depends on the wall clock: at the next local midnight a
@@ -288,6 +320,7 @@ class _ListContentState extends State<_ListContent> {
   @override
   void dispose() {
     _planHashSub?.cancel();
+    _duplicatesSub?.cancel();
     _midnightTimer?.cancel();
     super.dispose();
   }

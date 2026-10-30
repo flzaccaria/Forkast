@@ -33,6 +33,10 @@ class _MockSink implements CrudUploadSink {
   final deleteCalls = <(String, List<String>)>[];
   final patchCalls = <(String, String, Map<String, dynamic>)>[];
 
+  /// Every call in arrival order, as `put:<ids>` / `del:<ids>` / `patch:<id>`
+  /// (ids comma-separated): the only view that shows ordering ACROSS kinds.
+  final log = <String>[];
+
   /// IDs that trigger a fatal error on upsert/delete/patch.
   final Set<String> fatalIds;
 
@@ -55,6 +59,7 @@ class _MockSink implements CrudUploadSink {
   Future<void> upsertRows(
       String table, List<Map<String, dynamic>> rows) async {
     upsertCalls.add((table, rows));
+    log.add('put:${rows.map((r) => r['id']).join(',')}');
     for (final row in rows) {
       _checkRow(row['id'] as String);
     }
@@ -63,6 +68,7 @@ class _MockSink implements CrudUploadSink {
   @override
   Future<void> deleteRows(String table, List<String> ids) async {
     deleteCalls.add((table, ids));
+    log.add('del:${ids.join(',')}');
     for (final id in ids) {
       _checkRow(id);
     }
@@ -72,6 +78,7 @@ class _MockSink implements CrudUploadSink {
   Future<void> patchRow(
       String table, String id, Map<String, dynamic> data) async {
     patchCalls.add((table, id, data));
+    log.add('patch:$id');
     _checkRow(id);
   }
 }
@@ -376,6 +383,102 @@ void main() {
       final allUpserted =
           sink.upsertCalls.expand((c) => c.$2).map((r) => r['id']).toList();
       expect(allUpserted, contains('d-ok'));
+    });
+
+    test('delete poi PUT: l\'ordine osservato è esattamente quello di coda',
+        () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      await processCrudBatch(
+          _batch([
+            _put(1, 'dish', 'd-a'),
+            _del(2, 'dish', 'd-det'),
+            _put(3, 'dish', 'd-det'),
+          ], t: t),
+          sink);
+
+      expect(sink.log, ['put:d-a', 'del:d-det', 'put:d-det']);
+      expect(t.completed, true);
+    });
+
+    test('delete poi PATCH dello stesso id: ordine di coda anche qui',
+        () async {
+      // Raggruppato, il patch correrebbe prima del delete e la riga
+      // (ricreata in mezzo) finirebbe cancellata.
+      final sink = _MockSink();
+      final t = _Tracker();
+      await processCrudBatch(
+          _batch([
+            _del(1, 'list_generated_row', 'g-1'),
+            _put(2, 'list_generated_row', 'g-1', {'qty': 100}),
+            _patch(3, 'list_generated_row', 'g-1', {'qty': 200}),
+          ], t: t),
+          sink);
+
+      expect(sink.log, ['del:g-1', 'put:g-1', 'patch:g-1']);
+      expect(t.completed, true);
+    });
+
+    // 30/10/2026, liste doppie: due rigenerazioni a id casuali nella stessa
+    // coda (la prima inserisce, la seconda cancella ciò che la prima aveva
+    // inserito e inserisce di nuovo) facevano scattare il percorso riga per
+    // riga: ~130 richieste e 15 s per una lista di 63 righe. PUT poi DELETE
+    // raggruppati finiscono comunque con la riga cancellata: si resta bulk.
+    test('PUT poi DELETE dello stesso id resta nel percorso bulk', () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      final first = [for (var i = 0; i < 63; i++) 'a$i'];
+      final second = [for (var i = 0; i < 63; i++) 'b$i'];
+      var clientId = 0;
+      await processCrudBatch(
+          _batch([
+            for (final id in first) _put(clientId++, 'list_generated_row', id),
+            for (final id in first) _del(clientId++, 'list_generated_row', id),
+            for (final id in second)
+              _put(clientId++, 'list_generated_row', id),
+          ], t: t),
+          sink);
+
+      // Un upsert (126 righe) e un delete (63 id): 2 richieste, non 189.
+      expect(sink.log, hasLength(2));
+      expect(sink.upsertCalls.single.$2, hasLength(126));
+      expect(sink.deleteCalls.single.$2, first);
+      // L'upsert precede il delete: le righe della prima rigenerazione
+      // finiscono cancellate, quelle della seconda restano.
+      expect(sink.log.first, startsWith('put:'));
+      expect(t.completed, true);
+    });
+
+    test('PATCH poi DELETE dello stesso id resta nel percorso bulk', () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      await processCrudBatch(
+          _batch([
+            _patch(1, 'list_generated_row', 'g-1', {'qty': 200}),
+            _put(2, 'list_generated_row', 'g-2'),
+            _del(3, 'list_generated_row', 'g-1'),
+          ], t: t),
+          sink);
+
+      expect(sink.log, ['put:g-2', 'patch:g-1', 'del:g-1']);
+      expect(t.completed, true);
+    });
+
+    test('nel percorso in-order i PUT di un household abbandonato restano '
+        'scartati', () async {
+      final sink = _MockSink();
+      final t = _Tracker();
+      await processCrudBatch(
+          _batch([
+            _put(1, 'dish', 'd-old', {'household_id': 'hh-old'}),
+            _del(2, 'dish', 'd-det'),
+            _put(3, 'dish', 'd-det', {'household_id': 'hh-cur'}),
+          ], t: t),
+          sink,
+          currentHouseholdId: 'hh-cur');
+
+      expect(sink.log, ['del:d-det', 'put:d-det']);
+      expect(t.completed, true);
     });
   });
 

@@ -120,21 +120,32 @@ bool _isForeignHousehold(CrudEntry op, String current) {
 /// child→parent order. Calls [batch.complete()] once after all ops.
 ///
 /// ⚠️ Il raggruppamento riordina le operazioni (tutti gli upsert, poi tutti i
-/// delete), e questo è corretto SOLO finché nessun id compare in entrambi i
-/// gruppi. Con gli id deterministici del batch FR-36 può succedere: elimina un
+/// delete), e questo cambia l'esito SOLO quando un id viene cancellato e POI
+/// riscritto. Con gli id deterministici del batch FR-36 succede: elimina un
 /// piatto importato, poi "Rilancia import ricette" lo ricrea con lo STESSO id
 /// nella stessa sessione offline — la coda contiene `delete X` seguito da
 /// `put X`. Raggruppando, l'upsert correrebbe PRIMA e il delete DOPO: il
 /// server finirebbe senza il piatto, e il sync-down lo cancellerebbe anche in
-/// locale — il piatto appena reimportato sparirebbe da solo. In quel caso
-/// (raro) si rinuncia al bulk e si processa nell'ordine originale della coda,
-/// che è FK-valido per costruzione (era l'ordine delle scritture locali).
+/// locale — il piatto appena reimportato sparirebbe da solo. In quel caso si
+/// rinuncia al bulk e si processa nell'ordine originale della coda, che è
+/// FK-valido per costruzione (era l'ordine delle scritture locali).
+///
+/// Il caso opposto — `put X` (o `patch X`) seguito da `delete X` — NON ha
+/// bisogno dell'ordine di coda: raggruppato finisce comunque con X
+/// cancellato, che è l'esito giusto. Fino al 30/10/2026 il controllo
+/// scattava anche lì, e scattava di continuo: con le righe generate della
+/// lista a id casuali, due rigenerazioni nella stessa coda (la prima inserisce
+/// X, la seconda lo cancella) mandavano TUTTO il batch riga per riga — 63
+/// righe di lista diventavano ~130 richieste e 15 secondi, durante i quali
+/// l'altro telefono vedeva il piatto nuovo ma non la lista nuova, e la
+/// rigenerava a sua volta: è così che sono nate le liste doppie.
 @visibleForTesting
 Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink,
     {String? currentHouseholdId}) async {
   final upserts = <String, List<CrudEntry>>{};
   final patches = <String, List<CrudEntry>>{};
   final deletes = <String, List<CrudEntry>>{};
+  final kept = <CrudEntry>[];
 
   var foreignSkipped = 0;
   for (final op in batch.crud) {
@@ -150,6 +161,7 @@ Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink,
       foreignSkipped++;
       continue;
     }
+    kept.add(op);
     switch (op.op) {
       case UpdateType.put:
         (upserts[op.table] ??= []).add(op);
@@ -166,13 +178,8 @@ Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink,
     );
   }
 
-  final deletedIds =
-      deletes.values.expand((l) => l).map((e) => '${e.table}/${e.id}').toSet();
-  final conflict = [...upserts.values, ...patches.values]
-      .expand((l) => l)
-      .any((e) => deletedIds.contains('${e.table}/${e.id}'));
-  if (conflict) {
-    await _processInOrder(batch, sink);
+  if (_rewritesAfterDelete(kept)) {
+    await _processInOrder(batch, kept, sink);
     return;
   }
 
@@ -198,11 +205,29 @@ Future<void> processCrudBatch(CrudBatch batch, CrudUploadSink sink,
   await batch.complete();
 }
 
+/// True se in [ops] (in ordine di coda) un id viene cancellato e poi
+/// riscritto da un PUT o un PATCH: l'unica forma che il raggruppamento
+/// sbaglierebbe (vedi [processCrudBatch]).
+bool _rewritesAfterDelete(List<CrudEntry> ops) {
+  final deleted = <String>{};
+  for (final op in ops) {
+    final key = '${op.table}/${op.id}';
+    if (op.op == UpdateType.delete) {
+      deleted.add(key);
+    } else if (deleted.contains(key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Percorso lento per il caso delete-then-recreate: ogni operazione viene
 /// eseguita singolarmente, nell'ordine esatto della coda locale. Niente bulk,
 /// ma preserva la causalità (il delete di X resta PRIMA della sua ricreazione).
-Future<void> _processInOrder(CrudBatch batch, CrudUploadSink sink) async {
-  for (final op in batch.crud) {
+/// [ops] sono le operazioni del batch già filtrate (household abbandonati).
+Future<void> _processInOrder(
+    CrudBatch batch, List<CrudEntry> ops, CrudUploadSink sink) async {
+  for (final op in ops) {
     try {
       switch (op.op) {
         case UpdateType.put:

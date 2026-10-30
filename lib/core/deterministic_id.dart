@@ -13,6 +13,10 @@
 ///    which `isFatalUploadError` skips — and the sync-down leaves exactly one
 ///    row, identical on both devices.
 ///
+/// The shopping list's generated rows (FR-21) use it for the same reason: they
+/// are derived content, one row per (list, ingredient), and two devices
+/// regenerating at once must write the same row instead of one list each.
+///
 /// UUID v5 (SHA-1, namespaced) is used so the output is a valid UUID for the
 /// Postgres `uuid` columns and is stable across platforms and app versions.
 library;

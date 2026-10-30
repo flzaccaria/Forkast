@@ -245,6 +245,8 @@ void main() {
         'list.watchPlanHash': () => list.watchPlanHash(listId: listId).first,
         'list.generate': () => list.generate(),
         'list.watchGeneratedItems': () => list.watchGeneratedItems(listId).first,
+        'list.watchHasDuplicateGeneratedRows': () =>
+            list.watchHasDuplicateGeneratedRows(listId).first,
         'list.watchManualItems': () => list.watchManualItems(listId).first,
         'list.watchEvents': () => list.watchEvents(listId).first,
         'household.watch': () => household.watch().first,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/deterministic_id.dart';
 import '../../core/list_generation.dart';
 import '../../core/week.dart';
 import '../database.dart';
@@ -409,9 +410,10 @@ class ListRepository {
   }
 
   /// Generates (or regenerates) the global snapshot, creating the list on
-  /// first use and saving the plan hash. Replaces the generated rows; the
-  /// manual layer (overrides, manual items, checks, exclusions) remains
-  /// (FR-21). Recurring ingredients (FR-28) and catalog-referenced manual
+  /// first use and saving the plan hash. Brings the generated rows in line
+  /// with the plan by difference, on deterministic ids (one row per
+  /// ingredient, the same id on every device); the manual layer (overrides,
+  /// manual items, checks, exclusions) remains (FR-21). Recurring ingredients (FR-28) and catalog-referenced manual
   /// items (FR-13) are folded in and aggregated with plan-derived quantities.
   ///
   /// **Eccezione a "il livello manuale persiste"**: la spunta e la rimozione
@@ -491,29 +493,71 @@ class ListRepository {
         ));
       }
 
-      await (_db.delete(_db.listGeneratedRows)
-            ..where((g) => g.shoppingListId.equals(listId)))
-          .go();
+      // Scrittura per DIFFERENZA, su id DETERMINISTICI per (lista,
+      // ingrediente) — non più "cancella tutto e reinserisci con id casuali"
+      // (30/10/2026). Con id casuali due dispositivi che rigeneravano insieme
+      // cancellavano ciascuno solo le righe che conoscevano, e sul server
+      // sopravvivevano ENTRAMBE le liste nuove: ogni voce compariva due
+      // volte, e restava doppia finché una rigenerazione nata per altri
+      // motivi non le cancellava tutte (l'impronta è sugli input, e una lista
+      // doppia ha l'impronta "giusta"). Con lo stesso id le due scritture
+      // convergono sulla stessa riga.
+      // Il diff conta quanto l'id: si carica solo ciò che è cambiato, e
+      // soprattutto la coda non contiene mai "cancella X, poi ricrea X", che
+      // costringe il connettore all'invio riga per riga (processCrudBatch) e
+      // allarga la finestra in cui l'altro dispositivo vede metà lista.
+      // Le righe con id non canonico (casuali, pre-30/10/2026, o ripuntate da
+      // un merge) escono qui, sostituite da quella canonica.
+      final desired = {
+        for (final row in rows) _generatedRowId(listId, row.ingredientId): row,
+      };
+      final previousById = {for (final p in previous) p.id: p};
+      final obsolete = [
+        for (final p in previous)
+          if (!desired.containsKey(p.id)) p.id,
+      ];
+      if (obsolete.isNotEmpty) {
+        await (_db.delete(_db.listGeneratedRows)
+              ..where((g) => g.id.isIn(obsolete)))
+            .go();
+      }
 
-      // Insert singole e awaited, NON `batch()`: questa transazione contiene
-      // già l'upsert della shopping_list e il DELETE qui sopra sulla stessa
-      // tabella in cui il batch scriverebbe — esattamente la forma che sul
-      // backend web di PowerSync committava solo l'ultimo statement
+      // Insert/update singole e awaited, NON `batch()`: questa transazione
+      // contiene già l'upsert della shopping_list e il DELETE qui sopra sulla
+      // stessa tabella in cui il batch scriverebbe — esattamente la forma che
+      // sul backend web di PowerSync committava solo l'ultimo statement
       // (il bug documentato di DishRepository.update/create). Con una lista
       // di decine di righe il batch non compra niente; la correttezza sì.
-      for (final row in rows) {
-        await _db.into(_db.listGeneratedRows).insert(
-              ListGeneratedRowsCompanion.insert(
-                id: _uuid.v4(),
-                shoppingListId: listId,
-                ingredientId: row.ingredientId,
-                householdId: _householdId,
-                qty: Value(row.qty),
-                unit: row.unit,
-                isQb: Value(row.isQb),
-                createdAt: now,
-              ),
-            );
+      for (final entry in desired.entries) {
+        final id = entry.key;
+        final row = entry.value;
+        final old = previousById[id];
+        if (old == null) {
+          await _db.into(_db.listGeneratedRows).insert(
+                ListGeneratedRowsCompanion.insert(
+                  id: id,
+                  shoppingListId: listId,
+                  ingredientId: row.ingredientId,
+                  householdId: _householdId,
+                  qty: Value(row.qty),
+                  unit: row.unit,
+                  isQb: Value(row.isQb),
+                  createdAt: now,
+                ),
+              );
+        } else if (old.ingredientId != row.ingredientId ||
+            old.qty != row.qty ||
+            old.unit != row.unit ||
+            old.isQb != row.isQb) {
+          await (_db.update(_db.listGeneratedRows)
+                ..where((g) => g.id.equals(id)))
+              .write(ListGeneratedRowsCompanion(
+            ingredientId: Value(row.ingredientId),
+            qty: Value(row.qty),
+            unit: Value(row.unit),
+            isQb: Value(row.isQb),
+          ));
+        }
       }
 
       await _deleteManualItems(listId, bought);
@@ -522,6 +566,18 @@ class ListRepository {
 
     return listId;
   }
+
+  /// Id della riga generata di [ingredientId] in [listId]. Deterministico
+  /// (vedi [deterministicId]): due dispositivi che rigenerano la stessa lista
+  /// scrivono la stessa riga, e sul server ne resta una. `kind` e la forma
+  /// della chiave sono congelati: cambiarli non perde dati, ma fa riscrivere
+  /// da capo il livello generato di ogni lista alla prima rigenerazione.
+  String _generatedRowId(String listId, String ingredientId) =>
+      deterministicId(
+        kind: 'list_generated_row',
+        householdId: _householdId,
+        key: '$listId/$ingredientId',
+      );
 
   /// Voci manuali di [listId] già coperte da una spunta (vedi
   /// [boughtManualItemIds]).
@@ -659,6 +715,28 @@ class ListRepository {
         );
       }).toList();
     });
+  }
+
+  /// True quando il livello generato di [listId] ha più righe per lo stesso
+  /// ingrediente: una lista che [generate] non produce mai, quindi arrivata
+  /// dal sync. La schermata Lista la ripara rigenerando.
+  ///
+  /// Serve perché l'impronta ([watchPlanHash]) è calcolata sugli input, non
+  /// sulle righe: una lista doppia ha l'impronta "giusta" e, senza questo
+  /// controllo, restava doppia finché una rigenerazione nata per altri motivi
+  /// non la sostituiva. Le fonti note: le righe a id casuale scritte da una
+  /// versione dell'app precedente agli id deterministici (anche da una coda
+  /// d'upload rimasta ferma su un telefono, 30/10/2026), e un merge di
+  /// ingredienti che ripunta una riga su un ingrediente già in lista.
+  /// La riparazione converge: le righe che produce sono le stesse su ogni
+  /// dispositivo.
+  Stream<bool> watchHasDuplicateGeneratedRows(String listId) {
+    return _db.customSelect(
+      'SELECT COUNT(*) - COUNT(DISTINCT ingredient_id) AS extra '
+      'FROM list_generated_row WHERE shopping_list_id = ?',
+      variables: [Variable.withString(listId)],
+      readsFrom: {_db.listGeneratedRows},
+    ).watchSingle().map((r) => r.read<int>('extra') > 0);
   }
 
   /// Free-text manual items only (legacy items with no catalog reference).
