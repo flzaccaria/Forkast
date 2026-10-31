@@ -58,6 +58,38 @@ test.describe('SMOKE SET', () => {
   };
 
   /**
+   * Il giorno del mese fra `giorni` giorni, nel fuso del browser. L'aritmetica
+   * è di calendario (setDate), non +N×24h, così un cambio d'ora non sposta il
+   * giorno.
+   */
+  const giornoFra = (page: Page, giorni: number) =>
+    page.evaluate((n) => {
+      const d = new Date();
+      d.setDate(d.getDate() + n);
+      return d.getDate();
+    }, giorni);
+
+  /**
+   * La riga della GRIGLIA del Piano per il giorno `giorno` del mese, quando
+   * contiene il piatto `testo`. Non va usato `semAny(piatto)` sul Piano: la card
+   * «Stasera» (FR-46) mostra la cena di oggi qualunque settimana sia visibile,
+   * con un bottone per piatto che porta al DETTAGLIO del piatto, non alla cena.
+   *
+   * Questo locator è univoco perché solo la riga della griglia ha nel nome sia
+   * il numero del giorno sia i piatti: l'intestazione della card ha la data ma
+   * non i piatti, e i suoi bottoni-piatto hanno solo il nome del piatto.
+   *
+   * Aspetta anche i DATI giusti. Appena la finestra cambia («Oggi», ‹ ›),
+   * lo StreamBuilder tiene la mappa della finestra precedente, con le chiavi
+   * dell'altra settimana, e la griglia nuova legge vuota finché lo stream non
+   * emette. La card, invece, ha già il piatto. `semAny(piatto).last()` trovava
+   * quindi solo la card e ci cliccava sopra. Così è fallito SM-11 il 30/10/2026,
+   * dopo 10 minuti fermo sul dettaglio ad aspettare «Commensali».
+   */
+  const rigaPiano = (page: Page, giorno: number, testo: string) =>
+    page.getByRole('button', { name: new RegExp(`\\b${giorno}\\b[\\s\\S]*${reEscape(testo)}`) });
+
+  /**
    * Punto di sincronizzazione per i campi puntati **per posizione**.
    *
    * `textField(page, n)` e `locator('flt-semantics > input').last()` agganciano
@@ -416,9 +448,10 @@ test.describe('SMOKE SET', () => {
     // Sopra la griglia c'è la card «Stasera» (FR-46), che mostra la stessa
     // cena: `.first()` resta sulla riga perché la card non dice mai «Nessun
     // piatto» (né «Oggi», che SM-11/13 cliccano in strict mode, né ha bottoni
-    // senza nome — le frecce qui sotto). `semAny(piatto).last()` è la riga
-    // della griglia: la card viene prima nell'albero semantico.
-    const oggi = await s.page.evaluate(() => new Date().getDate());
+    // senza nome — le frecce qui sotto). Sul Piano il piatto si cerca con
+    // `rigaPiano`, mai con `semAny(piatto)`: la card lo mostra sempre, quindi
+    // quell'asserzione passerebbe anche se la griglia fosse vuota.
+    const oggi = await giornoFra(s.page, 0);
     await s.page
       .getByRole('button', { name: new RegExp(`\\b${oggi}\\b.*Nessun piatto`) })
       .first()
@@ -433,7 +466,7 @@ test.describe('SMOKE SET', () => {
     await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 10_000 });
 
     await s.page.getByRole('button', { name: 'Indietro' }).first().click();
-    await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 10_000 });
+    await expect(rigaPiano(s.page, oggi, piatto)).toBeVisible({ timeout: 10_000 });
 
     // Settimana successiva (vuota) → copia. Le frecce del selettore settimana
     // sono IconButton senza tooltip: due soli bottoni senza nome, [prev, next].
@@ -443,8 +476,15 @@ test.describe('SMOKE SET', () => {
     await s.page.getByRole('button', { name: 'Copia settimana precedente' }).click();
 
     // FR-19: i piatti devono comparire SUBITO nella vista corrente, senza
-    // navigare via e tornare (copyWeek non atomico era il bug storico).
-    await expect(semAny(s.page, piatto).last()).toBeVisible({ timeout: 5_000 });
+    // navigare via e tornare (copyWeek non atomico era il bug storico). La cena
+    // copiata è lo stesso giorno della settimana dopo, cioè fra 7 giorni (le
+    // finestre sono 7 date consecutive, qualunque sia il primo giorno).
+    // ⚠️ Non `semAny(piatto)`: la card «Stasera» mostra la cena di oggi anche su
+    // questa settimana, e l'asserzione passerebbe pure con una copia fallita.
+    await expect(
+      rigaPiano(s.page, await giornoFra(s.page, 7), piatto),
+      'la cena copiata non compare nella settimana corrente (FR-19)',
+    ).toBeVisible({ timeout: 5_000 });
 
     await goToTab(s.page, 'Lista');
     await expect(semAny(s.page, ingrediente).last()).toBeVisible({ timeout: 20_000 });
@@ -456,9 +496,13 @@ test.describe('SMOKE SET', () => {
 
     await goToTab(s.page, 'Piano');
     await s.page.getByRole('button', { name: 'Oggi' }).click();
-    await semAny(s.page, piatto).last().click();
+    // La riga della griglia, non il piatto nella card «Stasera»: quello apre il
+    // dettaglio del piatto, dove «Commensali» non c'è (vedi `rigaPiano`).
+    await rigaPiano(s.page, await giornoFra(s.page, 0), piatto).click({ timeout: 15_000 });
 
-    await s.page.getByRole('button', { name: /Commensali/ }).first().click();
+    // Timeout esplicito: se si è aperta la schermata sbagliata, fallisce in
+    // secondi e non dopo i 10 minuti del test.
+    await s.page.getByRole('button', { name: /Commensali/ }).first().click({ timeout: 15_000 });
     // Il dialog ha due IconButton senza nome: [−, +]. Lo stepper va cercato
     // DENTRO il dialog: sulla schermata cena c'è un altro bottone senza nome —
     // la ✕ che rimuove il piatto dalla cena — ed è l'ultimo del sottoalbero.

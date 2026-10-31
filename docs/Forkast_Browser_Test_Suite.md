@@ -633,6 +633,22 @@ All 🟡, and not by oversight. The mode writes nothing (no sync, no data at ris
 | BT-342 | 🟡 | Two paired devices, both on Piano: on A plan tonight's dinner | B's card shows it **without refresh** | FR-46 reactivity: the card reads the same stream as the grid (or today's own) |
 | BT-343 | ⚪ | Leave the PWA on Piano across **midnight** (or in the background overnight, then reopen in the morning) | The card shows the **new** day; the grid stays on the week it was showing | FR-46: local-midnight timer + re-check on resume (a suspended PWA runs no timer) |
 
+## Security Advisor remediation (migration 00033, 30/10/2026)
+
+> Origin: a live Supabase Security Advisor run on the hosted project. It found `public.rls_auto_enable()` and its event
+> trigger `ensure_rls` on prod only, created out of band and callable as `/rpc` by `anon`. It also found `anon` EXECUTE
+> on `bootstrap_household`, `create_pairing_code` and `auth_household_ids`, and an unpinned `search_path` on
+> `membership_guard`. `00033` brings the trigger into the repo, locked down, and fixes the rest. None of it was
+> exploitable. pgTAP Group 14 covers the Postgres side; these cases cover what only the live project shows: the
+> PostgREST layer, the advisor itself, and drift between prod and the migrations. Not in the smoke set: BT-01 and SM-15/16
+> already exercise bootstrap and pairing on every deploy.
+
+| ID | Pri | Steps | Expected | Prevents |
+| --- | --- | --- | --- | --- |
+| BT-344 | 🟡 | After the deploy that ships `00033` ("Apply DB migrations to Supabase" green): `curl -s -w "\n%{http_code}\n" -X POST "https://<ref>.supabase.co/rest/v1/rpc/<fn>" -H "apikey: <publishable key>" -H "content-type: application/json" -d '{}'` for `fn` = `bootstrap_household`, `create_pairing_code`, `auth_household_ids`, `rls_auto_enable`; then a new incognito window → load the app; then pair it with a code from an existing device | Each curl answers **401** `{"code":"42501",…,"message":"permission denied for function <fn>"}`. The incognito window bootstraps as before (BT-01: anonymous `auth/v1/signup` → `rpc/bootstrap_household` 200) and pairing works (BT-50/53). Verified the same way on the local stack on 30/10/2026 | `anon` could EXECUTE three privileged RPCs and the out-of-band `rls_auto_enable()`: `REVOKE … FROM PUBLIC` never removed the by-name `anon` grant of a pre-30/05/2026 project. Nothing was reachable without a JWT, but it was surface. The second half guards against the opposite mistake, revoking from `authenticated` too, which would break every new device |
+| BT-345 | 🟡 | Supabase → **Advisors → Security Advisor** → *Rerun linter* | Only the findings that `docs/DEPLOY.md` §2.7 lists as by design: *RLS Enabled No Policy* on the two pairing tables; *Signed-In Users Can Execute SECURITY DEFINER* on exactly `bootstrap_household`, `create_pairing_code`, `redeem_pairing_code`, `auth_household_ids`; *Anonymous Access Policies* on the synced tables; *Leaked Password Protection*. **No** *Public Can Execute SECURITY DEFINER*, **no** *Function Search Path Mutable* | The 30/10/2026 findings coming back. *Anonymous Access Policies* (lint 0012) is about anonymous-sign-in users, i.e. every device, not the `anon` role: it stays until accounts exist (CLAUDE.md, "Open points", P4) |
+| BT-346 | ⚪ | Run `scripts/schema_fingerprint.sql` in the Supabase SQL Editor; locally `supabase db reset --no-seed`, then run the same file with `psql` against the local DB; compare the per-kind hashes | Equal for every kind except those the script's header lists as expected (`relation_acl`, `function_acl`, `default_acl`: prod's legacy grants; `extension`, `role`, `schema`: platform services). After `00033`, `function` and `event_trigger` **match** | Objects created on prod by hand and never committed. `rls_auto_enable` lived only on prod until `00033`, invisible to every test, because pgTAP runs on the migrations. Worth running after any dashboard change and before relying on a from-zero deploy |
+
 ## Run history (fill in at every round)
 
 | Date | Build / Version ID | Smoke | Notes / fail |

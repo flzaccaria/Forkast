@@ -73,7 +73,7 @@ The app uses the **publishable key** (`sb_publishable_…`) and Supabase's **asy
 
 ### 2.4 Apply the database migrations
 
-The schema lives in `supabase/migrations/` (`00001` … `00032` at the time of writing; always apply the full set in the folder). Apply them from your machine with the CLI, through the **Session pooler**:
+The schema lives in `supabase/migrations/` (`00001` … `00033` at the time of writing; always apply the full set in the folder). Apply them from your machine with the CLI, through the **Session pooler**:
 
 1. Dashboard → **Connect** → **Session pooler** (port `5432`, *not* the Transaction pooler on `6543`). Copy the URI. It looks like this:
    ```
@@ -90,6 +90,7 @@ The schema lives in `supabase/migrations/` (`00001` … `00032` at the time of w
 Notes:
 - The pooler is used because Supabase's direct database endpoint is IPv6-only, and many home networks and all GitHub runners are IPv4-only.
 - **Do not create the `powersync` publication yourself.** Migration `00001` creates it with the exact list of synced tables, and `00014`/`00022` add to it. A publication created by hand `FOR ALL TABLES` makes `00014` fail.
+- **Don't create database objects by hand**, even from a Supabase docs snippet or a dashboard toggle: put them in a migration. Migration `00033` already installs the event trigger from Supabase's RLS guide that turns RLS on for every new table in `public` (`ensure_rls`), with its function locked down. If the dashboard offers to set up "automatic RLS", there is nothing to add.
 - No "baseline" is needed on a fresh project. [`db_migrations_ci.md`](db_migrations_ci.md) describes a baseline, but only for a project whose schema was pasted in by hand.
 - Later migrations are applied by CI (`db-migrate.yml`, §6) on every push that touches `supabase/migrations/`.
 
@@ -120,7 +121,20 @@ New Supabase projects ship with the **Email** provider enabled. With anonymous s
 
 The hook is on the path of every device's first launch: if it ever errors, anonymous sign-in fails too. §8 checks both directions.
 
-### 2.7 Small-project WAL setting (recommended)
+### 2.7 Security Advisor: what to expect
+
+**Advisors → Security Advisor** on a correctly deployed project still shows some findings. They are there by design; don't "fix" them:
+
+| Finding | Why it stays |
+| --- | --- |
+| *RLS Enabled No Policy* on `pairing_code`, `pairing_attempt` (info) | Deny-all on purpose; only the pairing functions touch them. |
+| *Signed-In Users Can Execute SECURITY DEFINER Function* on `bootstrap_household`, `create_pairing_code`, `redeem_pairing_code`, `auth_household_ids` | That is how the app works: every device is a signed-in anonymous user calling these RPCs, and `auth_household_ids` is the helper every RLS policy uses. |
+| *Anonymous Access Policies* on the synced tables | Every device **is** an anonymous user (the `authenticated` role with an `is_anonymous` claim). Excluding anonymous users from the policies would lock every device out. |
+| *Leaked Password Protection Disabled* | The only password is the keep-alive identity's (§7), set by you in the dashboard. Optional. |
+
+Anything else is worth a look: in particular any finding about `anon`, a function whose `search_path` isn't set, or a `SECURITY DEFINER` function not in the list above.
+
+### 2.8 Small-project WAL setting (recommended)
 
 An idle small project can accumulate write-ahead log on disk. Lower `max_wal_size`; on Supabase this setting is changed with the CLI, not with SQL ([docs](https://supabase.com/docs/guides/database/custom-postgres-config)):
 

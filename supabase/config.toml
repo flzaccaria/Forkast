@@ -9,9 +9,9 @@
 # `supabase db push` against it.
 #
 # db.major_version: set to match the hosted project's Postgres version
-# (Dashboard -> Settings -> Infrastructure). Defaulted here to 15 (the
-# long-standing Supabase default) — confirm and correct if the dashboard
-# says otherwise.
+# (Dashboard -> Settings -> Infrastructure). 17: the hosted project runs
+# PostgreSQL 17.6 (`SELECT version()`, 30/10/2026). It was 15 until then, a
+# default that had never been checked. The pgTAP suite is green on both.
 
 project_id = "forkast"
 
@@ -25,7 +25,7 @@ max_rows = 1000
 [db]
 port = 54322
 shadow_port = 54320
-major_version = 15
+major_version = 17
 
 [db.pooler]
 enabled = false
