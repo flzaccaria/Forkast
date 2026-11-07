@@ -30,16 +30,32 @@ Future<String> ensureAnonAuth() async {
 /// The household and membership rows are NOT written locally: they arrive on
 /// the device via PowerSync sync (read), avoiding the RLS chicken-and-egg
 /// that blocked the old local-insert approach.
-Future<String> ensureHousehold(AppDatabase db, String deviceId) async {
+///
+/// **Closed gate** (migration 00034): when the owner has closed self-service
+/// household creation, a device with no household gets a
+/// [BootstrapClosedException] instead. It is not an error: the caller shows
+/// the join screen, and the device gets in with a pairing code. A device that
+/// already has a household never sees it: the local check above returns
+/// first, and the server's idempotent path is not gated either.
+///
+/// [rpc] is a seam for tests; the app uses the Supabase client.
+Future<String> ensureHousehold(
+  AppDatabase db,
+  String deviceId, {
+  Future<dynamic> Function(String fn)? rpc,
+}) async {
   final existing = await (db.select(db.memberships)
         ..where((m) => m.deviceId.equals(deviceId)))
       .getSingleOrNull();
   if (existing != null) return existing.householdId;
 
   try {
-    final res = await Supabase.instance.client.rpc('bootstrap_household');
+    final res = await (rpc ?? _supabaseRpc)('bootstrap_household');
     return res as String;
   } on PostgrestException catch (e) {
+    if (e.message.contains('bootstrap_closed')) {
+      throw const BootstrapClosedException();
+    }
     if (e.message.contains('not_authenticated')) {
       throw BootstrapException(
         'Sessione non valida. Effettua nuovamente l\'accesso.',
@@ -56,10 +72,24 @@ Future<String> ensureHousehold(AppDatabase db, String deviceId) async {
   }
 }
 
+Future<dynamic> _supabaseRpc(String fn) => Supabase.instance.client.rpc(fn);
+
 class BootstrapException implements Exception {
   BootstrapException(this.message);
   final String message;
 
   @override
   String toString() => message;
+}
+
+/// The server refused to create a household because the owner closed the
+/// bootstrap gate (migration 00034, `bootstrap_closed`). Deliberately NOT a
+/// [BootstrapException]: that one ends on the startup error screen, this one
+/// on the join screen, and a `catch` written for the first must not swallow
+/// the second.
+class BootstrapClosedException implements Exception {
+  const BootstrapClosedException();
+
+  @override
+  String toString() => 'bootstrap_closed';
 }

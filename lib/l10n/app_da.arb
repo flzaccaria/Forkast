@@ -191,6 +191,8 @@
   "pairingHasDataWrongPhone": "Hvis det er disse data, du vil beholde, så annuller og gør det omvendt: generer koden på denne telefon og indtast den på den anden.",
   "pairingDiscardAndJoin": "Slet og tilslut",
   "pairingLeaveAndJoin": "Forlad og tilslut",
+  "joinGateTitle": "Tilslut familien",
+  "joinGateMessage": "Denne app er allerede sat op til en familie. Indtast koden eller scan QR-koden fra en enhed, der allerede er med, for at tilslutte dig.\n\nPå den enhed: Indstillinger → Par en enhed → Generer kode.",
 
   "syncTitle": "Synkronisering",
   "syncUnavailable": "Synkronisering ikke tilgængelig.",

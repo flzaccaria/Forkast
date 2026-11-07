@@ -55,6 +55,34 @@ powerSyncDb.connect()     — starts sync; household/membership arrive via read
   idempotent, so retry is safe.
 - **`not_authenticated`**: separate error message; the session may have expired
   or been revoked.
+- **`bootstrap_closed`** (migration `00034`): the owner has closed the
+  bootstrap gate, so the server creates no new household.
+  `BootstrapClosedException` is thrown, and it is deliberately not a
+  `BootstrapException`. `main.dart` then shows the join screen
+  (`PairingScreen.joinGate`) instead of the error screen. After a successful
+  redeem the startup continues as after a bootstrap: CurrentHousehold, sync
+  connection, then the seed chain, which waits for the household row. The
+  `?code=` the gate consumed is not passed on to the shell.
+
+## The bootstrap gate (migration `00034`)
+
+`bootstrap_gate` is a single-row, server-only flag (deny-all to the client
+roles, not synced). The owner flips it with one SQL statement (`docs/DEPLOY.md`
+§8). `bootstrap_household()` reads it on its new-household path only:
+
+1. `not_authenticated` if there is no JWT;
+2. **already a member → return that household**, never gated. It covers
+   relaunches, devices set up before the gate closed, and the first launch
+   after a redeem whose membership has not synced down yet;
+3. gate closed (or its row missing: fail closed) → `bootstrap_closed`;
+4. otherwise create household + membership, as before.
+
+`redeem_pairing_code()` and `create_pairing_code()` are not gated: with the
+gate closed, pairing is the only way in. Why it exists: every stranger who
+opened the URL used to create a household and seed it on the family's shared
+free-plan instance. The gate closes that cost, not sign-in. pgTAP Group 15 pins
+the order above; mutating step 2 after step 3, or failing open on a missing
+row, turns it red (verified 05/11/2026).
 
 ## Why not local-first for bootstrap?
 

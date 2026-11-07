@@ -39,11 +39,13 @@ GRANT USAGE ON SCHEMA tests TO authenticated, anon;
 -- owner's) still hold Supabase's old default grants for `anon` on every table,
 -- so the anon probes must prove that RLS denies even WITH the privilege -- the
 -- stricter case. Newer projects grant `anon` nothing, which only denies more.
--- The two deny-all pairing tables are re-revoked so the grant can't re-open
--- them (migrations 00015/00017). Runs after all migrations.
+-- The deny-all server-only tables are re-revoked so the grant can't re-open
+-- them: the two pairing tables (migrations 00015/00017) and the bootstrap gate
+-- (00034). A new deny-all table goes on this line too. Runs after all
+-- migrations.
 -- ============================================================
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon;
-REVOKE ALL ON TABLE pairing_code, pairing_attempt FROM anon, authenticated;
+REVOKE ALL ON TABLE pairing_code, pairing_attempt, bootstrap_gate FROM anon, authenticated;
 
 -- ============================================================
 -- Fixture identity constants.
@@ -169,7 +171,8 @@ $$;
 -- escalation trigger) and pairing_code/pairing_attempt (Groups 1 and 5:
 -- deny-all, not household-scoped reads). CLAUDE.md's "Test RLS" section
 -- states the rule: a new household_id table needs an entry here, or an
--- explicit documented exclusion.
+-- explicit documented exclusion. bootstrap_gate (00034) is not listed because
+-- it has no household_id at all: a single server-only row, covered by Group 15.
 -- ============================================================
 CREATE OR REPLACE FUNCTION tests.household_tables()
 RETURNS text[]

@@ -191,6 +191,8 @@
   "pairingHasDataWrongPhone": "If this is the data you want to keep, cancel and do it the other way round: generate the code on this phone and enter it on the other one.",
   "pairingDiscardAndJoin": "Delete and join",
   "pairingLeaveAndJoin": "Leave and join",
+  "joinGateTitle": "Join the family",
+  "joinGateMessage": "This app is already set up for a family. To join, enter the code or scan the QR shown on a device that is already in.\n\nOn that device: Settings → Pair a device → Generate code.",
 
   "syncTitle": "Sync",
   "syncUnavailable": "Sync not available.",

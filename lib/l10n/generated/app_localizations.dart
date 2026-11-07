@@ -1144,6 +1144,18 @@ abstract class AppLocalizations {
   /// **'Lascia e unisciti'**
   String get pairingLeaveAndJoin;
 
+  /// Title of the join screen shown to a device with no household when the owner has closed household creation (migration 00034).
+  ///
+  /// In it, this message translates to:
+  /// **'Unisciti alla famiglia'**
+  String get joinGateTitle;
+
+  /// Body of the join screen. The path names the Settings entries as they appear on screen (settingsTitle → pairingTitle → pairingGenerate).
+  ///
+  /// In it, this message translates to:
+  /// **'Questa app è già configurata per una famiglia. Inserisci il codice o scansiona il QR da un dispositivo già attivo per unirti.\n\nSul dispositivo già attivo: Impostazioni → Abbina un dispositivo → Genera codice.'**
+  String get joinGateMessage;
+
   /// No description provided for @syncTitle.
   ///
   /// In it, this message translates to:

@@ -13,6 +13,7 @@ import {
   scriviNomeESalva,
   semAny,
   semText,
+  sem,
   qaName,
   RUN_STAMP,
 } from './fixtures/forkast';
@@ -32,9 +33,13 @@ import {
  * schermo (bridge PowerSync→drift muto) passerebbero qualunque assert fatto
  * dopo un reload. Qui il reload non c'è, per costruzione.
  *
- * Cleanup: l'household appaiato di questa run ha DUE membership e il marker
- * '[QA]' — è il caso per cui `scripts/cleanup_qa_households.sql` accetta
- * fino a 2 membership (vedi commento lì).
+ * SM-17 (05/11/2026) aggiunge un TERZO profilo, C, col gate di bootstrap
+ * chiuso (migrazione 00034) simulato lato client: senza codice deve vedere la
+ * schermata di unione, col codice di A deve entrare e ricevere i dati.
+ *
+ * Cleanup: l'household appaiato di questa run ha TRE membership (A, B, C) e il
+ * marker '[QA]' — è il caso per cui `scripts/cleanup_qa_households.sql`
+ * accetta fino a 3 membership (vedi commento lì).
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -42,6 +47,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('PAIRING due dispositivi', () => {
   let a: Session;
   let b: Session;
+  let c: Session;
 
   const ing1 = qaName('Zenzero');
   const ing2 = qaName('Curcuma');
@@ -50,6 +56,7 @@ test.describe('PAIRING due dispositivi', () => {
   test.afterAll(async () => {
     await a?.context.close();
     await b?.context.close();
+    await c?.context.close();
   });
 
   /** Svuota la ricerca del catalogo (vedi il commento in creaIngrediente). */
@@ -413,6 +420,42 @@ test.describe('PAIRING due dispositivi', () => {
     await typeInto(box, testo);
   }
 
+  /**
+   * Genera un codice di pairing sul device `page` (che deve stare sulla shell)
+   * e lo restituisce. Usato da SM-15 e SM-17.
+   */
+  async function generaCodice(page: Page): Promise<string> {
+    await page.getByRole('button', { name: 'Impostazioni' }).first().click();
+    // Per RUOLO, non con semAny: le ListTile sono `button` e il loro nome
+    // accessibile include il sottotitolo. Agganciare il nodo semantico
+    // contenitore (semAny) fa cliccare il suo centro geometrico, che cade su
+    // un'ALTRA riga — nel primo giro apriva il dialog "Aggiorna l'app", e
+    // l'ordine delle voci in Impostazioni è cambiato il 04/08/2026.
+    await page
+      .getByRole('button', { name: /^Abbina un dispositivo/ })
+      .first()
+      .click({ timeout: 20_000 });
+    // Il codice si legge dalla RISPOSTA della RPC, non dallo schermo: Flutter
+    // rende il `SelectableText` come `textbox [disabled]` SENZA testo
+    // nell'albero semantico (verificato 04/08/2026), quindi non è agganciabile
+    // né per testo né per aria-label. Che il pannello sia renderizzato lo
+    // prova l'assert sul countdown qui sotto; il rendering delle 6 cifre
+    // resta verificato a occhio da BT-50.
+    const rpc = page.waitForResponse(
+      (r) => r.url().includes('/rpc/create_pairing_code') && r.status() === 200,
+      { timeout: 30_000 },
+    );
+    await page.getByRole('button', { name: 'Genera codice' }).click({ timeout: 20_000 });
+    const payload = (await (await rpc).json()) as { code?: string };
+    const code = payload.code ?? '';
+    expect(code, 'la RPC non ha restituito un codice a 6 cifre').toMatch(/^\d{6}$/);
+    await expect(
+      page.locator('flt-semantics').filter({ hasText: /Scade tra/ }).first(),
+      'il pannello del codice non è stato renderizzato',
+    ).toBeVisible({ timeout: 20_000 });
+    return code;
+  }
+
   test('SM-15 — B si abbina ad A col codice e riceve i suoi dati', async ({ browser }) => {
     // ── Device A: bootstrap + un dato riconoscibile ────────────────────────
     a = await openApp(browser);
@@ -436,34 +479,7 @@ test.describe('PAIRING due dispositivi', () => {
     await a.page.getByRole('button', { name: 'Indietro' }).first().click();
 
     // ── Codice di pairing da A ─────────────────────────────────────────────
-    await a.page.getByRole('button', { name: 'Impostazioni' }).first().click();
-    // Per RUOLO, non con semAny: le ListTile sono `button` e il loro nome
-    // accessibile include il sottotitolo. Agganciare il nodo semantico
-    // contenitore (semAny) fa cliccare il suo centro geometrico, che cade su
-    // un'ALTRA riga — nel primo giro apriva il dialog "Aggiorna l'app", e
-    // l'ordine delle voci in Impostazioni è cambiato il 04/08/2026.
-    await a.page
-      .getByRole('button', { name: /^Abbina un dispositivo/ })
-      .first()
-      .click({ timeout: 20_000 });
-    // Il codice si legge dalla RISPOSTA della RPC, non dallo schermo: Flutter
-    // rende il `SelectableText` come `textbox [disabled]` SENZA testo
-    // nell'albero semantico (verificato 04/08/2026), quindi non è agganciabile
-    // né per testo né per aria-label. Che il pannello sia renderizzato lo
-    // prova l'assert sul countdown qui sotto; il rendering delle 6 cifre
-    // resta verificato a occhio da BT-50.
-    const rpc = a.page.waitForResponse(
-      (r) => r.url().includes('/rpc/create_pairing_code') && r.status() === 200,
-      { timeout: 30_000 },
-    );
-    await a.page.getByRole('button', { name: 'Genera codice' }).click({ timeout: 20_000 });
-    const payload = (await (await rpc).json()) as { code?: string };
-    const code = payload.code ?? '';
-    expect(code, 'la RPC non ha restituito un codice a 6 cifre').toMatch(/^\d{6}$/);
-    await expect(
-      a.page.locator('flt-semantics').filter({ hasText: /Scade tra/ }).first(),
-      'il pannello del codice non è stato renderizzato',
-    ).toBeVisible({ timeout: 20_000 });
+    const code = await generaCodice(a.page);
 
     // ── Device B: deep-link col codice (BT-51/52) e redeem ────────────────
     b = await openApp(browser);
@@ -542,5 +558,68 @@ test.describe('PAIRING due dispositivi', () => {
     await creaIngrediente(b.page, ing3);
     await cercaIngrediente(a.page, RUN_STAMP);
     await diagnosticaRiga(a.page, ing3, "sull'altro device (B→A)", b.page);
+  });
+
+  /**
+   * SM-17 (BT-347/348) — gate di bootstrap chiuso (migrazione 00034).
+   *
+   * Il gate VERO resta aperto: è un flag dell'istanza, chiuderlo durante il run
+   * bloccherebbe ogni altro profilo vergine (vedi `gateChiuso` in
+   * fixtures/forkast.ts). C riceve la risposta "gate chiuso" solo sulla sua
+   * `rpc/bootstrap_household`; il redeem è vero. Quello che si verifica è la
+   * parte che pgTAP non vede: la sequenza di avvio in `main.dart`. Senza codice
+   * la schermata di unione — non la schermata di errore, non uno spinner
+   * infinito, non un'app vuota — e dopo il redeem l'avvio prosegue fino ai dati
+   * della famiglia, senza riaprire il pairing sopra l'app.
+   */
+  test('SM-17 — gate chiuso: senza codice la schermata di unione, col codice si entra', async ({ browser }) => {
+    test.setTimeout(600_000);
+    // Un codice nuovo: quello di SM-15 l'ha già usato B.
+    await tornaAllaShell(a.page);
+    const code = await generaCodice(a.page);
+
+    // ── C, profilo vergine, nessun codice ──────────────────────────────────
+    c = await openApp(browser, { gateChiuso: true });
+    await enableSemantics(c.page);
+    const unione = sem(c.page, /già configurata per una famiglia/).first();
+    await expect(
+      unione,
+      'gate chiuso e nessun codice: C doveva vedere la schermata di unione',
+    ).toBeVisible({ timeout: 90_000 });
+    expect(c.bootstrapRespinti, 'C non ha mai chiamato bootstrap_household').toBeGreaterThan(0);
+    await expect(
+      sem(c.page, 'Errore di avvio'),
+      'il gate chiuso è finito sulla schermata di ERRORE (BootstrapException) invece che su quella di unione',
+    ).toHaveCount(0);
+    await expect(
+      c.page.getByRole('tab', { name: 'Piano', exact: true }),
+      "l'app è partita senza un household",
+    ).toHaveCount(0);
+
+    // ── Col codice (deep-link, come il QR) C entra ─────────────────────────
+    await c.page.goto(`${APP_URL}?code=${code}`, { waitUntil: 'load', timeout: 90_000 });
+    await enableSemantics(c.page);
+    await expect(unione, 'col ?code= la schermata di unione doveva ricomparire').toBeVisible({
+      timeout: 90_000,
+    });
+    await c.page.getByRole('button', { name: 'Unisciti' }).click({ timeout: 60_000 });
+
+    // La shell, e NON di nuovo il pairing: il ?code= l'ha già speso il gate.
+    await expect(
+      c.page.getByRole('tab', { name: 'Piano', exact: true }),
+      "dopo il redeem l'avvio non è arrivato alla shell (sequenza in main.dart)",
+    ).toHaveCount(1, { timeout: 120_000 });
+    await expect(
+      sem(c.page, 'Abbina un dispositivo'),
+      'il deep-link ha riaperto il pairing sopra l’app dopo il gate',
+    ).toHaveCount(0);
+    expect(new URL(c.page.url()).searchParams.get('code'), 'il ?code= è rimasto nella URL').toBeNull();
+
+    // I dati della famiglia arrivano.
+    await cercaIngrediente(c.page, ing1.slice(-10));
+    await expect(
+      semAny(c.page, ing1).first(),
+      "i dati di A non sono arrivati su C dopo l'unione dal gate",
+    ).toBeVisible({ timeout: 180_000 });
   });
 });

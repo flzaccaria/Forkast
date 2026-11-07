@@ -26,6 +26,7 @@ import 'l10n/generated/app_localizations.dart';
 import 'ui/app_scope.dart';
 import 'ui/widgets/safe_area_media_query.dart';
 import 'ui/app_shell.dart';
+import 'ui/settings/pairing_screen.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -86,6 +87,37 @@ class _BootstrapGateState extends State<_BootstrapGate> {
   final String? _pairingCode = Uri.base.queryParameters['code'];
   bool _urlCleared = false;
 
+  /// Join gate (migration 00034): set while this device has no household and
+  /// the owner has closed household creation. The join screen completes it
+  /// with the household the device redeemed into.
+  Completer<String>? _join;
+
+  /// The device got in through the join gate: the `?code=` (if any) is spent,
+  /// and the pairing screen must not open again over the app.
+  bool _joinedAtStartup = false;
+
+  /// [ensureHousehold], or the join gate when the server refuses to create a
+  /// household. The startup then continues exactly as after a bootstrap: the
+  /// household row arrives with the first checkpoint and the seed chain waits
+  /// for it (BT-53e), so the family household is never re-seeded. A redeem
+  /// does not need the gate open (00034 gates only the new-household path).
+  Future<String> _householdOrJoin(AppDatabase db, String deviceId) async {
+    try {
+      return await ensureHousehold(db, deviceId);
+    } on BootstrapClosedException {
+      final join = Completer<String>();
+      if (mounted) setState(() => _join = join);
+      final householdId = await join.future;
+      if (mounted) {
+        setState(() {
+          _join = null;
+          _joinedAtStartup = true;
+        });
+      }
+      return householdId;
+    }
+  }
+
   Future<_Bootstrapped> _bootstrap() async {
     if (!AppConfig.isConfigured) {
       throw StateError(
@@ -133,7 +165,9 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     final db = AppDatabase(powerSyncDb);
 
     final deviceId = await timed('auth', ensureAnonAuth());
-    final householdId = await timed('household', ensureHousehold(db, deviceId));
+    // Includes the time spent on the join gate, when there is one.
+    final householdId =
+        await timed('household', _householdOrJoin(db, deviceId));
     CurrentHousehold.id = householdId;
 
     unawaited(powerSyncDb.connect(connector: SupabaseConnector()));
@@ -279,6 +313,19 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             ),
           );
         }
+        // Before the spinner: while the join gate is up the bootstrap future
+        // is still pending, and a spinner here would wait forever.
+        final join = _join;
+        if (join != null) {
+          return _materialApp(
+            home: PairingScreen.joinGate(
+              initialCode: _pairingCode,
+              onJoined: (householdId) {
+                if (!join.isCompleted) join.complete(householdId);
+              },
+            ),
+          );
+        }
         if (!snapshot.hasData) {
           return _materialApp(
             home: const Scaffold(
@@ -311,7 +358,9 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             setState(() => _householdOverride = id);
           },
           child: _materialApp(
-            home: AppShell(pairingCode: _pairingCode),
+            home: AppShell(
+              pairingCode: _joinedAtStartup ? null : _pairingCode,
+            ),
           ),
         );
       },

@@ -1,6 +1,6 @@
 # Automated smoke set
 
-Automation of cases **SM-1 … SM-16** of `docs/Forkast_Browser_Test_Suite.md`.
+Automation of cases **SM-1 … SM-17** of `docs/Forkast_Browser_Test_Suite.md`.
 The manual checklist remains the source of truth: here is the part worth
 running on its own at every deploy.
 
@@ -14,10 +14,22 @@ Two test files, in execution order (`workers: 1`, no parallelism):
   mute PowerSync→drift bridge — the "devo refreshare per vederlo" ("I have to
   refresh to see it")). It automates BT-53/53b/53c/53d/53e/54, i.e. the whole
   class of the 04/08 incident: pairing broken since v0.7.1, poisoned
-  post-pairing queue, re-seed livelock, cross-device reactivity. The paired
-  household it leaves behind has 2 memberships + the `[QA]` marker:
-  `scripts/cleanup_qa_households.sql` accepts it (predicate "≤ 2 memberships",
-  raised on purpose).
+  post-pairing queue, re-seed livelock, cross-device reactivity.
+  **SM-17** (05/11/2026, migration 00034) adds a third context, C, with the
+  **bootstrap gate closed**: without a code C must land on the join screen
+  (not the startup error screen, not an endless spinner), and with A's code it
+  must get in and receive A's data. The gate is closed **only for C, in the
+  browser**: `openApp(browser, { gateChiuso: true })` answers C's
+  `rpc/bootstrap_household` with the exact response PostgREST gives when the
+  gate is closed (HTTP 400, `P0001`, `bootstrap_closed`, verified on the local
+  stack), CORS preflight included. The real gate stays open, because closing it
+  for the run would block every other virgin profile of the suite. The redeem
+  is real. The server half is pgTAP Group 15. ⚠️ **SM-17 was written without a
+  run against a deploy**: if it goes red on its first run, suspect the locators
+  (the join-screen text, the `Unisciti` button) before the app.
+  The paired household it leaves behind has 3 memberships (A, B, C) + the
+  `[QA]` marker: `scripts/cleanup_qa_households.sql` accepts it (predicate
+  "≤ 3 memberships", raised on purpose: 1 → 2 on 04/08/2026, 2 → 3 for SM-17).
 
 > **Status as of 29/09/2026: SM-15 and SM-16 green** (4.8 min in all, local
 > run against the published app). Since August SM-16 had been failing on two

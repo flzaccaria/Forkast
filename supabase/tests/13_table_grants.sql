@@ -11,8 +11,8 @@
 -- is what the migrations give a real project. Read straight from the catalog,
 -- not from tests.household_tables(): it must fail the day a migration adds a
 -- table and forgets the GRANT, whether or not anyone added it to the fixtures.
--- A new deny-all table (server-only, like the pairing ones) is an explicit
--- exclusion: add it to both lists below.
+-- A new deny-all table (server-only, like the pairing ones and bootstrap_gate,
+-- 00034) is an explicit exclusion: add it to both lists below.
 --
 -- Privileges are checked by OID, never by name: the planner may evaluate
 -- has_table_privilege() before the schema filter, and a name built for a
@@ -26,14 +26,14 @@ SELECT plan(3);
 SELECT cmp_ok(
     (SELECT count(*)::int FROM pg_class
       WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')),
-    '>=', 19,
-    'meta: the public schema holds the 17 synced tables + the 2 pairing tables'
+    '>=', 20,
+    'meta: the public schema holds the 17 synced tables + the 3 deny-all server-only tables'
 );
 
 SELECT is_empty(
     $$ SELECT c.relname::text FROM pg_class c
        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
-         AND c.relname NOT IN ('pairing_code', 'pairing_attempt')
+         AND c.relname NOT IN ('pairing_code', 'pairing_attempt', 'bootstrap_gate')
          AND NOT (    has_table_privilege('authenticated', c.oid, 'SELECT')
                   AND has_table_privilege('authenticated', c.oid, 'INSERT')
                   AND has_table_privilege('authenticated', c.oid, 'UPDATE')
@@ -44,12 +44,12 @@ SELECT is_empty(
 SELECT is_empty(
     $$ SELECT c.relname::text FROM pg_class c
        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
-         AND c.relname IN ('pairing_code', 'pairing_attempt')
+         AND c.relname IN ('pairing_code', 'pairing_attempt', 'bootstrap_gate')
          AND (   has_table_privilege('authenticated', c.oid, 'SELECT')
               OR has_table_privilege('authenticated', c.oid, 'INSERT')
               OR has_table_privilege('authenticated', c.oid, 'UPDATE')
               OR has_table_privilege('authenticated', c.oid, 'DELETE')) $$,
-    'pairing_code and pairing_attempt grant nothing to authenticated (deny-all, 00015/00017)'
+    'pairing_code, pairing_attempt and bootstrap_gate grant nothing to authenticated (deny-all, 00015/00017/00034)'
 );
 
 SELECT * FROM finish();

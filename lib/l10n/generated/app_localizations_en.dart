@@ -656,6 +656,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pairingLeaveAndJoin => 'Leave and join';
 
   @override
+  String get joinGateTitle => 'Join the family';
+
+  @override
+  String get joinGateMessage =>
+      'This app is already set up for a family. To join, enter the code or scan the QR shown on a device that is already in.\n\nOn that device: Settings → Pair a device → Generate code.';
+
+  @override
   String get syncTitle => 'Sync';
 
   @override

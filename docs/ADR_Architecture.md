@@ -217,6 +217,7 @@ Three long-term goals guide the choices without being implemented now, because t
 - *Advantage:* no permissive write policy on `membership`/`household`; the privileged surface is confined to a few verifiable RPCs.
 - *Cost:* the first launch requires network (anonymous access + bootstrap are not offline). Without network the app shows an error and retries at the next restart.
 - *Invariant:* never reintroduce a `device_id = auth.uid()` write path on `membership` (it was the hole closed by migrations `00016`/`00018`). Full rationale in [`docs/bootstrap_household.md`](bootstrap_household.md).
+- *Bootstrap gate (migration `00034`, 05/11/2026):* the instance is single-tenant, so the owner can close self-service household creation with a server-only flag. With it closed, `bootstrap_household()` still returns the household of a device that already has one, but creates none (`bootstrap_closed`); the client shows a join screen and the device gets in with a pairing code, which is not gated. It closes a cost (every visitor seeding a household on the shared free-plan instance), not sign-in.
 
 ### ADR-010 — Authorization: RLS as the real boundary, `auth_household_ids()`
 

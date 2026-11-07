@@ -155,6 +155,25 @@ export interface Session {
   logs: string[];
   /** Response del documento HTML principale (per SM-1 / BT-06). */
   doc: Rec | undefined;
+  /** Chiamate a `rpc/bootstrap_household` respinte da `gateChiuso` (SM-17). */
+  bootstrapRespinti: number;
+}
+
+export interface OpenAppOptions {
+  /**
+   * Simula il gate di bootstrap CHIUSO (migrazione 00034) solo per questo
+   * context: `rpc/bootstrap_household` riceve la stessa risposta che PostgREST
+   * dà con il gate chiuso (verificata sullo stack locale il 05/11/2026), senza
+   * che la richiesta arrivi al server.
+   *
+   * Perché lato client e non chiudendo il gate vero: il gate è un flag
+   * dell'istanza, e chiuderlo durante il run bloccherebbe ogni altro profilo
+   * vergine della suite (SM-5, A di SM-15). La parte server — chiuso respinge,
+   * il redeem passa comunque — è pinnata da pgTAP (Group 15); qui si prova la
+   * parte che pgTAP non vede: l'app mostra la schermata di unione e, dopo il
+   * redeem, prosegue l'avvio fino ai dati. Il redeem resta VERO.
+   */
+  gateChiuso?: boolean;
 }
 
 /**
@@ -162,7 +181,10 @@ export interface Session {
  * primo byte (equivalente di "apri DevTools → Network con Preserve log
  * attivo PRIMA di caricare" del protocollo).
  */
-export async function openApp(browser: Browser): Promise<Session> {
+export async function openApp(
+  browser: Browser,
+  options: OpenAppOptions = {},
+): Promise<Session> {
   const context = await browser.newContext({
     // Viewport tipo telefono: l'app è una PWA mobile-first.
     viewport: { width: 900, height: 1400 },
@@ -172,6 +194,39 @@ export async function openApp(browser: Browser): Promise<Session> {
 
   const responses: Rec[] = [];
   const logs: string[] = [];
+  const contatori = { bootstrapRespinti: 0 };
+
+  if (options.gateChiuso) {
+    await context.route('**/rest/v1/rpc/bootstrap_household*', async (route) => {
+      // Il CORS lo aggiunge il server vero: una risposta finta senza gli
+      // header sarebbe bloccata dal browser e arriverebbe all'app come errore
+      // di RETE, cioè proprio il ramo sbagliato (BootstrapException, schermata
+      // di errore). La chiamata è cross-origin con `Authorization`, quindi può
+      // passare di qui anche il preflight.
+      const cors = {
+        'access-control-allow-origin': route.request().headers()['origin'] ?? '*',
+        'access-control-allow-methods': 'POST, OPTIONS',
+        'access-control-allow-headers': '*',
+      };
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: cors });
+        return;
+      }
+      contatori.bootstrapRespinti++;
+      logs.push('[gate] rpc/bootstrap_household → 400 bootstrap_closed (simulato)');
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json; charset=utf-8',
+        headers: cors,
+        body: JSON.stringify({
+          code: 'P0001',
+          details: null,
+          hint: 'Join an existing household with a pairing code (redeem_pairing_code).',
+          message: 'bootstrap_closed',
+        }),
+      });
+    });
+  }
 
   // Prima del primo byte, come i listener qui sotto: l'import parte pochi
   // secondi dopo il boot e la prima richiesta del CSV non deve sfuggire.
@@ -211,7 +266,16 @@ export async function openApp(browser: Browser): Promise<Session> {
       }
     : undefined;
 
-  return { context, page, responses, logs, doc };
+  return {
+    context,
+    page,
+    responses,
+    logs,
+    doc,
+    get bootstrapRespinti() {
+      return contatori.bootstrapRespinti;
+    },
+  };
 }
 
 /**

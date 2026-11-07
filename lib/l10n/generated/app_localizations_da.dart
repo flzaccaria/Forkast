@@ -659,6 +659,13 @@ class AppLocalizationsDa extends AppLocalizations {
   String get pairingLeaveAndJoin => 'Forlad og tilslut';
 
   @override
+  String get joinGateTitle => 'Tilslut familien';
+
+  @override
+  String get joinGateMessage =>
+      'Denne app er allerede sat op til en familie. Indtast koden eller scan QR-koden fra en enhed, der allerede er med, for at tilslutte dig.\n\nPå den enhed: Indstillinger → Par en enhed → Generer kode.';
+
+  @override
   String get syncTitle => 'Synkronisering';
 
   @override

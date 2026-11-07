@@ -12,12 +12,13 @@
 -- COME RICONOSCE UN HOUSEHOLD DI QA (tutte e tre le condizioni)
 --   1. contiene un ingrediente O un piatto il cui nome inizia per '[QA]'
 --      (li crea `qaName()` in test/browser/fixtures/forkast.ts);
---   2. ha AL MASSIMO DUE membership — era "al massimo una", alzato il
+--   2. ha AL MASSIMO TRE membership — era "al massimo una", alzato a due il
 --      04/08/2026 per la suite di pairing a due dispositivi
---      (test/browser/pairing.spec.ts): il suo household appaiato ha DUE
---      membership per costruzione. Il discriminante vero resta il marker
---      '[QA]' della condizione 1; una famiglia reale con dati chiamati
---      '[QA] …' non esiste per costruzione (la vostra ne è priva);
+--      (test/browser/pairing.spec.ts), e a tre il 05/11/2026 per SM-17, che
+--      unisce allo stesso household un terzo profilo dal gate di bootstrap
+--      chiuso (A, B, C). Il discriminante vero resta il marker '[QA]' della
+--      condizione 1; una famiglia reale con dati chiamati '[QA] …' non esiste
+--      per costruzione (la vostra ne è priva);
 --   3. è più vecchio di :min_age_hours — non tocca un run in corso.
 --
 -- ⚠️ LIMITE NOTO: un run che muore PRIMA di SM-5 non crea nessun marcatore
@@ -112,8 +113,9 @@ BEGIN
       INTO v_targets
       FROM household h
      WHERE h.created_at < now() - v_min_age
-       -- ≤ 2: la suite di pairing (pairing.spec.ts) appaia due profili QA.
-       AND (SELECT count(*) FROM membership m WHERE m.household_id = h.id) <= 2
+       -- ≤ 3: la suite di pairing (pairing.spec.ts) unisce tre profili QA
+       -- (SM-15 + SM-17).
+       AND (SELECT count(*) FROM membership m WHERE m.household_id = h.id) <= 3
        AND ( EXISTS (SELECT 1 FROM ingredient i
                       WHERE i.household_id = h.id AND i.name LIKE '[QA]%')
           OR EXISTS (SELECT 1 FROM dish d

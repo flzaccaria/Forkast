@@ -79,3 +79,6 @@ assets/import_ricette_ingredienti.csv
 test-results/
 test/browser/test-results/
 test/browser/playwright-report/
+.rocketride/
+.claude/rules/rocketride.md
+.github/copilot-instructions.md

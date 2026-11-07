@@ -11,7 +11,7 @@ Forkast is a finished personal project, provided as-is, with no support. There i
 
 Follow the sections **in order**: several steps depend on the one before. Budget an hour or two. Dates in this repository's docs are written DD/MM/YYYY.
 
-> ⚠️ **Anyone who can open your app's URL can use it.** Each new browser signs in anonymously and gets its own empty household on *your* Supabase project. That is the design (no accounts in this phase), but it means you should not advertise the URL. CAPTCHA on anonymous sign-in is the planned mitigation and is not done (P1.3 in `CLAUDE.md`).
+> ⚠️ **Anyone who can open your app's URL can use it, until you close the bootstrap gate.** Each new browser signs in anonymously and, while the gate is open, gets its own household on *your* Supabase project, with a seeded catalog that uses your free-plan quota. The gate ships open so that your first device can start; close it once your devices are set up (§8, step 5). After that a stranger who opens the URL only sees a "join with a code" screen and creates nothing. Don't advertise the URL anyway: a signed-in stranger can still try pairing codes, which are throttled per device but not yet protected by CAPTCHA (P1.3 in `CLAUDE.md`).
 
 ---
 
@@ -73,7 +73,7 @@ The app uses the **publishable key** (`sb_publishable_…`) and Supabase's **asy
 
 ### 2.4 Apply the database migrations
 
-The schema lives in `supabase/migrations/` (`00001` … `00033` at the time of writing; always apply the full set in the folder). Apply them from your machine with the CLI, through the **Session pooler**:
+The schema lives in `supabase/migrations/` (`00001` … `00034` at the time of writing; always apply the full set in the folder). Apply them from your machine with the CLI, through the **Session pooler**:
 
 1. Dashboard → **Connect** → **Session pooler** (port `5432`, *not* the Transaction pooler on `6543`). Copy the URI. It looks like this:
    ```
@@ -86,6 +86,7 @@ The schema lives in `supabase/migrations/` (`00001` … `00033` at the time of w
    npx supabase@2.109.1 db push --db-url "$SUPABASE_DB_URL" --dry-run   # what would be applied
    npx supabase@2.109.1 db push --db-url "$SUPABASE_DB_URL"
    ```
+   Without `--dry-run`, the CLI lists the migrations again and asks for confirmation: answer `Y`.
 
 Notes:
 - The pooler is used because Supabase's direct database endpoint is IPv6-only, and many home networks and all GitHub runners are IPv4-only.
@@ -108,7 +109,7 @@ ORDER BY 1;
 
 Expected result:
 - `true` for the 17 synced tables;
-- `false` only for `pairing_code` and `pairing_attempt`. Those two are deny-all on purpose and are reached only through `SECURITY DEFINER` functions.
+- `false` only for `pairing_code`, `pairing_attempt` and `bootstrap_gate`. Those three are deny-all on purpose and are reached only through `SECURITY DEFINER` functions (and, for `bootstrap_gate`, by you in the SQL Editor, §8).
 
 If a synced table shows `false`, a migration is missing: run §2.4 again. Without the grant the app's writes are refused with `42501`. The upload connector treats that code as a permanent error and **skips the row**, so local changes silently disappear after the next sync.
 
@@ -127,7 +128,7 @@ The hook is on the path of every device's first launch: if it ever errors, anony
 
 | Finding | Why it stays |
 | --- | --- |
-| *RLS Enabled No Policy* on `pairing_code`, `pairing_attempt` (info) | Deny-all on purpose; only the pairing functions touch them. |
+| *RLS Enabled No Policy* on `pairing_code`, `pairing_attempt`, `bootstrap_gate` (info) | Deny-all on purpose; only the pairing functions and `bootstrap_household` read them. |
 | *Signed-In Users Can Execute SECURITY DEFINER Function* on `bootstrap_household`, `create_pairing_code`, `redeem_pairing_code`, `auth_household_ids` | That is how the app works: every device is a signed-in anonymous user calling these RPCs, and `auth_household_ids` is the helper every RLS policy uses. |
 | *Anonymous Access Policies* on the synced tables | Every device **is** an anonymous user (the `authenticated` role with an `is_anonymous` claim). Excluding anonymous users from the policies would lock every device out. |
 | *Leaked Password Protection Disabled* | The only password is the keep-alive identity's (§7), set by you in the dashboard. Optional. |
@@ -142,6 +143,8 @@ An idle small project can accumulate write-ahead log on disk. Lower `max_wal_siz
 npx supabase@2.109.1 login
 npx supabase@2.109.1 --experimental --project-ref <ref> postgres-config update --config max_wal_size=512MB
 ```
+
+The update restarts the database, a few seconds of downtime: harmless on a new project.
 
 ---
 
@@ -200,6 +203,8 @@ npx --yes powersync@0.10.0 deploy sync-config --sync-config-file-path=powersync/
 
 Don't edit the rules in the dashboard: the next deploy from the repository overwrites them.
 
+The validation passes with one warning: Sync Rules (`bucket_definitions`) are deprecated in favour of Sync Streams and will be removed in the next major version of the PowerSync Service. It is expected: Forkast's rules have not been migrated (§12).
+
 ---
 
 ## 4. Build configuration
@@ -228,7 +233,7 @@ dart run powersync:setup_web
 flutter build web --release --dart-define-from-file=env.json
 ```
 
-Skipping `setup_web` doesn't fail the build. It fails **at runtime**: the app loads, then database initialisation crashes.
+The repository already carries both files for the pinned `powersync` package, so today a build without this step still works. Run it anyway: after a `powersync` upgrade a stale copy doesn't fail the build, it fails **at runtime** (the app loads, then database initialisation crashes). On Windows, `git status` may then list `web/powersync_db.worker.js` as modified: line endings only, nothing to commit.
 
 ### Recipe batch: none by default
 
@@ -307,6 +312,7 @@ About the smoke set:
 - Every run creates a new anonymous user and household on your Supabase project. The last step deletes old `[QA]` households if `SUPABASE_DB_URL` is set.
 - Supabase limits anonymous sign-ins to 30 per hour per IP ([docs](https://supabase.com/docs/guides/deployment/going-into-prod)).
 - If you'd rather not test against your real instance, leave `FORKAST_URL` unset.
+- ⚠️ **The smoke set needs the bootstrap gate open on the instance it tests.** Its virgin profiles bootstrap real households (SM-5, device A of SM-15); with the gate closed (§8, step 5) they stop at the join screen and the run goes red. SM-17 tests the closed-gate screen by simulating it for one profile only, so it doesn't need the real gate closed. If you close the gate on your real instance, point `FORKAST_URL` at a separate instance with the gate open, or leave it unset.
 
 Optional: to require approval before every deploy and migration, create a GitHub **Environment** named `production` with required reviewers, then uncomment `environment: production` in `deploy.yml` and `db-migrate.yml`.
 
@@ -351,7 +357,40 @@ The sign-up hook (§2.6) must be wired **before** this step.
 3. **Pair a second device**: on the first one, Settings → pairing → show the code. A 6-digit code and a QR appear. On the second device, scan the QR (it opens the PWA with the code filled in) or type the code. The second device joins the first one's household.
    - If the second device already holds data of its own (a dish created by hand, a planned dinner), the app asks before discarding it. It can also be done the other way round.
 4. Change something on one device and watch it appear on the other within seconds, without reloading.
-5. Optional: the manual checks in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md), the "SMOKE SET" at the top first. The automated version is `browser-smoke.yml` (§6).
+5. **Close the bootstrap gate** once every device you want is set up. Supabase → **SQL Editor**:
+   ```sql
+   UPDATE bootstrap_gate SET is_open = false, updated_at = now() WHERE id;
+   ```
+   It takes effect at once. From now on a browser with no household gets a "join with a code" screen instead of a new household: your devices keep working, and a new phone joins with a code from one of them (step 3 works unchanged). Check it: open the URL in a new incognito window; you should see *"Questa app è già configurata per una famiglia…"* (*This app is already set up for a family…*), not the app. BT-347…349 in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md) are the full checks.
+   - Close it only with a web build from migration `00034` onwards deployed: an older build shows its generic startup error instead of the join screen.
+   - Read the state with `SELECT is_open, updated_at FROM bootstrap_gate;`. A deleted row counts as closed; recreate it with `INSERT INTO bootstrap_gate (id, is_open) VALUES (true, false);`.
+6. Optional: the manual checks in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md), the "SMOKE SET" at the top first. The automated version is `browser-smoke.yml` (§6), which needs a target with the gate open (§6).
+
+### Opening the gate again
+
+A new phone for the family does **not** need the gate: pair it from a device you still have (step 3). Open the gate only when a device must create a household of its own, for example a test profile:
+
+```sql
+UPDATE bootstrap_gate SET is_open = true, updated_at = now() WHERE id;   -- open
+UPDATE bootstrap_gate SET is_open = false, updated_at = now() WHERE id;  -- close again when done
+```
+
+A phone already sitting on the join screen picks up the change when the app is reloaded.
+
+⚠️ **If every device is lost, opening the gate does not bring your data back.** The identity of a device is its anonymous session, and nothing else links a new phone to the old household: with the gate open the new phone simply creates a new, empty household. The old household stays in the database, but no device can reach it. Re-attaching it is a manual SQL step:
+1. Leave the gate **closed** and open the app on the new phone: it waits on the join screen and creates nothing.
+2. In the SQL Editor, find the anonymous user the phone just created. It is the most recent one with no household; check that `created_at` matches the moment you opened the app, because strangers on the join screen look the same:
+   ```sql
+   SELECT u.id, u.created_at FROM auth.users u
+   WHERE u.is_anonymous AND NOT EXISTS (SELECT 1 FROM membership m WHERE m.device_id = u.id)
+   ORDER BY u.created_at DESC LIMIT 5;
+   ```
+3. Add it to your household (`SELECT id, created_at FROM household ORDER BY created_at;` lists them):
+   ```sql
+   INSERT INTO membership (id, household_id, device_id, role, joined_at, updated_at)
+   VALUES (gen_random_uuid(), '<your household id>', '<that user id>', 'member', now(), now());
+   ```
+4. Reload the app on the phone: it finds its household and syncs it down.
 
 ---
 
@@ -407,7 +446,7 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The web app loads, then crashes initialising the database | `dart run powersync:setup_web` was not run before the build | run it, rebuild, redeploy |
+| The web app loads, then crashes initialising the database | the PowerSync worker and WASM in `web/` don't match the `powersync` package: `dart run powersync:setup_web` was not run after an upgrade | run it, rebuild, redeploy |
 | `crossOriginIsolated` is `false`; sync never starts in the browser | COOP/COEP missing: deployed to Pages or static hosting, or a stale service worker | deploy through the Worker (§5); check the headers with `curl -I`; clear the stale build (next row) |
 | The server has the new build, the browser runs the old one | stale service worker or cache | Settings → Manutenzione → "Aggiorna l'app" (*Update the app*); or DevTools → Application → Service Workers → Unregister + Clear site data. A build that already runs the silent auto-update fixes itself at the next cold start |
 | Changes made on a device vanish a few seconds later | the server rejected the upload with a permanent error (Postgres class 22/23 or `42501`), so the row was skipped and the next sync reverted it | first check the table grants (§2.5); then Supabase → Logs → API for the failing request |
@@ -416,6 +455,9 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 | `db push` fails to connect from your machine | the direct database endpoint is IPv6-only | use the Session pooler URI (§2.4) |
 | `db push` / `db reset` fails with `Key (version)=(…) already exists` | two migration files share a version number | never reuse a number; prefer `supabase migration new` (`db_migrations_ci.md`) |
 | Pairing refused with "this device has data" | the joining device holds a hand-made dish or a planned dinner | confirm "Elimina e unisciti" (*Delete and join*), or pair in the other direction |
+| A new browser shows "Questa app è già configurata per una famiglia…" (*already set up for a family*) | the bootstrap gate is closed (§8, step 5): that is the intended behaviour | join with a code from one of your devices; open the gate only for a device that must start a household of its own (§8, "Opening the gate again") |
+| After closing the gate, new browsers show "Errore di avvio" (*Startup error*) instead of the join screen | the deployed web build predates migration `00034` | deploy a current build, or reopen the gate until you do |
+| After closing the gate, the smoke set fails at SM-5 / SM-15 | its virgin profiles can't bootstrap on a closed instance | test against an instance with the gate open, or unset `FORKAST_URL` (§6) |
 | New devices can't start: anonymous sign-in refused | the sign-up hook errors, or "Allow new users to sign up" was turned off | check the hook (§2.6, BT-01/BT-305); keep the switch on (§2.3) |
 | The keep-alive turns red with `captcha_failed` | CAPTCHA was enabled on Supabase Auth | see "CAPTCHA" in `powersync_keepalive.md` |
 | PowerSync instance deprovisioned | 7 days with no connection or deploy | run `powersync-deploy.yml` by hand; devices re-sync once |
@@ -427,5 +469,6 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 ## 12. What this guide does not cover
 
 - **Native apps.** The project ships as a PWA only; `android/` is an unpublished scaffold and there is no `ios/` project.
-- **CAPTCHA on anonymous sign-in** (P1.3): not done. See the warning at the top.
+- **CAPTCHA on anonymous sign-in** (P1.3): not done. With the bootstrap gate closed (§8) a stranger can no longer create households, but can still sign in anonymously and try pairing codes. See the warning at the top.
+- **Sync Streams.** PowerSync has deprecated the Sync Rules format this repository uses (`bucket_definitions`) and plans to remove it in the next major version of its service (warning seen on 05/11/2026, PowerSync Service 1.28.1). The rules have not been migrated ([PowerSync guide](https://docs.powersync.com/sync/rules/migrate-to-sync-streams)): a future PowerSync release may stop accepting them.
 - Local development and the test suites: `README.md` and `CLAUDE.md`, "Test infrastructure" and "Test RLS".

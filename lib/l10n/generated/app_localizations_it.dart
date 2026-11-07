@@ -664,6 +664,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pairingLeaveAndJoin => 'Lascia e unisciti';
 
   @override
+  String get joinGateTitle => 'Unisciti alla famiglia';
+
+  @override
+  String get joinGateMessage =>
+      'Questa app è già configurata per una famiglia. Inserisci il codice o scansiona il QR da un dispositivo già attivo per unirti.\n\nSul dispositivo già attivo: Impostazioni → Abbina un dispositivo → Genera codice.';
+
+  @override
   String get syncTitle => 'Sincronizzazione';
 
   @override

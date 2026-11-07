@@ -206,6 +206,14 @@
   "pairingHasDataWrongPhone": "Se sono questi i dati da tenere, annulla e fai il contrario: genera il codice su questo telefono e inseriscilo sull'altro.",
   "pairingDiscardAndJoin": "Elimina e unisciti",
   "pairingLeaveAndJoin": "Lascia e unisciti",
+  "joinGateTitle": "Unisciti alla famiglia",
+  "@joinGateTitle": {
+    "description": "Title of the join screen shown to a device with no household when the owner has closed household creation (migration 00034)."
+  },
+  "joinGateMessage": "Questa app è già configurata per una famiglia. Inserisci il codice o scansiona il QR da un dispositivo già attivo per unirti.\n\nSul dispositivo già attivo: Impostazioni → Abbina un dispositivo → Genera codice.",
+  "@joinGateMessage": {
+    "description": "Body of the join screen. The path names the Settings entries as they appear on screen (settingsTitle → pairingTitle → pairingGenerate)."
+  },
 
   "syncTitle": "Sincronizzazione",
   "syncUnavailable": "Sincronizzazione non disponibile.",

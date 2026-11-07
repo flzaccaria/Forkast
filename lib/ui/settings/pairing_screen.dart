@@ -12,12 +12,31 @@ import '../app_scope.dart';
 import '../haptics.dart';
 
 class PairingScreen extends StatefulWidget {
-  const PairingScreen({super.key, this.initialCode, this.service});
+  const PairingScreen({super.key, this.initialCode, this.service})
+      : onJoined = null;
+
+  /// The join gate (migration 00034): the owner closed self-service household
+  /// creation, so a device with no household lands here instead of the app.
+  ///
+  /// Only the "enter code" half: a device with no household has no code to
+  /// show. It is the app's home, rendered BEFORE the bootstrap finishes, so
+  /// there is no [AppScope] above it and nothing to pop: a successful redeem
+  /// only hands the household to [onJoined], and the caller carries on with
+  /// the startup exactly as after a bootstrap.
+  const PairingScreen.joinGate({
+    super.key,
+    this.initialCode,
+    this.service,
+    required this.onJoined,
+  });
 
   final String? initialCode;
 
   /// Injected by widget tests; the app uses the Supabase-backed one.
   final PairingService? service;
+
+  /// Set only by [PairingScreen.joinGate].
+  final ValueChanged<String>? onJoined;
 
   @override
   State<PairingScreen> createState() => _PairingScreenState();
@@ -38,6 +57,18 @@ class _PairingScreenState extends State<PairingScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final onJoined = widget.onJoined;
+    if (onJoined != null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l.joinGateTitle)),
+        body: _EnterCodeTab(
+          service: _service,
+          initialCode: widget.initialCode,
+          instructions: l.joinGateMessage,
+          onJoined: onJoined,
+        ),
+      );
+    }
     final hasInitialCode = widget.initialCode != null;
     return DefaultTabController(
       length: 2,
@@ -193,10 +224,23 @@ class _ShowCodeTabState extends State<_ShowCodeTab> {
 }
 
 class _EnterCodeTab extends StatefulWidget {
-  const _EnterCodeTab({required this.service, this.initialCode});
+  const _EnterCodeTab({
+    required this.service,
+    this.initialCode,
+    this.instructions,
+    this.onJoined,
+  });
 
   final PairingService service;
   final String? initialCode;
+
+  /// Replaces the default instructions (the join gate explains why it is
+  /// there).
+  final String? instructions;
+
+  /// Join gate: receives the household instead of the AppScope switch +
+  /// SnackBar + pop of the Settings flow.
+  final ValueChanged<String>? onJoined;
 
   @override
   State<_EnterCodeTab> createState() => _EnterCodeTabState();
@@ -223,9 +267,12 @@ class _EnterCodeTabState extends State<_EnterCodeTab> {
     final l = AppLocalizations.of(context);
     final code = PairingService.normalizeCode(_controller.text);
     if (code.isEmpty) return;
-    final appScope = AppScope.of(context);
+    final onJoined = widget.onJoined;
+    // Not in the join gate: there is no AppScope above it yet.
+    final appScope = onJoined == null ? AppScope.of(context) : null;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    var joined = false;
     setState(() {
       _loading = true;
       _error = null;
@@ -249,7 +296,13 @@ class _EnterCodeTabState extends State<_EnterCodeTab> {
             await widget.service.redeemCode(code, discardOwnData: true);
       }
       if (!mounted) return;
-      appScope.onHouseholdChanged?.call(householdId);
+      if (onJoined != null) {
+        // The spinner stays on until the startup replaces this screen.
+        joined = true;
+        onJoined(householdId);
+        return;
+      }
+      appScope!.onHouseholdChanged?.call(householdId);
       messenger.showSnackBar(
         SnackBar(content: Text(l.pairingSuccess)),
       );
@@ -259,7 +312,7 @@ class _EnterCodeTabState extends State<_EnterCodeTab> {
     } catch (_) {
       if (mounted) setState(() => _error = l.pairingError);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && !joined) setState(() => _loading = false);
     }
   }
 
@@ -272,7 +325,7 @@ class _EnterCodeTabState extends State<_EnterCodeTab> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            l.pairingEnterCodeInstructions,
+            widget.instructions ?? l.pairingEnterCodeInstructions,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 24),
