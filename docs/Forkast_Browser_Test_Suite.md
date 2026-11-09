@@ -268,6 +268,7 @@ from the repository contains none, the startup import is a no-op and the smoke s
 | BT-92 | 🟡 | Select time "Veloce" | Only the "Veloce" dish stays visible | broken time filter |
 | BT-93 | 🟡 | Assign a course (e.g. "Primo") to a dish → filter by that course | Only the dishes with that course stay visible | broken course filter |
 | BT-94 | 🟡 | Combine two filters (course + difficulty) | Intersection: only the dishes satisfying both | combined filters |
+| BT-350 | 🟡 | Two paired devices of a household that existed **before** the build with "Leftovers": open the app on both → Piatti → «Miei» → search "Leftovers" → open it → plan it on a future dinner → Lista | **One** "Leftovers" on each device, with no reset, even after a few minutes; the card shows no ingredients; the dinner shows the dish; the list gains no rows | seeded dish without ingredients: a new CSV row must reach already-seeded households, converging on one row (`UNIQUE(household_id, seed_key)`, 00023) |
 
 ## 11. Weekly plan — navigation, guests, copy (FR-19/20)
 
@@ -377,6 +378,7 @@ introduces a critical regression, mark the case 🔴 (smoke set). Don't remove B
 | BT-171 | 🟡 | After Sorprendimi, check that there are no repeated dishes in the week | Every dish appears at most once | FR-26: no repetitions |
 | BT-172 | 🟡 | After Sorprendimi, tap "Annulla" ("Undo") | The auto-assigned dishes disappear; the manual ones stay | FR-27: undo |
 | BT-173 | 🟡 | With few dishes in the catalog (fewer than the empty days), tap "Sorprendimi" | Partial fill + warning snackbar | FR-26: partial fill |
+| BT-351 | 🟡 | "Leftovers" never planned → "Sorprendimi" on a week with empty days, with «Miei» and then «Tutti» (+ "Sorprendimi stasera"); then add "Leftovers" to a dinner by hand | It is never proposed, even though it is never planned; it can be picked by hand as usual | FR-27: Leftovers exist only if something was cooked before, and "never planned" sorts first |
 
 ## Recurring / Sempre in lista ("Always in list") (P15, FR-28/29)
 

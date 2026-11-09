@@ -178,6 +178,34 @@ Insalatona,Fantasma,999''';
       expect(primo.length, 1);
       expect(primo.first.id, 'tag-primo');
     });
+
+    test('a dish with no ingredient rows is seeded with its portata', () async {
+      await seedBaseIngredients();
+      await seedDishesIfNeeded(db, householdId,
+          dishesCsvOverride: '''nome,portata,difficolta,tempo,ricetta_url
+Leftovers,Unico,facile,veloce,''',
+          mappingCsvOverride: mappingCsv);
+
+      expect(await count(db.dishes), 1);
+      expect(await count(db.dishTags), 1);
+      expect(await count(db.dishIngredients), 0);
+    });
+
+    test('a dish added to the CSV later reaches an already-seeded household',
+        () async {
+      await seedBaseIngredients();
+      await seedDishesIfNeeded(db, householdId,
+          dishesCsvOverride: dishesCsv, mappingCsvOverride: mappingCsv);
+      await seedDishesIfNeeded(db, householdId,
+          dishesCsvOverride: '$dishesCsv\nLeftovers,Unico,facile,veloce,',
+          mappingCsvOverride: mappingCsv);
+
+      expect(await count(db.dishes), 3);
+      // Unico already exists: reused, not duplicated.
+      expect(await count(db.tags), 2);
+      expect(await count(db.dishTags), 3);
+      expect(await count(db.dishIngredients), 3);
+    });
   });
 
   group('real seed assets import cleanly', () {
@@ -224,6 +252,14 @@ Insalatona,Fantasma,999''';
       // Every seeded dish has a portata → one dish_tag each.
       expect(await count(db.dishTags), expectedDishes);
       expect(await count(db.tags), expectedPortate);
+
+      final leftovers = await (db.select(db.dishes)
+            ..where((d) => d.seedKey.equals('leftovers')))
+          .getSingle();
+      final leftoversRows = await (db.select(db.dishIngredients)
+            ..where((di) => di.dishId.equals(leftovers.id)))
+          .get();
+      expect(leftoversRows, isEmpty);
     });
   });
 }

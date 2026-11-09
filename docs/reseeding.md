@@ -27,6 +27,10 @@ these files.
   (`household.seeded_at` for the ingredients, `dish.seed_key` for the dishes)
   prevent re-seeding an already populated household. To update it you have to
   **reset it** and let it re-seed (procedure below).
+- **A new dish row needs no reset**: the dish guard is per `seed_key`, so a dish
+  added to the CSV reaches existing households at their next launch. Its
+  ingredients must already be in that household's catalog (unresolved rows are
+  skipped). Edits to dishes already seeded still don't propagate.
 
 ## Procedure
 

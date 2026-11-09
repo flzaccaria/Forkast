@@ -236,5 +236,25 @@ void main() {
           await plan.surpriseMeWindow(window, scope: DishScope.favorites);
       expect(starred.assignments.values, ['agnolotti']);
     });
+
+    test('the seeded Leftovers is never proposed but can be planned by hand',
+        () async {
+      await household();
+      final now = DateTime.now().toUtc();
+      await db.into(db.dishes).insert(DishesCompanion.insert(
+            id: 'id-leftovers',
+            householdId: hh,
+            name: 'Leftovers',
+            seedKey: const Value('leftovers'),
+            createdAt: now,
+            updatedAt: now,
+          ));
+      final window = [planWindow(DateTime.now(), 1).last];
+
+      final result = await plan.surpriseMeWindow(window, scope: DishScope.all);
+      expect(result.filledCount, 0);
+
+      expect(await plan.planDish(window.single, 'id-leftovers'), isTrue);
+    });
   });
 }

@@ -103,6 +103,10 @@ void main() {
     });
   });
 
+  // Evenings with nothing to buy: they can be planned but add no list rows. An
+  // explicit list, so a dish merely forgotten in the mapping is still an error.
+  const dishesWithoutIngredients = {'Leftovers'};
+
   group('seed integrity — dish/ingredient mapping', () {
     test('every mapping dish exists in the dish template', () {
       final unknown =
@@ -112,8 +116,17 @@ void main() {
 
     test('every template dish has at least one ingredient', () {
       final mapped = mapping.map((m) => m.dish).toSet();
-      final orphan = dishNames.where((d) => !mapped.contains(d)).toSet();
+      final orphan = dishNames
+          .where((d) =>
+              !mapped.contains(d) && !dishesWithoutIngredients.contains(d))
+          .toSet();
       expect(orphan, isEmpty, reason: 'dishes without ingredients: $orphan');
+    });
+
+    test('dishes declared without ingredients exist and really have none', () {
+      final mapped = mapping.map((m) => m.dish).toSet();
+      expect(dishNames, containsAll(dishesWithoutIngredients));
+      expect(mapped.intersection(dishesWithoutIngredients), isEmpty);
     });
 
     test('every mapping ingredient exists in the catalog (exact name match)', () {

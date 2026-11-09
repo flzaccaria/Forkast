@@ -1,5 +1,11 @@
 import 'dish_scope.dart';
 
+/// Seed keys of dishes Sorprendimi never proposes, in any scope: they can only
+/// be picked by hand. Leftovers exist only if something was cooked before, and
+/// being never planned it would otherwise come out first. Keyed on `seed_key`,
+/// which survives a rename.
+const kNeverSurpriseSeedKeys = {'leftovers'};
+
 class SurpriseMeCandidate {
   SurpriseMeCandidate({
     required this.dishId,
@@ -55,6 +61,7 @@ SurpriseMeResult selectSurpriseDishes({
   final assignments = <int, String>{};
   final used = Set<String>.of(alreadyAssignedThisWeek);
   final inScope = candidates
+      .where((c) => !kNeverSurpriseSeedKeys.contains(c.seedKey))
       .where((c) => inDishScope(
             scope,
             seedKey: c.seedKey,

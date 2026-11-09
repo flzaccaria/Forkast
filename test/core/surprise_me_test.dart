@@ -167,4 +167,46 @@ void main() {
       expect(result.assignments[1], 'agnolotti');
     });
   });
+
+  // Never planned sorts first, so the seeded "Leftovers" would come out at the
+  // first tap and then stay in the rotation. Leftovers exist only if something
+  // was cooked before: it is a choice, never a proposal.
+  group('never proposed: Leftovers', () {
+    final longAgo = DateTime(2026, 1, 1);
+    SurpriseMeCandidate leftovers({bool fav = false}) => SurpriseMeCandidate(
+        dishId: 'id-leftovers', seedKey: 'leftovers', isFavorite: fav);
+    final ragu = SurpriseMeCandidate(
+        dishId: 'ragu', seedKey: 'ragu', lastPlannedDate: longAgo);
+
+    test('skipped although never planned sorts first', () {
+      final result = selectSurpriseDishes(
+        emptyDays: [1],
+        alreadyAssignedThisWeek: {},
+        candidates: [leftovers(), ragu],
+      );
+      expect(result.assignments[1], 'ragu');
+    });
+
+    test('in every scope, starred included', () {
+      for (final scope in DishScope.values) {
+        final result = selectSurpriseDishes(
+          emptyDays: [1],
+          alreadyAssignedThisWeek: {},
+          candidates: [leftovers(fav: true)],
+          scope: scope,
+        );
+        expect(result.assignments, isEmpty, reason: '$scope');
+        expect(result.isPartial, isTrue, reason: '$scope');
+      }
+    });
+
+    test('a hand-created dish named the same is an ordinary dish', () {
+      final result = selectSurpriseDishes(
+        emptyDays: [1],
+        alreadyAssignedThisWeek: {},
+        candidates: [SurpriseMeCandidate(dishId: 'mine')],
+      );
+      expect(result.assignments[1], 'mine');
+    });
+  });
 }
