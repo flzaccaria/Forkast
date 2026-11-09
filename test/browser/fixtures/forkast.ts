@@ -435,11 +435,35 @@ export async function scegliVistaPiatti(page: Page, vista: VistaPiatti) {
  * "vuoto" che nello screenshot è pieno.
  *
  * Il click reale apre la connessione, poi si digita con eventi tastiera veri.
+ *
+ * ⚠️ Il Ctrl+A può andare perso, e allora la digitazione si ACCODA al testo che
+ * c'era. Il 09/11/2026 la ricerca di SM-16 è diventata `935590935590`: zero
+ * risultati, e dopo 60 s il caso ha accusato la reattività con la riga già nel
+ * database. Perciò alla fine si controlla il valore, con un retry solo e
+ * rumoroso, come in `scriviNomeESalva`. Il controllo vale in un verso solo: un
+ * valore diverso è sicuramente sbagliato, uno uguale non prova che il framework
+ * l'abbia ricevuto (vedi `scriviNomeESalva`).
  */
 export async function typeInto(target: Locator, text: string) {
-  await target.click();
-  await target.press('ControlOrMeta+a').catch(() => {});
-  await target.pressSequentially(text, { delay: 20 });
+  for (let tentativo = 1; ; tentativo++) {
+    await target.click();
+    await target.press('ControlOrMeta+a').catch(() => {});
+    await target.pressSequentially(text, { delay: 20 });
+    try {
+      await expect(
+        target,
+        'typeInto: il campo non contiene il testo digitato (Ctrl+A perso?)',
+      ).toHaveValue(text, { timeout: 3_000 });
+      return;
+    } catch (e) {
+      if (tentativo === 2) throw e;
+      const trovato = await target.inputValue().catch(() => '(illeggibile)');
+      console.log(
+        `⚠️  typeInto: il campo contiene "${trovato}" invece di "${text}". ` +
+          'Ridigito una volta sola.',
+      );
+    }
+  }
 }
 
 /**

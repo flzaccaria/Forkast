@@ -184,6 +184,13 @@ test.describe('PAIRING due dispositivi', () => {
     // verdetto "SCRITTURA/SYNC" senza sapere se chi ha scritto stava ancora
     // caricando è quello che il 04/08 ha fatto cercare il bug dal lato
     // sbagliato (la riga era solo in coda dietro l'upload dell'import FR-36).
+    // Il testo della ricerca si legge PRIMA di tutto: il pannello e il reload
+    // lo cancellano, e nell'unico screenshot del fallimento è già quello giusto.
+    const ricerca = await page
+      .getByRole('searchbox')
+      .first()
+      .inputValue({ timeout: 2_000 })
+      .catch(() => '(illeggibile)');
     const sync = await statoSync(page);
     const syncMittente = mittente ? await statoSync(mittente) : null;
     await page.reload({ waitUntil: 'load', timeout: 90_000 });
@@ -201,11 +208,12 @@ test.describe('PAIRING due dispositivi', () => {
     }
     throw new Error(
       `"${nome}" non è comparso ${dove} senza reload. ` +
+        `TESTO NELLA RICERCA DI CHI LEGGE: "${ricerca}". ` +
         `STATO SYNC DI CHI LEGGE: [${sync}]. ` +
         (syncMittente !== null
           ? `STATO SYNC DI CHI HA SCRITTO: [${syncMittente}]. `
           : '') +
-        verdetto(sync, dopoReload),
+        verdetto(sync, dopoReload, syncMittente),
     );
   }
 
@@ -225,11 +233,30 @@ test.describe('PAIRING due dispositivi', () => {
    *
    * La regola giusta è quella: se lo stream ha ri-emesso di recente e la riga
    * non c'era, la UI era viva e il dato mancava. Vedi `SyncDiagnostics`.
+   *
+   * ⚠️ Il confronto con chi ha scritto viene prima, perché "ferma" non significa
+   * rotta: la diagnosi si legge DOPO 60 s di attesa, quindi una riga arrivata
+   * subito mostra "ult 60s fa". Il 09/11/2026 lettore e scrittore avevano le
+   * stesse 417 righe e il verdetto diceva REATTIVITÀ; la ricerca conteneva il
+   * testo sbagliato.
    */
-  function verdetto(sync: string, dopoReload: boolean): string {
-    const m = /Catalogo (\d+) emissioni \(ult (\d+)s fa, (-?\d+) righe\)/.exec(sync);
+  function verdetto(
+    sync: string,
+    dopoReload: boolean,
+    syncMittente: string | null = null,
+  ): string {
+    const reCatalogo = /Catalogo (\d+) emissioni \(ult (\d+)s fa, (-?\d+) righe\)/;
+    const m = reCatalogo.exec(sync);
     if (m) {
       const [, emissioni, secondiFa, righe] = m;
+      if (syncMittente !== null && reCatalogo.exec(syncMittente)?.[3] === righe) {
+        return (
+          `VERDETTO: quasi certamente né sync né reattività. Il catalogo di chi legge ha ` +
+          `emesso ${righe} righe (l'ultima volta ${secondiFa}s fa), tante quante chi ha ` +
+          'scritto: il dato è arrivato e lo stream l\'ha consegnato. Il guasto è tra lo ' +
+          'stream e lo schermo: guarda il testo nella ricerca qui sopra e lo screenshot del trace.'
+        );
+      }
       if (Number(emissioni) > 0 && Number(secondiFa) <= 30) {
         return (
           `VERDETTO: bug di SYNC, non di reattività. Lo stream del catalogo di chi legge ` +
