@@ -193,6 +193,37 @@ Set<String> boughtManualItemIds({
   return bought;
 }
 
+/// Ingredienti la cui spunta è stale perché una voce manuale da catalogo è
+/// stata aggiunta **dopo** di essa: un fabbisogno nuovo che il confronto di
+/// quantità non può vedere.
+///
+/// [staleManualIngredientIds] si basa sulla quantità, ma un ingrediente
+/// **q.b.** non ne ha (`qty == null`), quindi un suo rientro in lista non
+/// viene mai rilevato lì: la vecchia spunta non viene ripulita e la riga,
+/// fusa nel layer generato, resta nascosta dall'imbuto "nascondi spuntati"
+/// (default FR-32). Il segnale giusto per i q.b. è temporale: la voce manuale
+/// è più recente della spunta che la coprirebbe → l'utente lo rivuole, la
+/// spunta va azzerata. Un ricorrente q.b. spuntato e **non** ri-aggiunto non
+/// compare qui e resta correttamente nascosto fino a "Reset spesa".
+///
+/// È il complemento di [boughtManualItemIds]: lì una voce che **precede** la
+/// spunta è comprata (esce); qui una voce che la **segue** è un bisogno nuovo
+/// (la spunta esce). Entrambe usano lo stesso confronto `createdAt` vs
+/// `ingredientCheckedAt`, con il verso opposto.
+Set<String> reAddedManualIngredientIds({
+  required Iterable<ManualItemRef> items,
+  required Map<String, DateTime> ingredientCheckedAt,
+}) {
+  final result = <String>{};
+  for (final m in items) {
+    final id = m.ingredientId;
+    if (id == null) continue;
+    final checkedAt = ingredientCheckedAt[id];
+    if (checkedAt != null && m.createdAt.isAfter(checkedAt)) result.add(id);
+  }
+  return result;
+}
+
 /// Deterministic fingerprint of the source plan (CLAUDE.md, FR-21). Reflects
 /// everything that affects the generated list — evenings, guests and dish
 /// content — so that the list is considered "divergent" when, and only when,
