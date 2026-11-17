@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page, Locator } from '@playwright/test';
 import {
   APP_URL,
   Session,
@@ -76,16 +76,49 @@ test.describe('PAIRING due dispositivi', () => {
     // il testo finiva nel campo sbagliato — l'ingrediente non veniva creato
     // e il fallimento arrivava dopo, sull'assert di visibilità.
     await svuotaRicerca(page);
-    await fab(page).click();
-    // Il form ingrediente è un foglio senza searchbox: quando la ricerca del
-    // catalogo sparisce dalla semantica, il foglio è montato.
-    await expect(page.getByRole('searchbox')).toHaveCount(0, { timeout: 15_000 });
-    // Campo per RUOLO, non per posizione: `textField(page, 0)` prende il primo
-    // `flt-semantics > input` del DOM, che su questo device può essere un
-    // residuo della schermata di pairing visitata prima (o la searchbox dietro
-    // il foglio) — cliccarlo chiude il foglio o scrive nel posto sbagliato.
-    // La searchbox ha ruolo `searchbox`, quindi `textbox` qui è il campo nome.
-    const campoNome = page.getByRole('textbox').first();
+    // Apri il form e NON procedere finché il campo nome non è DAVVERO visibile.
+    // ⚠️ Oracolo POSITIVO, non più il solo `searchbox count 0`: quest'ultimo è
+    // transitorio (la SearchBar del catalogo lascia la semantica solo a
+    // animazione finita, e il suo ruolo può passare per `textbox` lungo il
+    // tragitto), quindi `getByRole('textbox').first()` può risolvere sulla
+    // searchbox del catalogo rimasta DIETRO il foglio — non visibile. Era il
+    // guasto del run #50: il foglio non è montato al primo tap sul FAB (carico
+    // di primo avvio, import FR-36 + drenaggio coda), e `click()` ha ritentato
+    // sull'elemento nascosto per 1124 giri → i 600 s del timeout del test. Un
+    // solo re-open basta: o il foglio sale, o si fallisce in ~30 s con un
+    // messaggio che dice qual è il problema, invece di appendere.
+    let campoNome!: Locator;
+    for (let tentativo = 1; tentativo <= 2; tentativo++) {
+      await fab(page).click();
+      // Il form ingrediente è un foglio senza searchbox: quando la ricerca del
+      // catalogo sparisce dalla semantica, il foglio sta salendo.
+      await expect(page.getByRole('searchbox')).toHaveCount(0, { timeout: 15_000 });
+      // Campo per RUOLO, non per posizione (`textField(page, 0)` prenderebbe il
+      // primo `flt-semantics > input`, che qui può essere un residuo o la
+      // searchbox dietro il foglio). La searchbox ha ruolo `searchbox`, quindi
+      // il `textbox` è il campo nome — ma lo accettiamo solo quando è VISIBILE:
+      // se `.first()` è la searchbox nascosta, `waitFor visible` scade e si
+      // riapre il foglio invece di cliccare per sempre un elemento invisibile.
+      campoNome = page.getByRole('textbox').first();
+      const pronto = await campoNome
+        .waitFor({ state: 'visible', timeout: 15_000 })
+        .then(() => true, () => false);
+      if (pronto) break;
+      if (tentativo === 1) {
+        console.log(
+          '⚠️  creaIngrediente: il foglio ingrediente non è salito al primo tap ' +
+            'sul FAB (campo nome mai visibile: il primo `textbox` era la searchbox ' +
+            'del catalogo, nascosta dietro il foglio). Richiudo e riprovo una volta.',
+        );
+        await page.keyboard.press('Escape').catch(() => {});
+      } else {
+        throw new Error(
+          'il form ingrediente non ha mostrato il campo nome dopo due tap sul FAB: ' +
+            'il foglio non è montato (NON è un problema di sync né di scrittura). Il ' +
+            'primo `textbox` risolveva sulla searchbox del catalogo, dietro il foglio.',
+        );
+      }
+    }
     // Digitazione + salvataggio con un solo retry, e con la CHIUSURA DEL
     // FOGLIO come oracolo (l'unico che parli dello stato del framework: il
     // `toHaveValue` che stava qui leggeva il DOM e passava anche quando il
