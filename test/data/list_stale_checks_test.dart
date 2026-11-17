@@ -616,4 +616,103 @@ void main() {
       expect(row.checked, isTrue);
     });
   });
+
+  group('H — q.b. ri-aggiunto dopo la spunta (caso "biscotti per bambini")',
+      () {
+    final addedAt = DateTime.utc(2026, 7, 13, 10);
+    final checkedAt = DateTime.utc(2026, 7, 13, 18);
+    final reAddedAt = DateTime.utc(2026, 7, 14, 9);
+
+    Future<void> seedQb(String id, String name) async {
+      final now = DateTime.now().toUtc();
+      await db.into(db.ingredients).insert(IngredientsCompanion.insert(
+            id: id,
+            householdId: householdId,
+            name: name,
+            unit: 'pz',
+            isQb: const Value(true),
+            alwaysInList: const Value(false),
+            nameModified: const Value(false),
+            roundingKind: const Value('whole'),
+            createdAt: now,
+            updatedAt: now,
+          ));
+    }
+
+    Future<void> setAddedAt(String ingredientId, DateTime t) =>
+        (db.update(db.listManualItems)
+              ..where((m) => m.ingredientId.equals(ingredientId)))
+            .write(ListManualItemsCompanion(createdAt: Value(t)));
+
+    Future<void> setCheckedAt(String ingredientId, DateTime t) =>
+        (db.update(db.listChecks)
+              ..where((c) => c.ingredientId.equals(ingredientId)))
+            .write(ListChecksCompanion(updatedAt: Value(t)));
+
+    Future<GeneratedItemView?> biscotti(String id) async {
+      final rows = (await repo.watchGeneratedItems(id).first)
+          .where((i) => i.ingredientId == 'biscotti')
+          .toList();
+      return rows.isEmpty ? null : rows.first;
+    }
+
+    test('H1 — ri-aggiunto a mano dopo la spunta: la spunta si azzera e '
+        'riappare', () async {
+      await seedQb('biscotti', 'Biscotti per bambini');
+      final id = await repo.generate(asOf: asOf);
+
+      // Primo giro: aggiunto, spuntato, comprato.
+      await repo.addManualItem(id,
+          name: 'Biscotti per bambini', ingredientId: 'biscotti');
+      await setAddedAt('biscotti', addedAt);
+      await repo.generate(asOf: asOf);
+      await repo.setIngredientChecked(id, 'biscotti', true);
+      await setCheckedAt('biscotti', checkedAt);
+      await repo.generate(asOf: asOf);
+
+      // Un q.b. non "cresce": la riga resta, ma spuntata e nascosta
+      // dall'imbuto. È lo stato che l'utente ha segnalato.
+      expect((await biscotti(id))!.checked, isTrue);
+
+      // Secondo giro: l'utente lo ri-aggiunge a mano.
+      await repo.addManualItem(id,
+          name: 'Biscotti per bambini', ingredientId: 'biscotti');
+      await setAddedAt('biscotti', reAddedAt);
+      await repo.generate(asOf: asOf);
+
+      final row = await biscotti(id);
+      expect(row, isNotNull, reason: 'la riga deve esistere nel layer generato');
+      expect(row!.checked, isFalse,
+          reason: 'la spunta vecchia va azzerata: è un fabbisogno nuovo');
+      expect(await db.select(db.listChecks).get(), isEmpty);
+    });
+
+    test('H2 — ricorrente q.b. spuntato e NON ri-aggiunto: resta nascosto '
+        'fino a "Reset spesa"', () async {
+      // Il discriminante è la ri-aggiunta, non il solo essere q.b.: un
+      // ricorrente comprato deve restare spuntato (FR-29/31).
+      final now = DateTime.now().toUtc();
+      await db.into(db.ingredients).insert(IngredientsCompanion.insert(
+            id: 'sale',
+            householdId: householdId,
+            name: 'Sale',
+            unit: 'pz',
+            isQb: const Value(true),
+            alwaysInList: const Value(true),
+            nameModified: const Value(false),
+            roundingKind: const Value('whole'),
+            createdAt: now,
+            updatedAt: now,
+          ));
+      final id = await repo.generate(asOf: asOf);
+      await repo.setIngredientChecked(id, 'sale', true);
+      await setCheckedAt('sale', checkedAt);
+      await repo.generate(asOf: asOf);
+
+      final row = (await repo.watchGeneratedItems(id).first)
+          .firstWhere((i) => i.ingredientId == 'sale');
+      expect(row.checked, isTrue,
+          reason: 'nessuna ri-aggiunta: la spunta persiste come per gli altri');
+    });
+  });
 }

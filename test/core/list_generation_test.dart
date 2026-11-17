@@ -256,4 +256,62 @@ void main() {
       );
     });
   });
+
+  group('reAddedManualIngredientIds', () {
+    final t0 = DateTime.utc(2026, 10, 12, 13, 21);
+    final checkAt = DateTime.utc(2026, 10, 12, 18, 0);
+
+    ManualItemRef item(String id, String? ingredientId, DateTime createdAt) =>
+        (id: id, ingredientId: ingredientId, createdAt: createdAt);
+
+    test('voce aggiunta DOPO la spunta: la spunta è stale', () {
+      expect(
+        reAddedManualIngredientIds(
+          items: [item('m2', 'biscotti', checkAt.add(const Duration(hours: 1)))],
+          ingredientCheckedAt: {'biscotti': checkAt},
+        ),
+        {'biscotti'},
+      );
+    });
+
+    test('voce aggiunta PRIMA della spunta: non stale (è comprata)', () {
+      expect(
+        reAddedManualIngredientIds(
+          items: [item('m1', 'biscotti', t0)],
+          ingredientCheckedAt: {'biscotti': checkAt},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('stesso istante della spunta: non stale (la copre)', () {
+      expect(
+        reAddedManualIngredientIds(
+          items: [item('m1', 'biscotti', checkAt)],
+          ingredientCheckedAt: {'biscotti': checkAt},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('ingrediente non spuntato: niente da azzerare', () {
+      expect(
+        reAddedManualIngredientIds(
+          items: [item('m1', 'biscotti', checkAt.add(const Duration(hours: 1)))],
+          ingredientCheckedAt: const {},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('voce a testo libero (ingredientId null): ignorata', () {
+      expect(
+        reAddedManualIngredientIds(
+          items: [item('f1', null, checkAt.add(const Duration(hours: 1)))],
+          ingredientCheckedAt: const {},
+        ),
+        isEmpty,
+      );
+    });
+  });
 }
