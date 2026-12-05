@@ -76,16 +76,24 @@ test.describe('PAIRING due dispositivi', () => {
     // il testo finiva nel campo sbagliato — l'ingrediente non veniva creato
     // e il fallimento arrivava dopo, sull'assert di visibilità.
     await svuotaRicerca(page);
+    // Apri il form ESATTAMENTE come SM-5 (smoke.spec.ts), che passa a ogni run:
+    // FAB → `searchbox` a zero (il foglio senza SearchBar è quello montato) →
+    // primo `flt-semantics > input`.
+    // ⚠️ NON usare `getByRole('textbox').first()` e NON aspettare `visible`:
+    // - `getByRole('textbox').first()` ha risolto sulla searchbox nascosta del
+    //   catalogo (run #50: `click()` ritentato 1124 volte → 600 s di timeout);
+    // - l'oracolo `waitFor visible` messo per ripararlo (PR #37) è fallito due
+    //   tap su due nel run #51, mentre SM-5 nello stesso run creava il suo
+    //   ingrediente: gli `<input>` semantici di Flutter non sono "visibili" per
+    //   Playwright, quindi quel controllo non poteva mai passare.
+    // Due file con due strade diverse per lo stesso form sono il guasto: qui si
+    // segue quella che funziona.
     await fab(page).click();
-    // Il form ingrediente è un foglio senza searchbox: quando la ricerca del
-    // catalogo sparisce dalla semantica, il foglio è montato.
-    await expect(page.getByRole('searchbox')).toHaveCount(0, { timeout: 15_000 });
-    // Campo per RUOLO, non per posizione: `textField(page, 0)` prende il primo
-    // `flt-semantics > input` del DOM, che su questo device può essere un
-    // residuo della schermata di pairing visitata prima (o la searchbox dietro
-    // il foglio) — cliccarlo chiude il foglio o scrive nel posto sbagliato.
-    // La searchbox ha ruolo `searchbox`, quindi `textbox` qui è il campo nome.
-    const campoNome = page.getByRole('textbox').first();
+    await expect(
+      page.getByRole('searchbox'),
+      'la schermata sotto è ancora montata: gli input per posizione punterebbero a lei',
+    ).toHaveCount(0, { timeout: 15_000 });
+    const campoNome = textField(page);
     // Digitazione + salvataggio con un solo retry, e con la CHIUSURA DEL
     // FOGLIO come oracolo (l'unico che parli dello stato del framework: il
     // `toHaveValue` che stava qui leggeva il DOM e passava anche quando il

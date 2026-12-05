@@ -449,8 +449,14 @@ class ListRepository {
 
       var lines = [...fixedLines, for (final m in manual) m.line];
       var rows = aggregateList(lines);
-      final stale =
-          staleManualIngredientIds(previousQty: previousQty, current: rows);
+      final stale = {
+        ...staleManualIngredientIds(previousQty: previousQty, current: rows),
+        // Un q.b. non ha quantità, quindi un suo rientro è invisibile al
+        // confronto qui sopra: se l'utente lo ri-aggiunge a mano dopo averlo
+        // spuntato, la vecchia spunta va comunque azzerata, o la riga fusa
+        // resta nascosta dall'imbuto (il caso "biscotti per bambini").
+        if (existing != null) ...await _reAddedManualIngredientIds(listId),
+      };
 
       // La spunta di questi ingredienti sta per essere azzerata: la parte
       // manuale che copriva è già in dispensa e si toglie PRIMA di
@@ -621,6 +627,39 @@ class ListRepository {
       ],
       ingredientCheckedAt: ingredientCheckedAt,
       checkedItemIds: checkedItemIds,
+    );
+  }
+
+  /// Ingredienti con una voce manuale da catalogo aggiunta **dopo** la loro
+  /// ultima spunta (vedi [reAddedManualIngredientIds]): un fabbisogno nuovo
+  /// che il confronto di quantità non vede per i q.b., e la cui spunta va
+  /// quindi azzerata insieme alle altre stale.
+  Future<Set<String>> _reAddedManualIngredientIds(String listId) async {
+    final checks = await (_db.select(_db.listChecks)
+          ..where((c) =>
+              c.shoppingListId.equals(listId) & c.checked.equals(true)))
+        .get();
+    final ingredientCheckedAt = <String, DateTime>{};
+    for (final c in checks) {
+      final ingredientId = c.ingredientId;
+      if (ingredientId == null) continue;
+      final prev = ingredientCheckedAt[ingredientId];
+      if (prev == null || c.updatedAt.isAfter(prev)) {
+        ingredientCheckedAt[ingredientId] = c.updatedAt;
+      }
+    }
+    if (ingredientCheckedAt.isEmpty) return const {};
+
+    final items = await (_db.select(_db.listManualItems)
+          ..where((m) =>
+              m.shoppingListId.equals(listId) & m.ingredientId.isNotNull()))
+        .get();
+    return reAddedManualIngredientIds(
+      items: [
+        for (final m in items)
+          (id: m.id, ingredientId: m.ingredientId, createdAt: m.createdAt),
+      ],
+      ingredientCheckedAt: ingredientCheckedAt,
     );
   }
 
