@@ -1,15 +1,21 @@
 name: Deploy PowerSync sync rules
 
-# Deploys powersync/sync-rules.yaml to the HOSTED PowerSync Cloud instance via
+# Deploys powersync/sync-rules.yaml (the Sync Config: Sync Streams since
+# 05/12/2026, Sync Rules before) to the HOSTED PowerSync Cloud instance via
 # the official CLI (npm package `powersync`, beta — pinned). Same pattern as
 # db-migrate.yml: paths-filtered push to main + workflow_dispatch.
 #
-# From now on the repo file is the SOURCE OF TRUTH for sync rules: an edit made
-# directly in the PowerSync dashboard gets overwritten by the next deploy from
-# here. Edit the repo file, push, let this job apply it.
+# From now on the repo file is the SOURCE OF TRUTH for the sync config: an edit
+# made directly in the PowerSync dashboard gets overwritten by the next deploy
+# from here. Edit the repo file, push, let this job apply it.
 #
-# ⚠️ Redefining buckets makes existing devices re-sync the affected buckets
-# (one-time cost per device) — fine, but avoid deploying mid-shopping-trip.
+# ⚠️ Every deploy of a changed config makes every device re-download
+# everything once (versioned bucket ids) — fine, but avoid deploying
+# mid-shopping-trip. The current version keeps serving until the new one has
+# been processed, then the service switches over.
+#
+# Also the way back from a deprovisioned instance (Free plan, 7 days without
+# activity): run this job by hand (docs/powersync_keepalive.md).
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   POWERSYNC_ADMIN_TOKEN — personal access token, generated in the PowerSync
@@ -42,15 +48,16 @@ jobs:
 
       # Pinned so a beta CLI release can't change deploy behavior under this
       # job without an explicit bump (same rationale as the Supabase CLI pin).
-      # The file keeps its classic name/format (bucket_definitions): the CLI's
+      # 0.10.6 (03/12/2026) is the version whose `migrate sync-rules` produced
+      # the Sync Streams file. The file keeps its historic name: the CLI's
       # default is powersync/sync-config.yaml, hence the explicit path flag.
-      - name: Validate sync rules against the instance
+      - name: Validate the sync config against the instance
         run: >-
-          npx --yes powersync@0.10.0 validate
+          npx --yes powersync@0.10.6 validate
           --validate-only sync-config
           --sync-config-file-path=powersync/sync-rules.yaml
 
-      - name: Deploy sync rules
+      - name: Deploy the sync config
         run: >-
-          npx --yes powersync@0.10.0 deploy sync-config
+          npx --yes powersync@0.10.6 deploy sync-config
           --sync-config-file-path=powersync/sync-rules.yaml

@@ -4,10 +4,17 @@
 > than 7 days is deprovisioned**. Bringing it back is a redeploy, which **reprocesses everything and re-syncs
 > every device** (~30k rows with the recipe batches). Family use keeps the instance alive; a holiday doesn't.
 >
-> `.github/workflows/powersync-keepalive.yml` runs **Monday and Thursday at 04:17 UTC** (plus on demand). It
-> runs `scripts/powersync_keepalive.mjs`, which acts as a real PowerSync client: it signs in as a dedicated
+> `.github/workflows/powersync-keepalive.yml` runs **on Mondays at 04:17 UTC** (plus on demand).
+> It runs `scripts/powersync_keepalive.mjs`, which acts as a real PowerSync client: it signs in as a dedicated
 > Supabase user **that belongs to no household**, opens the sync stream, waits for the first checkpoint
-> (**zero buckets, zero rows**), disconnects and signs out. It is read-only and never bootstraps or pairs.
+> (**zero buckets, zero rows**), **keeps the connection open for 7 minutes**, disconnects and signs out. It is
+> read-only and never bootstraps or pairs.
+>
+> **Why 7 minutes (05/12/2026).** Until then the run lasted under a second, every run was green, and the instance
+> was deprovisioned anyway after a week without family use. PowerSync Cloud learns about connections from the
+> `powersync_concurrent_connections` metric, which the service exports **every 5 minutes** and which counts only the
+> connections open at that instant: a sub-second connection is reported as 0. Holding for 7 minutes spans at least
+> one export. Don't shorten it to 5 minutes or less to save CI time (~8 billable minutes a run, ~35 a month).
 >
 > Design and invariants: `CLAUDE.md`, section "PowerSync keep-alive". One-off setup: [`DEPLOY.md`](DEPLOY.md#7-powersync-keep-alive-free-plan),
 > section 7.
@@ -17,17 +24,21 @@
 ## How to check it is working
 
 1. **GitHub → Actions → "PowerSync keep-alive".** Both jobs (`unit`, `keepalive`) are green on the last run,
-   and the runs appear twice a week. GitHub may start a scheduled run a few minutes late.
+   the `keepalive` job took **about 7–8 minutes** (a run of a few seconds means the hold is gone), and a run
+   appears every Monday. GitHub may start a scheduled run hours late (8–11 hours were seen in Nov 2026).
    The run summary reads:
-   `✅ PowerSync keep-alive: connected as the no-household identity, first checkpoint in N ms — 0 buckets, 0 rows.`
+   `✅ PowerSync keep-alive: connected as the no-household identity, first checkpoint in N ms — 0 buckets, 0 rows; default streams: by_household, by_household_bulk. Connection held for 420 s …`
 2. **PowerSync dashboard → the instance → logs** around the run time. You should see one sync connection
    with client id `forkast-keepalive` and user agent `forkast-keepalive/1`, which downloaded no operations.
    The instance is shown as running, not deprovisioned.
-3. **Run it by hand at any time**: Actions → "PowerSync keep-alive" → *Run workflow* (branch `main`). Do this
+3. **PowerSync dashboard → the instance → metrics/usage → concurrent connections** over the run window: at least
+   1. On a day with no family device online, that 1 is the keep-alive, and it is what keeps the instance alive
+   (BT-352).
+4. **Run it by hand at any time**: Actions → "PowerSync keep-alive" → *Run workflow* (branch `main`). Do this
    in each of these cases:
    - after a red run;
    - after rotating the credentials;
-   - after changing the script or the sync rules (a push only runs the unit tests);
+   - after changing the script or the sync config (a push only runs the unit tests);
    - before going away for more than a few days.
 
 This is browser-suite case **BT-304** (`docs/Forkast_Browser_Test_Suite.md`).
@@ -38,8 +49,11 @@ GitHub emails a failed **scheduled** run to the user who last edited the `cron:`
 that Actions notifications are on (GitHub → Settings → Notifications → Actions → "Send notifications for failed
 workflows only"). Nothing else watches this job.
 
-**Margin:** runs are 3–4 days apart, so **one** missed or red run still keeps the instance alive. Two in a row
-may not. **After any red run, fix the cause and run it manually within 3 days.**
+**Margin: none.** Runs are 7 days apart, which is exactly PowerSync's threshold (a PO decision of 05/12/2026, to keep
+the Actions bill down). A run that GitHub starts hours late can push the gap past 7 days, and **one** missed or red
+run means 14 days. Most weeks the family's own use is what keeps the instance alive. **After any red run, fix the
+cause and run it manually the same day, and run it by hand before going away.** To buy margin back, add a second
+weekday to the `cron:` line (~35 more billable minutes a month).
 
 ## When the job is red
 
@@ -55,8 +69,10 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 | `auth` — PowerSync `HTTP 401/403` | PowerSync does not accept the Supabase token (Client Auth / JWKS config, e.g. mid P1.2 migration) | Fix PowerSync → Client Auth. **The family's devices are affected too.** |
 | `connect` | PowerSync unreachable or answering 5xx/404 | Rerun. If it persists, check the instance in the dashboard: it may already be deprovisioned (next section) |
 | `timeout` | No completed checkpoint within 60 s | Rerun; check PowerSync's status page and the instance logs |
+| `stream` | The sync stream broke, or PowerSync closed it before the 7-minute hold was over | Rerun. A connection cut short may not have been counted. If it repeats, check the instance logs for the close reason |
+| `streams` | A Sync Stream reports an error for this identity | The family's devices probably get the same error: read the message, fix `powersync/sync-rules.yaml`, let CI deploy it |
 | `protocol` | The sync stream answered something unexpected | The PowerSync protocol may have changed: compare with the current JS SDK (`AbstractRemote`) and the service's `protocol-types.ts`, then update the script |
-| `payload` | **The keep-alive identity received buckets or data** | Security-relevant. Either the identity has a `membership` row (it was used in the app, or someone added it to a household), or `powersync/sync-rules.yaml` gained a bucket that isn't keyed on membership. Find which: the message names the bucket definition. Remove the membership, or, if a global bucket is intended, update the script deliberately |
+| `payload` | **The keep-alive identity received buckets or data** (also during the hold) | Security-relevant. Either the identity has a `membership` row (it was used in the app, or someone added it to a household), or `powersync/sync-rules.yaml` gained a stream that doesn't filter on `my_households`. Find which: the message names the stream. Remove the membership, or, if a global stream is intended, update the script deliberately |
 | `signout` | The keep-alive itself worked, but sign-out failed | The connection counted. A single failure is harmless; if it repeats, check Supabase Auth status |
 | `unexpected` | A bug in the script | Fix it; the `unit` job should be red too |
 
@@ -67,7 +83,7 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 - the keep-alive is red at `connect`;
 - the PowerSync dashboard shows the instance as inactive or deprovisioned.
 
-**Fix:** redeploy the sync rules with the existing workflow: GitHub → Actions → **"Deploy PowerSync sync rules"**
+**Fix:** redeploy the sync config with the existing workflow: GitHub → Actions → **"Deploy PowerSync sync rules"**
 → *Run workflow* (branch `main`). The repo file is the source of truth, so don't deploy from the dashboard.
 
 **Expect:**
@@ -81,7 +97,11 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 **Then:**
 1. Run the keep-alive by hand: it should be green.
 2. Find out why it didn't prevent the outage. Was the workflow disabled, were two runs red in a row, did a
-   secret change?
+   secret change, did the `keepalive` job stop lasting ~7 minutes?
+3. If none of those, the runs were green **and long** but not counted: PowerSync measures activity some other way.
+   The 05/12/2026 analysis found the 5-minute connection metric; the next suspect is *data synced*, which is 0 for an
+   identity with no household. Giving it something real to download is a design change (a stream for it alone, on a
+   table with one harmless row), not a tweak: decide it with the PO.
 
 Do **not** replace the keep-alive with a scheduled redeploy. A redeploy counts as activity, but each one causes
 exactly the reprocess and full re-sync described above.
@@ -146,4 +166,5 @@ doesn't apply. If that changes:
   `run › makes exactly three requests` pins this.
 - **The sign-up hook stays wired while the Email provider is on.** To unwire the hook, turn Email off first.
   That breaks the keep-alive, but it reopens nothing.
-- **A new global (non-membership) bucket in the sync rules turns the keep-alive red by design.**
+- **A new global (non-membership) stream in the sync config turns the keep-alive red by design.**
+- **The connection is held for 7 minutes.** 5 minutes or less and PowerSync Cloud may not see it.

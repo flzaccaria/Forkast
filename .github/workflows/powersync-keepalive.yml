@@ -7,7 +7,15 @@ name: PowerSync keep-alive
 # Family use keeps it alive; a holiday doesn't. This job is a REAL PowerSync
 # client: it signs in as a dedicated identity that belongs to no household,
 # opens the sync stream, waits for the first checkpoint (zero buckets, zero
-# rows) and disconnects. Read-only, never bootstraps, never pairs.
+# rows), KEEPS THE CONNECTION OPEN for 7 minutes and disconnects. Read-only,
+# never bootstraps, never pairs.
+#
+# ⚠️ The 7 minutes are the point, not a delay (05/12/2026): PowerSync Cloud
+# learns about connections from a metric the service exports every 5 minutes,
+# and that metric counts only the connections open at the export instant. The
+# old sub-second run was never counted, and the instance was deprovisioned
+# after a week without family use while every run here was green. See the
+# script header and docs/powersync_keepalive.md.
 #
 # Why not a scheduled redeploy of the sync rules (it also counts as activity)?
 # Rejected: every redeploy triggers the full reprocess + re-sync this job
@@ -22,18 +30,23 @@ name: PowerSync keep-alive
 #     user, created by an admin in the Supabase dashboard (docs/DEPLOY.md §7)
 #
 # ⚠️ Scheduled workflows run only on the default branch, and GitHub can delay
-# or drop a scheduled run under load (worst at the top of the hour, hence :17).
-# Twice a week leaves gaps of 3–4 days, so ONE missed run still keeps the
-# instance alive — a second consecutive one may not. A red scheduled run
-# e-mails whoever last edited the cron line below; after one, run it manually.
+# or drop a scheduled run under load (worst at the top of the hour, hence :17;
+# delays of 8–11 hours were seen in Nov 2026).
+# ⚠️ ONCE A WEEK IS A ZERO-MARGIN CHOICE (PO, 05/12/2026, to keep the Actions
+# bill down: ~8 billable minutes a run, ~35 a month). The gap between two runs
+# is 7 days, PowerSync's threshold: a run delayed by GitHub can push it past,
+# and ONE missed or red run means 14 days. What saves the instance most weeks
+# is family use. A red scheduled run e-mails whoever last edited the cron line
+# below; after one, run it by hand THE SAME DAY, and run it by hand before
+# going away.
 # ⚠️ In a PUBLIC repository GitHub disables scheduled workflows after 60 days
 # without repository activity — silently. This repo is private today, so the
 # rule does not apply; if it is ever made public, see the runbook.
 
 on:
   schedule:
-    # Monday and Thursday, 04:17 UTC (GitHub cron is always UTC).
-    - cron: "17 4 * * 1,4"
+    # Monday, 04:17 UTC (GitHub cron is always UTC).
+    - cron: "17 4 * * 1"
   workflow_dispatch:
   push:
     branches: [main]
@@ -51,7 +64,10 @@ jobs:
   # The client's own unit tests (fake fetch, no network, no secrets). A
   # separate job on purpose: a red test must not stop the live connection
   # below — keeping the instance alive is the job's whole point.
+  # Not on the scheduled run: the tests only change with a push (where they
+  # run), and every job is billed at least one minute.
   unit:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -72,8 +88,9 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     # The script gives up after 20 s per auth call and 60 s for the first
-    # checkpoint; this is only the outer bound.
-    timeout-minutes: 5
+    # checkpoint, then holds the connection for 7 minutes (DEFAULT_HOLD_MS);
+    # this is only the outer bound.
+    timeout-minutes: 12
     permissions:
       contents: read
     steps:

@@ -25,7 +25,7 @@ Versions are the ones the repository is built and tested with.
 | Node.js | **20+** (CI uses 20 and 22) | `powersync-deploy.yml` (20), `powersync-keepalive.yml` and `browser-smoke.yml` (22) |
 | Supabase CLI | **2.109.1** | pinned in `db-migrate.yml` and `db-tests.yml` |
 | Wrangler (Cloudflare CLI) | **4.x**, via `npx wrangler@4` | `deploy.yml` (`wranglerVersion: "4"`) |
-| PowerSync CLI | **0.10.0**, via `npx powersync@0.10.0` | `powersync-deploy.yml` |
+| PowerSync CLI | **0.10.6**, via `npx powersync@0.10.6` | `powersync-deploy.yml` |
 | Docker | any recent | only for the local RLS test suite (`supabase start`) |
 | Git + a GitHub account | | |
 
@@ -190,20 +190,20 @@ PowerSync instance → **Client Auth**:
 - **Instance ID**: the `<instance-id>` above (also shown in the instance settings)
 - **Admin token** for CI: PowerSync dashboard → account menu → **Personal access tokens** → create one.
 
-### 3.6 Deploy the sync rules
+### 3.6 Deploy the sync config
 
-The sync rules are `powersync/sync-rules.yaml`. **The repository file is the source of truth**, and CI deploys it (`powersync-deploy.yml`, §6). For the first deploy, from your machine:
+The sync config is `powersync/sync-rules.yaml` (a Sync Streams config; the file keeps its historic name). **The repository file is the source of truth**, and CI deploys it (`powersync-deploy.yml`, §6). For the first deploy, from your machine:
 
 ```bash
 export PS_ADMIN_TOKEN='<admin token>'
 export INSTANCE_ID='<instance-id>'
-npx --yes powersync@0.10.0 validate --validate-only sync-config --sync-config-file-path=powersync/sync-rules.yaml
-npx --yes powersync@0.10.0 deploy sync-config --sync-config-file-path=powersync/sync-rules.yaml
+npx --yes powersync@0.10.6 validate --validate-only sync-config --sync-config-file-path=powersync/sync-rules.yaml
+npx --yes powersync@0.10.6 deploy sync-config --sync-config-file-path=powersync/sync-rules.yaml
 ```
 
-Don't edit the rules in the dashboard: the next deploy from the repository overwrites them.
+Don't edit the config in the dashboard: the next deploy from the repository overwrites it.
 
-The validation passes with one warning: Sync Rules (`bucket_definitions`) are deprecated in favour of Sync Streams and will be removed in the next major version of the PowerSync Service. It is expected: Forkast's rules have not been migrated (§12).
+The validation passes with no warnings. (Until 05/12/2026 the file used the deprecated Sync Rules format and the validation warned about it; it was migrated to Sync Streams.)
 
 ---
 
@@ -302,8 +302,8 @@ Repository → **Settings → Secrets and variables → Actions**. The table is 
 | `deploy.yml` — *Deploy web to Cloudflare Workers* | every push to `main`, manual | S `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `POWERSYNC_URL`, `APP_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | `setup_web`, release web build with the defines, publishes `build_id.txt` (silent auto-update), `wrangler deploy` |
 | `db-migrate.yml` — *Apply DB migrations to Supabase* | push touching `supabase/migrations/**`, manual | S `SUPABASE_DB_URL` (Session pooler URI, password percent-encoded) | `supabase db push --dry-run`, then `db push` |
 | `db-tests.yml` — *Database RLS tests (pgTAP)* | PRs/pushes touching `supabase/**`, manual | none | local Supabase stack in Docker: migrations + `seed.sql` + pgTAP suite. Never touches your project. |
-| `powersync-deploy.yml` — *Deploy PowerSync sync rules* | push touching `powersync/**`, manual | S `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID` | validates and deploys `powersync/sync-rules.yaml` |
-| `powersync-keepalive.yml` — *PowerSync keep-alive* | Mon + Thu 04:17 UTC, manual; push (unit tests only) | S `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `POWERSYNC_KEEPALIVE_EMAIL`, `POWERSYNC_KEEPALIVE_PASSWORD` | connects to PowerSync as a no-household identity (§7) |
+| `powersync-deploy.yml` — *Deploy PowerSync sync rules* | push touching `powersync/**`, manual | S `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID` | validates and deploys the sync config `powersync/sync-rules.yaml` |
+| `powersync-keepalive.yml` — *PowerSync keep-alive* | Mondays 04:17 UTC, manual; push (unit tests only) | S `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `POWERSYNC_KEEPALIVE_EMAIL`, `POWERSYNC_KEEPALIVE_PASSWORD` | connects to PowerSync as a no-household identity (§7) |
 | `browser-smoke.yml` — *Browser smoke set (Playwright)* | after a successful deploy, manual | V `FORKAST_URL` (your Worker URL; without it the job is skipped with a notice); optional V `BROWSER_SMOKE_SEED`; optional S `SUPABASE_DB_URL` (QA cleanup) | Playwright smoke set against your deployed app |
 
 Set the secrets **before** your first push to `main`, otherwise that push's deploy fails (harmlessly; re-run it from the Actions tab).
@@ -324,7 +324,7 @@ Now push to `main`. Deploy, migrations (nothing new to apply) and sync rules run
 
 On the PowerSync Free plan, an instance with **no deploy and no client connection for more than 7 days** is deprovisioned ([PowerSync docs](https://docs.powersync.com/resources/usage-and-billing)). Restarting it means redeploying the sync rules, which reprocesses everything and re-syncs every device.
 
-`powersync-keepalive.yml` prevents this by connecting twice a week as a dedicated identity that **belongs to no household**. It receives zero buckets and zero rows, never bootstraps, never pairs. The runbook is [`powersync_keepalive.md`](powersync_keepalive.md); the design is in `CLAUDE.md`, "PowerSync keep-alive".
+`powersync-keepalive.yml` prevents this by connecting once a week as a dedicated identity that **belongs to no household**, and keeping the connection open for 7 minutes: PowerSync counts connections every 5 minutes, so a shorter one isn't seen. It receives zero buckets and zero rows, never bootstraps, never pairs. The runbook is [`powersync_keepalive.md`](powersync_keepalive.md); the design is in `CLAUDE.md`, "PowerSync keep-alive".
 
 The sign-up hook (§2.6) must be wired **before** this step.
 
@@ -432,7 +432,7 @@ Everything fetched stays in `tool/.cache/` and the generated CSVs in `assets/`; 
 
 | Service | Rule | What to do |
 | --- | --- | --- |
-| PowerSync | Free instances with **no deploys or client connections for over 7 days are deprovisioned**; restarting means redeploying the sync rules, which reprocesses and re-syncs everything ([docs](https://docs.powersync.com/resources/usage-and-billing), [pricing](https://www.powersync.com/pricing)) | the keep-alive (§7) |
+| PowerSync | Free instances with **no deploys or client connections for over 7 days are deprovisioned**; restarting means redeploying the sync config, which reprocesses and re-syncs everything ([docs](https://docs.powersync.com/resources/usage-and-billing), [pricing](https://www.powersync.com/pricing)) | the keep-alive (§7) |
 | Supabase | Free projects with **low database activity over a 7-day period are paused**. A warning email arrives about a week before; a paused project can be restored from the dashboard within 90 days ([docs](https://supabase.com/docs/guides/platform/free-project-pausing), checked 19/10/2026) | regular use keeps it active; the keep-alive targets PowerSync and is not designed to keep Supabase awake. If paused: dashboard → project → **Resume project** |
 | GitHub | In a **public** repository, scheduled workflows are disabled after **60 days without repository activity**; in a fork of a public repository they are disabled by default ([docs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)) | prefer a private repository; otherwise re-enable with `gh workflow enable powersync-keepalive.yml` |
 
@@ -470,5 +470,4 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 
 - **Native apps.** The project ships as a PWA only; `android/` is an unpublished scaffold and there is no `ios/` project.
 - **CAPTCHA on anonymous sign-in** (P1.3): not done. With the bootstrap gate closed (§8) a stranger can no longer create households, but can still sign in anonymously and try pairing codes. See the warning at the top.
-- **Sync Streams.** PowerSync has deprecated the Sync Rules format this repository uses (`bucket_definitions`) and plans to remove it in the next major version of its service (warning seen on 05/11/2026, PowerSync Service 1.28.1). The rules have not been migrated ([PowerSync guide](https://docs.powersync.com/sync/rules/migrate-to-sync-streams)): a future PowerSync release may stop accepting them.
 - Local development and the test suites: `README.md` and `CLAUDE.md`, "Test infrastructure" and "Test RLS".

@@ -5,9 +5,22 @@
 // no deploy and no client connection; bringing it back means a redeploy, which
 // reprocesses everything and re-syncs every device. This script is a REAL
 // PowerSync client that connects as a dedicated identity with no household,
-// waits for the first checkpoint and leaves. Run twice a week by
-// .github/workflows/powersync-keepalive.yml. Why and how: CLAUDE.md, "PowerSync
-// keep-alive"; operations: docs/powersync_keepalive.md.
+// waits for the first checkpoint, KEEPS THE CONNECTION OPEN for a while, then
+// leaves. Run once a week by .github/workflows/powersync-keepalive.yml.
+// Why and how: CLAUDE.md, "PowerSync keep-alive"; operations:
+// docs/powersync_keepalive.md.
+//
+// ⚠️ Why the connection is held (fixed 05/12/2026, after the instance was
+// deprovisioned anyway while every run was green). The service reports its
+// connection count to PowerSync Cloud as `powersync_concurrent_connections`,
+// an up/down counter exported over OTLP every 5 MINUTES
+// (powersync-service: packages/service-core/src/metrics/open-telemetry/util.ts).
+// The value exported is the number of connections open AT that instant: a
+// connection that opens and closes between two exports adds +1 and -1 and is
+// reported as 0. The old run lasted under a second, so for PowerSync Cloud it
+// never happened. Holding for DEFAULT_HOLD_MS (7 min) spans at least one
+// export instant, with 2 minutes of margin. Don't shorten it to 5 minutes or
+// less "to save CI time": the run would again be invisible.
 //
 // Same auth path as the app (SupabaseConnector.fetchCredentials): a Supabase
 // session's access token handed to PowerSync as `Authorization: Token <jwt>`.
@@ -22,10 +35,12 @@
 // upload: the sync stream is the download half of the protocol, and this client
 // has no local database to upload from. The unit tests pin that list.
 //
-// Expected payload: ZERO buckets. Every bucket in powersync/sync-rules.yaml is
-// parameterized by `membership WHERE device_id = token_parameters.user_id`, so
-// an identity with no membership gets none. Any bucket or data line is a bug
-// (the identity joined a household, or the rules grew a global bucket): fail.
+// Expected payload: ZERO buckets. Every Sync Stream in powersync/sync-rules.yaml
+// filters on `my_households` (`membership WHERE device_id = auth.user_id()`),
+// so an identity with no membership gets none. Any bucket or data line is a
+// bug (the identity joined a household, or the config grew a global stream):
+// fail. A stream that reports an error for this identity fails too: the same
+// error would reach the family's devices.
 //
 // Zero dependencies (Node >= 20: fetch, web streams, AbortSignal.timeout) — no
 // npm install in a job whose only purpose is to keep something else alive.
@@ -40,6 +55,8 @@ export const CLIENT_ID = 'forkast-keepalive';
 export const USER_AGENT = 'forkast-keepalive/1';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+/** How long the connection stays open, counted from the moment the stream opens. See the header. */
+export const DEFAULT_HOLD_MS = 7 * 60_000;
 const HTTP_TIMEOUT_MS = 20_000;
 
 const REQUIRED_ENV = [
@@ -50,7 +67,7 @@ const REQUIRED_ENV = [
   'KEEPALIVE_PASSWORD',
 ];
 
-/** A failure with the stage it happened in: config, auth, connect, stream, protocol, payload, timeout, signout. */
+/** A failure with the stage it happened in: config, auth, connect, stream, protocol, payload, streams, timeout, signout. */
 export class KeepAliveError extends Error {
   constructor(stage, message) {
     super(message);
@@ -73,6 +90,12 @@ export function readConfig(env) {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new KeepAliveError('config', 'KEEPALIVE_TIMEOUT_MS must be a positive number of milliseconds');
   }
+  // Overridable for a quick manual check (0 = leave right after the first
+  // checkpoint, i.e. the old behaviour, which PowerSync Cloud doesn't count).
+  const holdMs = env.KEEPALIVE_HOLD_MS !== undefined && env.KEEPALIVE_HOLD_MS !== '' ? Number(env.KEEPALIVE_HOLD_MS) : DEFAULT_HOLD_MS;
+  if (!Number.isFinite(holdMs) || holdMs < 0) {
+    throw new KeepAliveError('config', 'KEEPALIVE_HOLD_MS must be a number of milliseconds >= 0');
+  }
   return {
     supabaseUrl: httpsBase(env.SUPABASE_URL, 'SUPABASE_URL'),
     powersyncUrl: httpsBase(env.POWERSYNC_URL, 'POWERSYNC_URL'),
@@ -80,6 +103,7 @@ export function readConfig(env) {
     email: String(env.KEEPALIVE_EMAIL).trim(),
     password: String(env.KEEPALIVE_PASSWORD),
     timeoutMs,
+    holdMs,
   };
 }
 
@@ -260,7 +284,7 @@ function bucketDefinitions(names) {
  * compatibility), not errors.
  */
 export function createCheckpointWatcher() {
-  const state = { done: false, lines: 0, keepalives: 0, ignored: 0, lastOpId: null };
+  const state = { done: false, lines: 0, keepalives: 0, ignored: 0, lastOpId: null, streams: [] };
   let sawCheckpoint = false;
 
   function onLine(line) {
@@ -278,6 +302,21 @@ export function createCheckpointWatcher() {
             'It must belong to no household: check its membership rows and powersync/sync-rules.yaml (CLAUDE.md, "PowerSync keep-alive").',
         );
       }
+      // Sync Streams: the server lists the streams this client is subscribed
+      // to (the auto_subscribe ones) and any error resolving them. Absent
+      // under legacy Sync Rules — not an error.
+      const streams = Array.isArray(line.checkpoint.streams) ? line.checkpoint.streams : [];
+      const failing = streams.filter((s) => Array.isArray(s?.errors) && s.errors.length > 0);
+      if (failing.length > 0) {
+        const detail = failing
+          .map((s) => `${String(s.name ?? '?')}: ${s.errors.map((e) => String(e?.message ?? '?')).join('; ')}`)
+          .join(' | ');
+        throw new KeepAliveError(
+          'streams',
+          `${failing.length} Sync Stream(s) report an error for this identity — the family's devices likely get it too: ${redact(detail)}`,
+        );
+      }
+      state.streams = streams.map((s) => String(s?.name ?? '?'));
       sawCheckpoint = true;
       state.lastOpId = line.checkpoint.last_op_id ?? null;
       return;
@@ -317,12 +356,17 @@ export function createCheckpointWatcher() {
 
 /**
  * Opens the sync stream like an SDK client with an empty local database, reads
- * up to the first completed checkpoint, then disconnects.
+ * up to the first completed checkpoint, keeps the connection open until
+ * `cfg.holdMs` after it opened (still checking every line), then disconnects.
+ * `onFirstCheckpoint` is called once, as soon as the first checkpoint completes.
  */
-export async function syncToFirstCheckpoint(cfg, accessToken, fetchImpl = fetch) {
+export async function syncAndHold(cfg, accessToken, fetchImpl = fetch, { onFirstCheckpoint = () => {} } = {}) {
   const started = Date.now();
   const controller = new AbortController();
   let timedOut = false;
+  let held = false;
+  let holdTimer = null;
+  let firstCheckpointMs = null;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -330,6 +374,10 @@ export async function syncToFirstCheckpoint(cfg, accessToken, fetchImpl = fetch)
   const timeoutError = () => new KeepAliveError('timeout', `no completed checkpoint within ${cfg.timeoutMs / 1000} s`);
   const secrets = secretsOf(cfg, accessToken);
   const watcher = createCheckpointWatcher();
+  const result = () => {
+    const { lines, keepalives, ignored, lastOpId, streams } = watcher.state;
+    return { firstCheckpointMs, heldMs: Date.now() - started, lines, keepalives, ignored, lastOpId, streams };
+  };
 
   try {
     let res;
@@ -343,7 +391,16 @@ export async function syncToFirstCheckpoint(cfg, accessToken, fetchImpl = fetch)
           accept: 'application/x-ndjson',
           'x-user-agent': USER_AGENT,
         },
-        body: JSON.stringify({ buckets: [], include_checksum: true, raw_data: true, client_id: CLIENT_ID }),
+        // `streams` as a current SDK sends it: the auto-subscribed (default)
+        // Sync Streams, no explicit subscription. The service defaults
+        // include_defaults to true anyway; explicit is clearer.
+        body: JSON.stringify({
+          buckets: [],
+          include_checksum: true,
+          raw_data: true,
+          client_id: CLIENT_ID,
+          streams: { include_defaults: true, subscriptions: [] },
+        }),
         signal: controller.signal,
       });
     } catch (e) {
@@ -364,21 +421,40 @@ export async function syncToFirstCheckpoint(cfg, accessToken, fetchImpl = fetch)
     try {
       for await (const line of ndjson(res.body)) {
         watcher.onLine(line);
-        if (watcher.state.done) break;
+        if (watcher.state.done && firstCheckpointMs === null) {
+          firstCheckpointMs = Date.now() - started;
+          clearTimeout(timer); // the timeout guards the first checkpoint only
+          onFirstCheckpoint(result());
+          const remaining = cfg.holdMs - (Date.now() - started);
+          if (remaining <= 0) break;
+          holdTimer = setTimeout(() => {
+            held = true;
+            controller.abort(); // the planned disconnect, once the hold is over
+          }, remaining);
+        }
       }
     } catch (e) {
       if (e instanceof KeepAliveError) throw e;
+      if (held) return result();
       if (timedOut) throw timeoutError();
-      throw new KeepAliveError('stream', `the sync stream broke (${networkCode(e)})`);
+      throw new KeepAliveError('stream', `the sync stream broke after ${Math.round((Date.now() - started) / 1000)} s (${networkCode(e)})`);
     }
     if (!watcher.state.done) {
       if (timedOut) throw timeoutError();
       throw new KeepAliveError('protocol', 'the sync stream closed before the first checkpoint completed');
     }
-    const { lines, keepalives, ignored, lastOpId } = watcher.state;
-    return { elapsedMs: Date.now() - started, lines, keepalives, ignored, lastOpId };
+    if (firstCheckpointMs !== null && cfg.holdMs > 0 && !held && Date.now() - started < cfg.holdMs) {
+      // The server closed it early: the connection may not have been counted.
+      throw new KeepAliveError(
+        'stream',
+        `PowerSync closed the sync stream after ${Math.round((Date.now() - started) / 1000)} s, before the ${Math.round(cfg.holdMs / 1000)} s hold ` +
+          '(a connection shorter than 5 minutes may not count as activity) — rerun',
+      );
+    }
+    return result();
   } finally {
     clearTimeout(timer);
+    clearTimeout(holdTimer);
     controller.abort(); // the disconnect: closes the stream if it is still open
   }
 }
@@ -391,8 +467,12 @@ function shortId(id) {
   return id ? `${id.slice(0, 8)}…` : 'unknown';
 }
 
+function streamList(names) {
+  return names.length > 0 ? `default streams: ${names.join(', ')}` : 'no Sync Streams listed (legacy Sync Rules?)';
+}
+
 /**
- * Sign in → first checkpoint → sign out. Sign-out runs whenever sign-in
+ * Sign in → first checkpoint → hold → sign out. Sign-out runs whenever sign-in
  * succeeded, even after a sync failure. Returns every failure, in order; an
  * empty list means success.
  */
@@ -410,8 +490,14 @@ export async function run({ env = process.env, fetchImpl = fetch, log = console.
   try {
     session = await signIn(cfg, fetchImpl);
     log(`signed in as the keep-alive identity (user ${shortId(session.userId)})`);
-    result = await syncToFirstCheckpoint(cfg, session.accessToken, fetchImpl);
-    log(`first checkpoint complete in ${result.elapsedMs} ms: 0 buckets, 0 rows (${result.lines} sync lines)`);
+    result = await syncAndHold(cfg, session.accessToken, fetchImpl, {
+      onFirstCheckpoint: (r) =>
+        log(
+          `first checkpoint complete in ${r.firstCheckpointMs} ms: 0 buckets, 0 rows (${r.lines} sync lines); ${streamList(r.streams)}` +
+            (cfg.holdMs > r.firstCheckpointMs ? `; holding the connection for ${Math.round(cfg.holdMs / 1000)} s` : ''),
+        ),
+    });
+    log(`disconnected after ${Math.round(result.heldMs / 1000)} s (${result.lines} sync lines, ${result.keepalives} keepalives)`);
   } catch (e) {
     failures.push(e);
   }
@@ -446,8 +532,9 @@ async function cli() {
   if (outcome.failures.length === 0) {
     const r = outcome.result;
     summary.push(
-      `✅ **PowerSync keep-alive**: connected as the no-household identity, first checkpoint in ${r.elapsedMs} ms — ` +
-        `0 buckets, 0 rows. Client id \`${CLIENT_ID}\`, user agent \`${USER_AGENT}\`.`,
+      `✅ **PowerSync keep-alive**: connected as the no-household identity, first checkpoint in ${r.firstCheckpointMs} ms — ` +
+        `0 buckets, 0 rows; ${streamList(r.streams)}. Connection held for ${Math.round(r.heldMs / 1000)} s ` +
+        `(PowerSync reports open connections every 5 minutes). Client id \`${CLIENT_ID}\`, user agent \`${USER_AGENT}\`.`,
     );
   } else {
     summary.push('❌ **PowerSync keep-alive failed** — see docs/powersync_keepalive.md, "When the job is red".');

@@ -1,50 +1,76 @@
-# PowerSync Sync Rules / Sync Streams — bucket per household
+# PowerSync Sync Config — Sync Streams, one bucket per household
 # Each device receives only the data of its own household.
-# pairing_code / pairing_attempt are excluded: server-side only.
+# pairing_code / pairing_attempt / bootstrap_gate are excluded: server-side only.
 #
-# revision: 2 (04/08/2026) — content-identical to revision 1. Redeployed on
-# purpose to force a full bucket reprocess: after the first deploy the
-# instance stopped serving week_plan/plan_day/plan_day_dish (snapshot AND
-# live changes) while every other table flowed — a fresh sync-rules version
-# rebuilds bucket storage and re-snapshots all tables from the publication.
+# revision: 3 (05/12/2026) — migrated from Sync Rules (`bucket_definitions`,
+# deprecated by PowerSync: "will be removed in the next major version of the
+# PowerSync Service") to Sync Streams. Same data, same priorities, same
+# authorization boundary: checked offline with the service's own compiler
+# (@powersync/service-sync-rules) by simulating three devices in two households
+# plus an identity with no household, on the old file and on this one, with
+# identical results. The file keeps its historic name; the CI deploy passes the
+# path explicitly (.github/workflows/powersync-deploy.yml).
 #
-# Two buckets, two priorities (menu-first sync):
+# ⚠️ Deploying a new version makes every device re-download everything once
+# (versioned bucket ids). Don't deploy mid-shopping-trip.
+#
+# `edition: 3` also turns on the compatibility fixes of Sync Streams. The only
+# one that touches Forkast's data: timestamps now sync as ISO 8601 with a `T`
+# ("2026-12-05T10:00:00.123456Z"), the format drift itself writes
+# (build.yaml: store_date_time_values_as_text) — under Sync Rules the server
+# sent a space instead, so a local database mixed the two. No custom Postgres
+# types, no JSON operators in the queries: the other fixes don't apply.
+#
+# Both streams are `auto_subscribe: true`: the app connects with the SDK's
+# plain `connect()` and never subscribes by name, so a stream without it would
+# silently sync nothing.
+#
+# Two streams, two priorities (menu-first sync):
 #  - by_household (priority 1): everything the UI needs to render the plan,
 #    catalog and shopping list — a few thousand rows, lands in seconds.
-#  - by_household_bulk (priority 3, the default): dish_ingredient only,
-#    ~90% of the row volume (~27.6k rows with the FR-36 batch). It is needed
-#    only for list generation and the dish editor, so it streams in behind
-#    the first checkpoint instead of blocking it.
+#  - by_household_bulk (priority 3): dish_ingredient only, ~90% of the row
+#    volume (~42k rows with the recipe batches). It is needed only for list
+#    generation and the dish editor, so it streams in behind the first
+#    checkpoint instead of blocking it.
 # Consistency note: a dish can exist locally before its dish_ingredient rows
 # arrive. That is accepted by design — the generated list's fingerprint
 # diverges when the rows land and the silent regeneration (FR-21) self-heals.
+#
+# The PowerSync keep-alive (scripts/powersync_keepalive.mjs) signs in as an
+# identity with NO membership and asserts it receives zero buckets: every
+# query here must go through `my_households`, or that job turns red.
 
-bucket_definitions:
+config:
+  edition: 3
+
+with:
+  # The authorization boundary: the households this device is a member of.
+  my_households: SELECT household_id FROM membership WHERE device_id = auth.user_id()
+
+streams:
   by_household:
+    auto_subscribe: true
     priority: 1
-    parameters: SELECT household_id FROM membership WHERE device_id = token_parameters.user_id
-
-    data:
-      - SELECT * FROM household WHERE id = bucket.household_id
-      - SELECT * FROM membership WHERE household_id = bucket.household_id
-      - SELECT * FROM ingredient WHERE household_id = bucket.household_id
-      - SELECT * FROM tag WHERE household_id = bucket.household_id
-      - SELECT * FROM dish WHERE household_id = bucket.household_id
-      - SELECT * FROM dish_tag WHERE household_id = bucket.household_id
-      - SELECT * FROM week_plan WHERE household_id = bucket.household_id
-      - SELECT * FROM plan_day WHERE household_id = bucket.household_id
-      - SELECT * FROM plan_day_dish WHERE household_id = bucket.household_id
-      - SELECT * FROM shopping_list WHERE household_id = bucket.household_id
-      - SELECT * FROM list_generated_row WHERE household_id = bucket.household_id
-      - SELECT * FROM list_override WHERE household_id = bucket.household_id
-      - SELECT * FROM list_manual_item WHERE household_id = bucket.household_id
-      - SELECT * FROM list_check WHERE household_id = bucket.household_id
-      - SELECT * FROM list_recurring_exclusion WHERE household_id = bucket.household_id
-      - SELECT * FROM list_event WHERE household_id = bucket.household_id
+    queries:
+      - SELECT * FROM household WHERE id IN my_households
+      - SELECT * FROM membership WHERE household_id IN my_households
+      - SELECT * FROM ingredient WHERE household_id IN my_households
+      - SELECT * FROM tag WHERE household_id IN my_households
+      - SELECT * FROM dish WHERE household_id IN my_households
+      - SELECT * FROM dish_tag WHERE household_id IN my_households
+      - SELECT * FROM week_plan WHERE household_id IN my_households
+      - SELECT * FROM plan_day WHERE household_id IN my_households
+      - SELECT * FROM plan_day_dish WHERE household_id IN my_households
+      - SELECT * FROM shopping_list WHERE household_id IN my_households
+      - SELECT * FROM list_generated_row WHERE household_id IN my_households
+      - SELECT * FROM list_override WHERE household_id IN my_households
+      - SELECT * FROM list_manual_item WHERE household_id IN my_households
+      - SELECT * FROM list_check WHERE household_id IN my_households
+      - SELECT * FROM list_recurring_exclusion WHERE household_id IN my_households
+      - SELECT * FROM list_event WHERE household_id IN my_households
 
   by_household_bulk:
+    auto_subscribe: true
     priority: 3
-    parameters: SELECT household_id FROM membership WHERE device_id = token_parameters.user_id
-
-    data:
-      - SELECT * FROM dish_ingredient WHERE household_id = bucket.household_id
+    queries:
+      - SELECT * FROM dish_ingredient WHERE household_id IN my_households
