@@ -6,7 +6,7 @@ import 'package:yaml/yaml.dart';
 
 /// Tripwire sulla Sync Config di PowerSync (powersync/sync-rules.yaml).
 ///
-/// Il file nel repo è la fonte di verità (lo deploya powersync-deploy.yml) e
+/// Il file nel repo è la fonte di verità (lo deploya il job sync-config di deploy.yml) e
 /// ogni suo errore qui sotto è SILENZIOSO in produzione:
 /// - una tabella dello schema client assente non sincronizza tra i device
 ///   (è successo con `list_recurring_exclusion` e `list_event`, assenti fino
@@ -60,7 +60,7 @@ void main() {
         reason: 'La tabella "${table.name}" è nello schema PowerSync client '
             'ma non in powersync/sync-rules.yaml: i suoi dati non '
             'sincronizzerebbero tra i device. Aggiungila a uno stream '
-            '(il deploy poi parte da solo: powersync-deploy.yml).',
+            '(il deploy poi parte da solo: job sync-config di deploy.yml).',
       );
     }
   });

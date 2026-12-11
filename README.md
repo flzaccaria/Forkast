@@ -65,7 +65,7 @@ flowchart LR
 - **The household is the aggregate root.** Every row carries a `household_id`, which is the sync bucket key and the authorization boundary.
 - **Security model.** The publishable key is in the bundle, and anyone can sign in anonymously, so **row-level security is the access control**. It has its own pgTAP test suite.
 - **Hosting.** A Cloudflare Worker serves the PWA and adds the cross-origin isolation headers PowerSync's WASM SQLite needs.
-- **CI** (GitHub Actions) deploys the Worker, applies database migrations, deploys the sync rules, runs the RLS tests, keeps the free PowerSync instance alive and runs a browser smoke suite after each deploy.
+- **CI** (GitHub Actions) applies database migrations, deploys the sync rules and the Worker in one ordered pipeline, runs the RLS tests, keeps the free PowerSync instance alive and runs a browser smoke suite after each deploy.
 
 | Layer | Choice |
 | --- | --- |
@@ -77,7 +77,7 @@ flowchart LR
 
 ## Documentation
 
-- [**Deploy guide**](docs/DEPLOY.md): your own instance from zero, on free plans.
+- [**Deploy guide**](docs/DEPLOY.md): your own instance from zero, on free plans (`node scripts/setup.mjs` does most of it).
 - [Functional requirements](docs/Functional_Requirements.md), [flow and screen map](docs/Flows_and_Screens.md), [architecture decision records](docs/ADR_Architecture.md).
 - [`CLAUDE.md`](CLAUDE.md): the working context file used while building. It holds every invariant, pitfall and implementation note, with the regression test that guards each one.
 - [How it was built](docs/HOW_IT_WAS_BUILT.md): the method, with what worked and what didn't.
