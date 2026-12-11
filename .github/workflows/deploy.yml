@@ -1,43 +1,180 @@
-name: Deploy web to Cloudflare Workers
+name: Deploy
+
+# The production pipeline, in the one order that is always safe:
+#
+#   1. migrate      — `supabase db push` (a no-op when nothing is pending)
+#   2. sync-config  — PowerSync sync config, only when powersync/** changed
+#                     (or on request): every deploy of it re-syncs every device
+#   3. web          — Flutter web build + Cloudflare Worker deploy
+#
+# Until 11/12/2026 these were three independent workflows (deploy.yml,
+# db-migrate.yml, powersync-deploy.yml) racing each other on every push: a
+# client writing a column could go live before the migration that adds it
+# (CLAUDE.md, "Deploy ordering"). As jobs with `needs:` the order is now
+# guaranteed, not a matter of timing.
+#
+# The browser smoke set (browser-smoke.yml) runs after this workflow succeeds.
+#
+# Pushes that only touch docs, tests or tooling don't deploy anything: they
+# can't change what users run, and every deploy costs a build plus a smoke run
+# (which creates a QA household and uses PowerSync quota).
+#
+# Manual run (Actions → Deploy → Run workflow): migrations + web, and the sync
+# config too when `sync_config` is ticked. That is also the way back from a
+# deprovisioned PowerSync instance (docs/powersync_keepalive.md).
+#
+# Secrets (Settings → Secrets and variables → Actions), all set by
+# `node scripts/setup.mjs` (docs/DEPLOY.md):
+#   SUPABASE_DB_URL         Session pooler URI, password percent-encoded
+#   POWERSYNC_ADMIN_TOKEN, POWERSYNC_INSTANCE_ID
+#   SUPABASE_URL, SUPABASE_ANON_KEY (publishable key), POWERSYNC_URL, APP_URL
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+#
+# Optional approval gate: create a GitHub Environment named `production` with
+# required reviewers, then uncomment `environment: production` on the jobs.
 
 on:
   push:
     branches: [main]
-  workflow_dispatch:        # permette anche il lancio manuale dalla tab Actions
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
+      - "test/**"
+      - "tool/**"
+      - "scripts/**"
+      - "supabase/tests/**"
+      - "supabase/seed.sql"
+      - "supabase/config.toml"
+      - ".github/workflows/browser-smoke.yml"
+      - ".github/workflows/db-tests.yml"
+      - ".github/workflows/powersync-keepalive.yml"
+  workflow_dispatch:
+    inputs:
+      sync_config:
+        description: "Also deploy the PowerSync sync config (every device re-syncs once)"
+        type: boolean
+        required: false
+        default: false
+
+# One production deploy at a time, in push order. Never cancel one halfway:
+# a migration or a sync-config deploy must finish.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  migrate:
     runs-on: ubuntu-latest
-    # TODO(P3.2 — gate di approvazione manuale sul deploy):
-    #   1. GitHub → Settings → Environments → New environment → "production"
-    #   2. nell'environment aggiungi "Required reviewers" (te stesso)
-    #   3. riabilita qui la riga seguente:
-    #        environment: production
-    #   Da quel momento ogni deploy (anche su push a main) attende l'approvazione.
-    #   Senza l'environment la riga fa segnalare il linter e il gate non esiste,
-    #   quindi la teniamo commentata finché l'environment non è creato.
+    # environment: production
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          # Pinned (same as db-tests.yml) so a CLI release can't change push
+          # behavior without an explicit bump.
+          version: 2.109.1
+
+      # GitHub runners are IPv4-only and Supabase's direct endpoint is
+      # IPv6-only: the Session pooler URI (port 5432) is the way in.
+      - name: Show what would be applied (dry-run)
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --dry-run
+
+      - name: Apply pending migrations
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --yes
+
+  sync-config:
+    needs: migrate
+    runs-on: ubuntu-latest
+    # environment: production
+    env:
+      PS_ADMIN_TOKEN: ${{ secrets.POWERSYNC_ADMIN_TOKEN }}
+      INSTANCE_ID: ${{ secrets.POWERSYNC_INSTANCE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # On push: deploy only if powersync/** changed in this push. A forced
+      # push whose base is unknown deploys, to be safe.
+      - name: Did the sync config change?
+        id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+          WANTED: ${{ inputs.sync_config }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "deploy=$WANTED" >> "$GITHUB_OUTPUT"
+          elif [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- powersync/; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.deploy == 'true'
+        with:
+          node-version: 20
+
+      # Pinned: the CLI is beta. 0.10.6 is the version whose `migrate
+      # sync-rules` produced the Sync Streams file. The file keeps its historic
+      # name, hence the explicit path flag.
+      - name: Validate the sync config against the instance
+        if: steps.changed.outputs.deploy == 'true'
+        run: >-
+          npx --yes powersync@0.10.6 validate
+          --validate-only sync-config
+          --sync-config-file-path=powersync/sync-rules.yaml
+
+      - name: Deploy the sync config
+        if: steps.changed.outputs.deploy == 'true'
+        run: >-
+          npx --yes powersync@0.10.6 deploy sync-config
+          --sync-config-file-path=powersync/sync-rules.yaml
+
+      - name: Nothing to deploy
+        if: steps.changed.outputs.deploy != 'true'
+        run: echo "powersync/** unchanged in this push — sync config left as it is."
+
+  web:
+    needs: [migrate, sync-config]
+    runs-on: ubuntu-latest
+    # environment: production
     permissions:
       contents: read
       deployments: write
     steps:
       - uses: actions/checkout@v4
         with:
-          # Storia completa: serve a APP_BUILD_NUMBER (= numero di commit,
-          # monotono). Con il depth di default (1) il conteggio sarebbe 1.
+          # Full history: APP_BUILD_NUMBER is the commit count (monotonic).
+          # With the default depth of 1 it would always be 1.
           fetch-depth: 0
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # version: "3.x.x"   # opzionale: pinna la stessa versione che usi in locale (flutter --version)
+          # Pinned to what production was built with on 05/12/2026: a new
+          # stable release no longer changes the build without a commit.
+          # Bump it on purpose (and run the tests) to upgrade.
+          flutter-version: 3.50.2
+          # Caches the SDK and the pub cache between runs (~40 s + ~10 s).
+          cache: true
 
-      - name: Dipendenze
+      - name: Dependencies
         run: flutter pub get
 
-      - name: Genera i worker PowerSync per il web
+      - name: Generate the PowerSync web worker and WASM
         run: dart run powersync:setup_web
 
-      - name: Calcola la versione di build
+      - name: Compute the build version
         id: buildver
         run: |
           echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
@@ -54,13 +191,13 @@ jobs:
             --dart-define=APP_BUILD_NUMBER=${{ steps.buildver.outputs.number }} \
             "--dart-define=APP_BUILD_DATE=${{ steps.buildver.outputs.date }}"
 
-      # Auto-update silente: l'app confronta il proprio APP_BUILD_ID con questo
-      # file (fetch no-store a ogni cold start) e, se diversi, esegue da sola
-      # "Aggiorna l'app". I due valori DEVONO venire dallo stesso sha.
-      - name: Pubblica build_id.txt
+      # Silent auto-update: the app compares its APP_BUILD_ID with this file
+      # (no-store fetch at every cold start) and, if they differ, runs
+      # "Aggiorna l'app" by itself. Both values MUST come from the same sha.
+      - name: Publish build_id.txt
         run: printf '%s' "${{ github.sha }}" > build/web/build_id.txt
 
-      - name: Deploy del Worker su Cloudflare
+      - name: Deploy the Worker to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

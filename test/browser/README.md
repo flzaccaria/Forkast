@@ -161,7 +161,7 @@ history"** table at the bottom of
 summary; traces, videos and screenshots of the failures stay as an artifact for
 14 days.
 
-Trigger: `workflow_run` on the `Deploy web to Cloudflare Workers` workflow — it
+Trigger: `workflow_run` on the `Deploy` workflow — it
 runs after every **successful** deploy — plus `workflow_dispatch` for manual
 launches (Actions → "Browser smoke set" → Run workflow, with URL, cleanup and
 data volume as parameters). Calibration closed, first CI run green.

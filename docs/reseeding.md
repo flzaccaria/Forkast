@@ -61,7 +61,7 @@ git push origin main
 ```
 
 It triggers `deploy.yml` → the PWA is rebuilt with the updated CSVs. Wait
-for **Deploy web to Cloudflare Workers** to turn green in the Actions tab. From
+for **Deploy** to turn green in the Actions tab. From
 this moment new users already get the new seed.
 
 > If you don't deploy, any re-seed would still use the old bundle.

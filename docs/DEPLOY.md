@@ -9,9 +9,59 @@ Forkast is a finished personal project, provided as-is, with no support. There i
 | [Cloudflare Workers](https://workers.cloudflare.com) | Serves the web app (PWA) with the headers it needs | Free |
 | [GitHub Actions](https://github.com/features/actions) | Deploys, migrations, sync rules, keep-alive, tests | Free |
 
-Follow the sections **in order**: several steps depend on the one before. Budget an hour or two. Dates in this repository's docs are written DD/MM/YYYY.
+There are two ways through it. The **fast path** (§0) is about 15 minutes: you create the accounts and three tokens in the dashboards, then one script does the rest. Sections 1–7 describe each step by hand; they are the reference for what the script does, and the way to go if you'd rather not run it. Dates in this repository's docs are written DD/MM/YYYY.
 
 > ⚠️ **Anyone who can open your app's URL can use it, until you close the bootstrap gate.** Each new browser signs in anonymously and, while the gate is open, gets its own household on *your* Supabase project, with a seeded catalog that uses your free-plan quota. The gate ships open so that your first device can start; close it once your devices are set up (§8, step 5). After that a stranger who opens the URL only sees a "join with a code" screen and creates nothing. Don't advertise the URL anyway: a signed-in stranger can still try pairing codes, which are throttled per device but not yet protected by CAPTCHA (P1.3 in `CLAUDE.md`).
+
+---
+
+## 0. Fast path: `scripts/setup.mjs`
+
+What you need on your machine: **Node.js 20+**, **git**, and the **GitHub CLI** (`gh`, logged in with `gh auth login`). Not Flutter: the app is built by GitHub Actions.
+
+**In the dashboards (about 10 minutes):**
+1. Get your own copy of the repository (§1, "Get your own copy") and `cd` into it.
+2. **Supabase**: create a project in an **EU region** and note the database password you choose. Then Account → **Access Tokens** → generate one.
+   - If the project still signs tokens with the legacy JWT secret (projects created before mid-2025), do §2.2 first. The script checks and tells you.
+3. **PowerSync**: create a project and an instance on the **Free** plan (an EU region if offered). Note the **instance ID**. Account menu → **Personal access tokens** → create one.
+4. **Cloudflare**: Workers & Pages → register your `workers.dev` subdomain if asked. My Profile → **API Tokens** → *Create Token* → template **Edit Cloudflare Workers**.
+
+**Then, from the root of your clone:**
+
+```bash
+node scripts/setup.mjs
+```
+
+It asks for the three tokens, the Supabase project ref, the database password and the PowerSync instance ID, then:
+
+| Step | Done through | By hand |
+| --- | --- | --- |
+| reads the publishable key, checks JWT signing keys and the EU region | Supabase Management API | §2.1–2.2 |
+| builds the Session pooler URI (password percent-encoded) and applies every migration | `supabase db push` | §2.4 |
+| anonymous sign-in on, sign-ups left on, the `before_user_created` hook wired | Management API | §2.3, §2.6 |
+| `max_wal_size = 512MB` (only if different; restarts the database for a few seconds) | Supabase CLI | §2.8 |
+| checks the table grants | SQL | §2.5 |
+| creates `powersync_role` with a generated password | SQL | §3.2 |
+| creates the keep-alive user (no household) with a generated password | Auth admin API | §7 |
+| connects PowerSync to Supabase, sets Supabase Auth (JWKS), deploys the sync config | `powersync deploy` | §3.3–3.6 |
+| finds your Worker URL (`APP_URL`) | Cloudflare API | §5.1 |
+| writes `env.json` for local builds | | §4 |
+| sets every GitHub Actions secret, then starts the first deploy and one keep-alive run | `gh` | §6, §7 |
+
+It asks once whether the browser smoke set should run against this instance after each deploy (default no; see §6 for why it matters with the gate closed).
+
+Notes:
+- **Re-runnable.** Each step is idempotent: if something stops it, fix the cause and run it again. Your answers and the generated passwords are kept in `.setup.local.json` (git-ignored, readable only by you); keep it, or delete it once you're done and let a re-run ask again. The Supabase **secret** key is used only on your machine and is never stored in GitHub.
+- **Without `gh`**, the script prints the secret names to set by hand (§6); their values are in `.setup.local.json` and `env.json`.
+- The script uses only public APIs and the pinned CLIs (`supabase@2.109.1`, `powersync@0.10.6`), fetched by `npx`.
+
+**After it finishes:** watch the *Deploy* run in the Actions tab (about 4 minutes), then do §8: open the app, install it on the phones, pair them, and close the gate with
+
+```bash
+node scripts/setup.mjs gate close      # also: gate open, gate status
+```
+
+The rest of this guide is reference.
 
 ---
 
@@ -21,11 +71,12 @@ Versions are the ones the repository is built and tested with.
 
 | Tool | Version | Where it comes from |
 | --- | --- | --- |
-| Flutter (stable) | ≥ 3.24 required; developed on **3.44.2** | `pubspec.yaml` (`flutter: ">=3.24.0"`, Dart `^3.5.0`). CI uses the latest stable channel, unpinned (`deploy.yml`). |
-| Node.js | **20+** (CI uses 20 and 22) | `powersync-deploy.yml` (20), `powersync-keepalive.yml` and `browser-smoke.yml` (22) |
-| Supabase CLI | **2.109.1** | pinned in `db-migrate.yml` and `db-tests.yml` |
+| Flutter (stable) | ≥ 3.24 required; CI pins **3.50.2** | `pubspec.yaml` (`flutter: ">=3.24.0"`, Dart `^3.5.0`), `deploy.yml` (`flutter-version`). Only needed to build locally. |
+| Node.js | **20+** (CI uses 20 and 22) | `deploy.yml` (20), `powersync-keepalive.yml` and `browser-smoke.yml` (22); `scripts/setup.mjs` |
+| GitHub CLI (`gh`) | any recent | only for `scripts/setup.mjs` (§0) |
+| Supabase CLI | **2.109.1** | pinned in `deploy.yml`, `db-tests.yml` and `scripts/setup.mjs` |
 | Wrangler (Cloudflare CLI) | **4.x**, via `npx wrangler@4` | `deploy.yml` (`wranglerVersion: "4"`) |
-| PowerSync CLI | **0.10.6**, via `npx powersync@0.10.6` | `powersync-deploy.yml` |
+| PowerSync CLI | **0.10.6**, via `npx powersync@0.10.6` | `deploy.yml`, `scripts/setup.mjs` |
 | Docker | any recent | only for the local RLS test suite (`supabase start`) |
 | Git + a GitHub account | | |
 
@@ -44,7 +95,7 @@ git push -u origin main
 
 A fork of a public repository is public, starts with Actions disabled, and GitHub disables scheduled workflows in it by default. A private repository avoids all three. If you do fork, enable Actions in the fork's **Actions** tab, then enable the "PowerSync keep-alive" workflow explicitly.
 
-Don't push anything to `main` until §6 tells you to: every push to `main` triggers the deploy and migration workflows, which need the secrets set up below.
+Don't push anything to `main` until §6 tells you to (or until `scripts/setup.mjs` has set the secrets): every push to `main` triggers the deploy pipeline, which needs them.
 
 ---
 
@@ -93,7 +144,7 @@ Notes:
 - **Do not create the `powersync` publication yourself.** Migration `00001` creates it with the exact list of synced tables, and `00014`/`00022` add to it. A publication created by hand `FOR ALL TABLES` makes `00014` fail.
 - **Don't create database objects by hand**, even from a Supabase docs snippet or a dashboard toggle: put them in a migration. Migration `00033` already installs the event trigger from Supabase's RLS guide that turns RLS on for every new table in `public` (`ensure_rls`), with its function locked down. If the dashboard offers to set up "automatic RLS", there is nothing to add.
 - No "baseline" is needed on a fresh project. [`db_migrations_ci.md`](db_migrations_ci.md) describes a baseline, but only for a project whose schema was pasted in by hand.
-- Later migrations are applied by CI (`db-migrate.yml`, §6) on every push that touches `supabase/migrations/`.
+- Later migrations are applied by CI (the `migrate` job of `deploy.yml`, §6) on every deploy, before the new web build goes live.
 
 ### 2.5 Check the table grants
 
@@ -192,7 +243,7 @@ PowerSync instance → **Client Auth**:
 
 ### 3.6 Deploy the sync config
 
-The sync config is `powersync/sync-rules.yaml` (a Sync Streams config; the file keeps its historic name). **The repository file is the source of truth**, and CI deploys it (`powersync-deploy.yml`, §6). For the first deploy, from your machine:
+The sync config is `powersync/sync-rules.yaml` (a Sync Streams config; the file keeps its historic name). **The repository file is the source of truth**, and CI deploys it (the `sync-config` job of `deploy.yml`, §6) whenever a push changes `powersync/`. For the first deploy, from your machine:
 
 ```bash
 export PS_ADMIN_TOKEN='<admin token>'
@@ -299,10 +350,8 @@ Repository → **Settings → Secrets and variables → Actions**. The table is 
 
 | Workflow | Runs on | Secrets (S) / variables (V) | What it does |
 | --- | --- | --- | --- |
-| `deploy.yml` — *Deploy web to Cloudflare Workers* | every push to `main`, manual | S `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `POWERSYNC_URL`, `APP_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | `setup_web`, release web build with the defines, publishes `build_id.txt` (silent auto-update), `wrangler deploy` |
-| `db-migrate.yml` — *Apply DB migrations to Supabase* | push touching `supabase/migrations/**`, manual | S `SUPABASE_DB_URL` (Session pooler URI, password percent-encoded) | `supabase db push --dry-run`, then `db push` |
+| `deploy.yml` — *Deploy* | every push to `main` except docs/tests/tooling-only ones; manual (with an option to also deploy the sync config) | S `SUPABASE_DB_URL` (Session pooler URI, password percent-encoded), `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `POWERSYNC_URL`, `APP_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | one pipeline, in order: **migrate** (`supabase db push`, a no-op when nothing is pending) → **sync-config** (validates and deploys `powersync/sync-rules.yaml`, only when it changed) → **web** (`setup_web`, release build with the defines, `build_id.txt` for the silent auto-update, `wrangler deploy`). A failed step stops the ones after it, so the app never goes live before its migration. |
 | `db-tests.yml` — *Database RLS tests (pgTAP)* | PRs/pushes touching `supabase/**`, manual | none | local Supabase stack in Docker: migrations + `seed.sql` + pgTAP suite. Never touches your project. |
-| `powersync-deploy.yml` — *Deploy PowerSync sync rules* | push touching `powersync/**`, manual | S `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID` | validates and deploys the sync config `powersync/sync-rules.yaml` |
 | `powersync-keepalive.yml` — *PowerSync keep-alive* | Mondays 04:17 UTC, manual; push (unit tests only) | S `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `POWERSYNC_KEEPALIVE_EMAIL`, `POWERSYNC_KEEPALIVE_PASSWORD` | connects to PowerSync as a no-household identity (§7) |
 | `browser-smoke.yml` — *Browser smoke set (Playwright)* | after a successful deploy, manual | V `FORKAST_URL` (your Worker URL; without it the job is skipped with a notice); optional V `BROWSER_SMOKE_SEED`; optional S `SUPABASE_DB_URL` (QA cleanup) | Playwright smoke set against your deployed app |
 
@@ -314,9 +363,9 @@ About the smoke set:
 - If you'd rather not test against your real instance, leave `FORKAST_URL` unset.
 - ⚠️ **The smoke set needs the bootstrap gate open on the instance it tests.** Its virgin profiles bootstrap real households (SM-5, device A of SM-15); with the gate closed (§8, step 5) they stop at the join screen and the run goes red. SM-17 tests the closed-gate screen by simulating it for one profile only, so it doesn't need the real gate closed. If you close the gate on your real instance, point `FORKAST_URL` at a separate instance with the gate open, or leave it unset.
 
-Optional: to require approval before every deploy and migration, create a GitHub **Environment** named `production` with required reviewers, then uncomment `environment: production` in `deploy.yml` and `db-migrate.yml`.
+Optional: to require approval before every deploy and migration, create a GitHub **Environment** named `production` with required reviewers, then uncomment `environment: production` on the jobs of `deploy.yml`.
 
-Now push to `main`. Deploy, migrations (nothing new to apply) and sync rules run. Check that each workflow is green.
+Now push to `main` (or run *Deploy* by hand from the Actions tab, ticking the sync-config option the first time). Check that all three jobs are green.
 
 ---
 
@@ -357,7 +406,7 @@ The sign-up hook (§2.6) must be wired **before** this step.
 3. **Pair a second device**: on the first one, Settings → pairing → show the code. A 6-digit code and a QR appear. On the second device, scan the QR (it opens the PWA with the code filled in) or type the code. The second device joins the first one's household.
    - If the second device already holds data of its own (a dish created by hand, a planned dinner), the app asks before discarding it. It can also be done the other way round.
 4. Change something on one device and watch it appear on the other within seconds, without reloading.
-5. **Close the bootstrap gate** once every device you want is set up. Supabase → **SQL Editor**:
+5. **Close the bootstrap gate** once every device you want is set up: `node scripts/setup.mjs gate close`, or in Supabase → **SQL Editor**:
    ```sql
    UPDATE bootstrap_gate SET is_open = false, updated_at = now() WHERE id;
    ```
@@ -368,7 +417,7 @@ The sign-up hook (§2.6) must be wired **before** this step.
 
 ### Opening the gate again
 
-A new phone for the family does **not** need the gate: pair it from a device you still have (step 3). Open the gate only when a device must create a household of its own, for example a test profile:
+A new phone for the family does **not** need the gate: pair it from a device you still have (step 3). Open the gate only when a device must create a household of its own, for example a test profile. `node scripts/setup.mjs gate open` / `gate close`, or:
 
 ```sql
 UPDATE bootstrap_gate SET is_open = true, updated_at = now() WHERE id;   -- open
@@ -450,7 +499,7 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 | `crossOriginIsolated` is `false`; sync never starts in the browser | COOP/COEP missing: deployed to Pages or static hosting, or a stale service worker | deploy through the Worker (§5); check the headers with `curl -I`; clear the stale build (next row) |
 | The server has the new build, the browser runs the old one | stale service worker or cache | Settings → Manutenzione → "Aggiorna l'app" (*Update the app*); or DevTools → Application → Service Workers → Unregister + Clear site data. A build that already runs the silent auto-update fixes itself at the next cold start |
 | Changes made on a device vanish a few seconds later | the server rejected the upload with a permanent error (Postgres class 22/23 or `42501`), so the row was skipped and the next sync reverted it | first check the table grants (§2.5); then Supabase → Logs → API for the failing request |
-| Sync status stuck on "Upload in corso" (*uploading*) after a deploy | the new client writes a column whose migration isn't applied yet (`PGRST204` / `42703`, deliberately treated as temporary) | let `db-migrate.yml` finish (or run it by hand); the queue drains by itself, nothing is lost |
+| Sync status stuck on "Upload in corso" (*uploading*) after a deploy | the new client writes a column whose migration isn't applied yet (`PGRST204` / `42703`, deliberately treated as temporary) | let the `migrate` job of *Deploy* finish (or re-run *Deploy* by hand); the queue drains by itself, nothing is lost |
 | After a PowerSync redeploy a device is "connected" but receives nothing | the open sync streams died | the app's sync watchdog reconnects within about 2 minutes; a reload also works |
 | `db push` fails to connect from your machine | the direct database endpoint is IPv6-only | use the Session pooler URI (§2.4) |
 | `db push` / `db reset` fails with `Key (version)=(…) already exists` | two migration files share a version number | never reuse a number; prefer `supabase migration new` (`db_migrations_ci.md`) |
@@ -460,7 +509,7 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 | After closing the gate, the smoke set fails at SM-5 / SM-15 | its virgin profiles can't bootstrap on a closed instance | test against an instance with the gate open, or unset `FORKAST_URL` (§6) |
 | New devices can't start: anonymous sign-in refused | the sign-up hook errors, or "Allow new users to sign up" was turned off | check the hook (§2.6, BT-01/BT-305); keep the switch on (§2.3) |
 | The keep-alive turns red with `captcha_failed` | CAPTCHA was enabled on Supabase Auth | see "CAPTCHA" in `powersync_keepalive.md` |
-| PowerSync instance deprovisioned | 7 days with no connection or deploy | run `powersync-deploy.yml` by hand; devices re-sync once |
+| PowerSync instance deprovisioned | 7 days with no connection or deploy | run *Deploy* by hand with the sync-config option ticked; devices re-sync once |
 | Supabase returns HTTP 540 | the project is paused | dashboard → **Resume project** |
 | You look for a log line in the browser console and it isn't there | `debugPrint` is silent in a `--release` web build | build with `--profile` to read the app's logs |
 

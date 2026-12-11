@@ -18,7 +18,7 @@ on:
   # markup mezza suite diventa rossa insieme — la mappa per rimetterla a posto
   # è in test/browser/README.md, sezione "Calibrazione".
   workflow_run:
-    workflows: ["Deploy web to Cloudflare Workers"]
+    workflows: ["Deploy"]
     types: [completed]
   workflow_dispatch:
     inputs:

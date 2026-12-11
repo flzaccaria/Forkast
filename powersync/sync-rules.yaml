@@ -9,7 +9,7 @@
 # (@powersync/service-sync-rules) by simulating three devices in two households
 # plus an identity with no household, on the old file and on this one, with
 # identical results. The file keeps its historic name; the CI deploy passes the
-# path explicitly (.github/workflows/powersync-deploy.yml).
+# path explicitly (sync-config job of .github/workflows/deploy.yml).
 #
 # ⚠️ Deploying a new version makes every device re-download everything once
 # (versioned bucket ids). Don't deploy mid-shopping-trip.

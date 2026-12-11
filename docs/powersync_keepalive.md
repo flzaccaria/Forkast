@@ -83,8 +83,8 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 - the keep-alive is red at `connect`;
 - the PowerSync dashboard shows the instance as inactive or deprovisioned.
 
-**Fix:** redeploy the sync config with the existing workflow: GitHub → Actions → **"Deploy PowerSync sync rules"**
-→ *Run workflow* (branch `main`). The repo file is the source of truth, so don't deploy from the dashboard.
+**Fix:** redeploy the sync config with the existing workflow: GitHub → Actions → **"Deploy"**
+→ *Run workflow* (branch `main`), with **"Also deploy the PowerSync sync config"** ticked. The repo file is the source of truth, so don't deploy from the dashboard.
 
 **Expect:**
 - **PowerSync reprocesses the Postgres source from scratch.** This takes minutes, more with the full recipe

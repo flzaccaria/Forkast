@@ -8,6 +8,7 @@ Documents from Forkast's build phases, kept for the record. They are **not** cur
 | [Requirements Addendum v0.9 - Multi-source import and What can I make](<Requirements Addendum v0.9 - Multi-source import and What can I make.md>) | The addendum for FR-37 (Danish sources) and FR-38 ("What can I make?"). Folded into the consolidated requirements. |
 | [Dev Prompt - PoC multi-source recipe import](<Dev Prompt - PoC multi-source recipe import.md>) | The developer prompt for the FR-37 proof of concept. |
 | [Dev Prompt - What can I make](<Dev Prompt - What can I make.md>) | The developer prompt for FR-38. |
+| [Dev Prompt - Wrap-up and public release](<Dev Prompt - Wrap-up and public release.md>) | The developer prompt for the public release (English docs, MIT license, recipe batch out of the tree, deploy guide). |
 | [Dev Prompt - PowerSync keep-alive](<Dev Prompt - PowerSync keep-alive.md>) | The developer prompt for the keep-alive workflow. |
 | [PoC Report - FR-37 multi-source recipe import](<PoC Report - FR-37 multi-source recipe import.md>) | The proof-of-concept report on importing Valdemarsro and Arla recipes, with line-by-line traces of sample recipes. |
 | [FR-37 Batch Report - Valdemarsro and Arla](<FR-37 Batch Report - Valdemarsro and Arla.md>) | The report on the full Danish batch after the PoC was approved. |

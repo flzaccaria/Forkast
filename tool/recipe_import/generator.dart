@@ -1,8 +1,8 @@
 // ignore_for_file: avoid_print
 //
 // Generatore del batch di import ricette (FR-36), indipendente dalla sorgente
-// (FR-37.1). Punti d'ingresso: `tool/recipe_import.dart` e, per compatibilità
-// con i comandi già documentati, `tool/gz_import.dart`.
+// (FR-37.1). Punto d'ingresso: `tool/recipe_import.dart` (l'alias storico
+// `tool/gz_import.dart` è stato rimosso l'11/12/2026: stessi argomenti).
 //
 //   dart run tool/recipe_import.dart --source <dir> [--source <dir>]...
 //        [--report-only] [--apply] [--max-per-portata N] [--report-md <file>]
