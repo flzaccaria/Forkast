@@ -5,21 +5,23 @@
 //   node scripts/setup.mjs gate close      after your devices are set up (docs/DEPLOY.md §8)
 //   node scripts/setup.mjs gate open|status
 //
-// What still needs a browser (≈10 minutes, docs/DEPLOY.md "Fast path"): creating
-// the free accounts and projects (Supabase, PowerSync, Cloudflare) and three
-// tokens. Everything else that docs/DEPLOY.md §2–§7 used to do by hand is done
-// here, through the services' own APIs and CLIs:
+// What still needs a browser (≈5 minutes, docs/DEPLOY.md §0): signing up to
+// Supabase, PowerSync and Cloudflare, one PowerSync project, and one token per
+// service. None of the three lets an API create an account or a token.
+// Everything else is done here, through the services' own APIs and CLIs:
 //
-//   Supabase   API keys, Session pooler URI (password percent-encoded), all
-//              migrations (`supabase db push`), anonymous sign-in + the
-//              before_user_created hook, max_wal_size, the powersync_role, a
-//              check of the table grants, the keep-alive user (no household)
-//   PowerSync  database connection + Supabase auth + the sync config, deployed
-//              with the official CLI (`powersync deploy`)
-//   Cloudflare the Worker URL (APP_URL) from your workers.dev subdomain
-//   GitHub     every Actions secret (`gh secret set`), then the first deploy
-//              (`gh workflow run deploy.yml`): the app is built in CI, so you
-//              don't need Flutter on your machine
+//   GitHub     your own private repository (`gh repo create`), unless `origin`
+//              already is one of yours
+//   Supabase   the project (EU region, generated database password), asymmetric
+//              JWT signing keys, API keys, Session pooler URI, all migrations
+//              (`supabase db push`), anonymous sign-in + the before_user_created
+//              hook, max_wal_size, the powersync_role, a check of the table
+//              grants, the keep-alive user (no household)
+//   PowerSync  the instance (EU), database connection + Supabase auth + the
+//              sync config, deployed with the official CLI (`powersync deploy`)
+//   Cloudflare your workers.dev subdomain, the Worker URL (APP_URL)
+//   GitHub     every Actions secret (`gh secret set`), then the first deploy:
+//              the app is built in CI, so you don't need Flutter on your machine
 //
 // Every step is idempotent: re-run the script after fixing whatever stopped
 // it. Answers and generated passwords are kept in .setup.local.json (git-
@@ -51,6 +53,9 @@ export const KEEPALIVE_EMAIL = 'powersync-keepalive@forkast.invalid';
 // Deny-all on purpose (pairing, bootstrap gate): the only public tables the app
 // role must NOT be able to write (docs/DEPLOY.md §2.5, pgTAP Group 13).
 export const DENY_ALL_TABLES = ['bootstrap_gate', 'pairing_attempt', 'pairing_code'];
+// Frankfurt. Any EU region works (ADR-002/008); the script asks.
+export const DEFAULT_SUPABASE_REGION = 'eu-central-1';
+export const POWERSYNC_REGION = 'eu';
 
 // ─────────────────────────────────────────────────────────────── pure helpers
 // (exported for scripts/setup.test.mjs)
@@ -135,6 +140,45 @@ export function badGrants(rows) {
     .map((r) => r.table_name);
 }
 
+/** owner/repo of a GitHub remote URL (https or ssh), or undefined. */
+export function parseGitHubRemote(url) {
+  const m = String(url ?? '').trim().match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/);
+  return m ? { owner: m[1], repo: m[2] } : undefined;
+}
+
+export function stripAnsi(text) {
+  // eslint-disable-next-line no-control-regex
+  return String(text).replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+/** Flat project list from `powersync fetch instances --output=json`. */
+export function powersyncProjects(fetchOutput) {
+  const text = stripAnsi(fetchOutput);
+  const json = JSON.parse(text.slice(text.indexOf('{')));
+  const out = [];
+  for (const org of Object.values(json.cloudInstances ?? {})) {
+    for (const project of Object.values(org.projects ?? {})) {
+      out.push({
+        orgId: org.id, orgName: org.name, projectId: project.id, projectName: project.name,
+        instances: (project.instances ?? []).map((i) => ({ id: i.id, name: i.name })),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * What to do to sign with an asymmetric key (GET …/config/auth/signing-keys):
+ * nothing, or rotate to an ES256 standby key (importing the legacy secret
+ * first when the project has never been migrated).
+ */
+export function signingPlan(keys) {
+  const inUse = keys.find((k) => k.status === 'in_use');
+  if (inUse && inUse.algorithm !== 'HS256') return { ok: true };
+  const standby = keys.find((k) => k.status === 'standby' && k.algorithm !== 'HS256');
+  return { ok: false, importLegacy: keys.length === 0, standbyId: standby?.id };
+}
+
 export const GATE_SQL = {
   open: 'UPDATE bootstrap_gate SET is_open = true, updated_at = now() WHERE id RETURNING is_open, updated_at;',
   close: 'UPDATE bootstrap_gate SET is_open = false, updated_at = now() WHERE id RETURNING is_open, updated_at;',
@@ -198,12 +242,14 @@ async function http(method, url, { headers = {}, body } = {}) {
 
 /** Supabase Management API (https://api.supabase.com). */
 function mgmt(a) {
-  const call = async (method, path, body) => {
+  const call = async (method, path, body, { allow = [] } = {}) => {
     const r = await http(method, `https://api.supabase.com${path}`, {
       headers: { authorization: `Bearer ${a.supabaseAccessToken}` }, body,
     });
-    if (!r.ok) fail(`Supabase API ${method} ${path} → HTTP ${r.status}: ${r.text.slice(0, 300)}`);
-    return r.json;
+    if (!r.ok && !allow.includes(r.status)) {
+      fail(`Supabase API ${method} ${path} → HTTP ${r.status}: ${r.text.slice(0, 300)}`);
+    }
+    return r.ok ? r.json : undefined;
   };
   return {
     call,
@@ -234,6 +280,12 @@ function npx(args, { env = {}, cwd = ROOT, capture = false } = {}) {
   return r.stdout ?? '';
 }
 
+function git(args) {
+  return spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
 function have(cmd) {
   const r = spawnSync(cmd, ['--version'], { shell: process.platform === 'win32', stdio: 'ignore' });
   return r.status === 0;
@@ -247,17 +299,8 @@ async function supabase(a) {
     secret: true, hint: 'supabase.com → Account → Access Tokens → Generate new token',
   });
   const api = mgmt(a);
-  if (!a.ref) {
-    const projects = await api.call('GET', '/v1/projects');
-    if (projects.length) {
-      console.log(dim('  Your projects:'));
-      for (const p of projects) console.log(dim(`    ${p.id}  ${p.name}  (${p.region})`));
-    }
-  }
-  await need(a, 'ref', 'Project ref (the <ref> in https://<ref>.supabase.co)', {
-    parse: (v) => v.replace(/^https?:\/\//, '').split('.')[0],
-  });
-  const project = await api.call('GET', `/v1/projects/${a.ref}`);
+  if (!a.ref) await chooseOrCreateProject(a, api);
+  const project = await waitForProject(a, api);
   ok(`project ${project.name} (${project.region})`);
   if (!String(project.region).startsWith('eu-')) {
     warn(`region ${project.region} is not in the EU: Forkast keeps data in the EU (ADR-002/008). Continuing anyway.`);
@@ -266,21 +309,16 @@ async function supabase(a) {
 
   // Keys: the publishable key ships in the app; the secret one stays on this
   // machine (keep-alive user creation) and is never written to a GitHub secret.
-  const keys = pickApiKeys(await api.call('GET', `/v1/projects/${a.ref}/api-keys?reveal=true`));
-  if (!keys.publishable || !keys.secret) {
-    fail('No publishable/secret API key on the project. Dashboard → Settings → API Keys → create them, then re-run.');
-  }
+  const keysPath = `/v1/projects/${a.ref}/api-keys`;
+  let keys = pickApiKeys(await api.call('GET', `${keysPath}?reveal=true`));
+  if (!keys.publishable) await api.call('POST', keysPath, { type: 'publishable', name: 'forkast_app' });
+  if (!keys.secret) await api.call('POST', keysPath, { type: 'secret', name: 'forkast_setup' });
+  keys = pickApiKeys(await api.call('GET', `${keysPath}?reveal=true`));
+  if (!keys.publishable || !keys.secret) fail('Could not read or create the publishable/secret API keys.');
   a.publishableKey = keys.publishable;
   ok('publishable and secret API keys');
 
-  // JWT signing: PowerSync verifies Supabase tokens through JWKS, which is empty
-  // while the project still signs with the legacy HS256 secret.
-  const jwks = await http('GET', `${a.supabaseUrl}/auth/v1/.well-known/jwks.json`);
-  if (!jwks.json?.keys?.length) {
-    fail('The project still signs tokens with the legacy JWT secret. Dashboard → Settings → JWT Keys → '
-      + '"Migrate JWT secret", then "Rotate keys" (docs/DEPLOY.md §2.2), then re-run.');
-  }
-  ok('asymmetric JWT signing keys (JWKS)');
+  await asymmetricSigning(a, api);
 
   // Session pooler URI: GitHub runners and many home networks are IPv4-only,
   // Supabase's direct endpoint is IPv6-only.
@@ -328,6 +366,94 @@ async function supabase(a) {
   await keepAliveUser(a, keys.secret, api);
 }
 
+async function chooseOrCreateProject(a, api) {
+  const projects = await api.call('GET', '/v1/projects');
+  if (projects.length) {
+    console.log(dim('  Your projects:'));
+    for (const p of projects) console.log(dim(`    ${p.id}  ${p.name}  (${p.region})`));
+    const pick = await ask('  Project ref to use, or Enter to create a new project: ');
+    if (pick) {
+      a.ref = pick.replace(/^https?:\/\//, '').split('.')[0];
+      saveAnswers(a);
+      return;
+    }
+  }
+  const orgs = await api.call('GET', '/v1/organizations');
+  if (!orgs.length) fail('Your Supabase account has no organization: create one in the dashboard, then re-run.');
+  let org = orgs[0];
+  if (orgs.length > 1) {
+    orgs.forEach((o, i) => console.log(dim(`    ${i + 1}. ${o.name}`)));
+    org = orgs[Number(await ask('  Organization number: ')) - 1] ?? fail('No such organization.');
+  }
+  const region = (await ask(`  Region [${DEFAULT_SUPABASE_REGION}]: `)) || DEFAULT_SUPABASE_REGION;
+  if (!region.startsWith('eu-')) warn(`${region} is not in the EU: Forkast keeps data in the EU (ADR-002/008).`);
+  a.dbPassword ??= randomBytes(24).toString('base64url');
+  saveAnswers(a); // before creating: the password must survive a crash right after
+  const created = await api.call('POST', '/v1/projects', {
+    name: 'forkast', organization_slug: org.slug, db_pass: a.dbPassword,
+    region_selection: { type: 'specific', code: region },
+  });
+  a.ref = created.id ?? created.ref;
+  a.createdProject = true;
+  saveAnswers(a);
+  ok(`project forkast created in ${region} (${a.ref})`);
+}
+
+/** A new project takes a minute or two; pooler and auth can lag behind the database. */
+async function waitForProject(a, api) {
+  const deadline = Date.now() + 15 * 60_000;
+  let shown = false;
+  for (;;) {
+    const project = await api.call('GET', `/v1/projects/${a.ref}`);
+    const health = project.status === 'ACTIVE_HEALTHY'
+      ? await api.call('GET', `/v1/projects/${a.ref}/health?services=db,pooler,auth,rest`, undefined, { allow: [400, 404, 503] })
+      : undefined;
+    if (project.status === 'ACTIVE_HEALTHY' && health?.every((h) => h.status === 'ACTIVE_HEALTHY')) {
+      if (shown) process.stdout.write('\n');
+      return project;
+    }
+    if (['INACTIVE', 'INIT_FAILED', 'REMOVED', 'PAUSING'].includes(project.status)) {
+      fail(`Project ${a.ref} is ${project.status}: resume or fix it in the dashboard, then re-run.`);
+    }
+    if (Date.now() > deadline) fail(`Project ${a.ref} still ${project.status} after 15 minutes. Re-run later.`);
+    if (!shown) { process.stdout.write(dim('  Waiting for the project to come up')); shown = true; }
+    process.stdout.write(dim('.'));
+    await sleep(10_000);
+  }
+}
+
+/**
+ * PowerSync verifies Supabase tokens through JWKS, which is empty while the
+ * project signs with the legacy HS256 secret. Rotate to an ES256 key; on a
+ * project this script created, also retire the legacy secret and the legacy
+ * JWT-based API keys (docs/DEPLOY.md §2.2), which nothing in Forkast uses.
+ */
+async function asymmetricSigning(a, api) {
+  const base = `/v1/projects/${a.ref}/config/auth/signing-keys`;
+  const list = async () => (await api.call('GET', base))?.keys ?? [];
+  let keys = await list();
+  const plan = signingPlan(keys);
+  if (!plan.ok) {
+    if (plan.importLegacy) await api.call('POST', `${base}/legacy`, undefined, { allow: [404, 409] });
+    const id = plan.standbyId ?? (await api.call('POST', base, { algorithm: 'ES256', status: 'standby' })).id;
+    await api.call('PATCH', `${base}/${id}`, { status: 'in_use' });
+    keys = await list();
+    ok('rotated to an ES256 JWT signing key');
+  }
+  if (a.createdProject) {
+    await api.call('PUT', `/v1/projects/${a.ref}/api-keys/legacy?enabled=false`, undefined, { allow: [404] });
+    for (const k of keys.filter((k) => k.algorithm === 'HS256' && k.status === 'previously_used')) {
+      await api.call('PATCH', `${base}/${k.id}`, { status: 'revoked' }, { allow: [400, 404] });
+    }
+  }
+  for (let i = 0; i < 12; i++) {
+    const jwks = await http('GET', `${a.supabaseUrl}/auth/v1/.well-known/jwks.json`);
+    if (jwks.json?.keys?.length) { ok('asymmetric JWT signing keys (JWKS)'); return; }
+    await sleep(5_000);
+  }
+  fail('JWKS still empty. Dashboard → Settings → JWT Keys: check the current key is ES256 (docs/DEPLOY.md §2.2), then re-run.');
+}
+
 async function keepAliveUser(a, secretKey, api) {
   a.keepalivePassword ??= randomBytes(27).toString('base64url');
   saveAnswers(a);
@@ -358,26 +484,38 @@ async function powersync(a) {
   await need(a, 'powersyncAdminToken', 'PowerSync personal access token', {
     secret: true, hint: 'PowerSync dashboard → account menu → Personal access tokens → create',
   });
-  await need(a, 'powersyncInstanceId', 'PowerSync instance ID', {
-    hint: 'PowerSync dashboard → your project → the instance (Free plan, EU region if offered) → its ID',
-    parse: (v) => v.replace(/^https?:\/\//, '').split('.')[0],
-  });
-  a.powersyncUrl = `https://${a.powersyncInstanceId}.powersync.journeyapps.com`;
-  saveAnswers(a);
-
   const env = {
     PS_ADMIN_TOKEN: a.powersyncAdminToken,
-    INSTANCE_ID: a.powersyncInstanceId,
     POWERSYNC_DATABASE_PASSWORD: a.powersyncDbPassword,
   };
   const dir = mkdtempSync(join(tmpdir(), 'forkast-powersync-'));
   try {
-    // name and region can't change after an instance's first deploy: keep the
-    // instance's own, overwrite only the connection and the client auth.
-    npx([POWERSYNC_CLI, 'pull', 'instance', `--directory=${dir}`, `--instance-id=${a.powersyncInstanceId}`, '--overwrite'],
-      { env, capture: true });
-    const pulled = existsSync(join(dir, 'service.yaml')) ? readFileSync(join(dir, 'service.yaml'), 'utf8') : '';
-    const { name = 'forkast', region = 'eu' } = readNameRegion(pulled);
+    let name = 'forkast';
+    let region = POWERSYNC_REGION;
+    if (!a.powersyncInstanceId) {
+      await choosePowerSyncInstance(a, env);
+    }
+    if (!a.powersyncInstanceId) {
+      // Create it from a minimal service.yaml (name + region are fixed for life).
+      writeFileSync(join(dir, 'service.yaml'), serviceYaml({ name, region, ref: a.ref }));
+      npx([POWERSYNC_CLI, 'link', 'cloud', '--create', `--directory=${dir}`,
+        `--project-id=${a.powersyncProjectId}`, `--org-id=${a.powersyncOrgId}`], { env, capture: true });
+      const link = readFileSync(join(dir, 'cli.yaml'), 'utf8');
+      a.powersyncInstanceId = link.match(/^instance_id:\s*['"]?([^'"\s]+)/m)?.[1]
+        ?? fail('PowerSync created an instance but cli.yaml has no instance_id.');
+      saveAnswers(a);
+      ok(`instance created (${region}): ${a.powersyncInstanceId}`);
+    } else {
+      // An existing instance keeps its own name and region: overwrite only the
+      // connection and the client auth.
+      npx([POWERSYNC_CLI, 'pull', 'instance', `--directory=${dir}`, `--instance-id=${a.powersyncInstanceId}`, '--overwrite'],
+        { env, capture: true });
+      const pulled = existsSync(join(dir, 'service.yaml')) ? readFileSync(join(dir, 'service.yaml'), 'utf8') : '';
+      ({ name = name, region = region } = readNameRegion(pulled));
+    }
+    a.powersyncUrl = `https://${a.powersyncInstanceId}.powersync.journeyapps.com`;
+    saveAnswers(a);
+    env.INSTANCE_ID = a.powersyncInstanceId;
     writeFileSync(join(dir, 'service.yaml'), serviceYaml({ name, region, ref: a.ref }));
     copyFileSync(join(ROOT, 'powersync', 'sync-rules.yaml'), join(dir, 'sync-config.yaml'));
     console.log(dim('  Deploying connection + auth + sync config (powersync deploy)…'));
@@ -388,17 +526,37 @@ async function powersync(a) {
   ok(`instance ${a.powersyncUrl}: Supabase connection, Supabase Auth, sync config`);
 }
 
+/** Pick the PowerSync project (and an existing instance, if the user wants one). */
+async function choosePowerSyncInstance(a, env) {
+  const out = npx([POWERSYNC_CLI, 'fetch', 'instances', '--output=json'], { env, capture: true });
+  const projects = powersyncProjects(out);
+  if (!projects.length) {
+    fail('Your PowerSync account has no project yet: dashboard → create a project (no instance needed), then re-run.');
+  }
+  let p = projects[0];
+  if (projects.length > 1) {
+    projects.forEach((x, i) => console.log(dim(`    ${i + 1}. ${x.orgName} / ${x.projectName}`)));
+    p = projects[Number(await ask('  PowerSync project number: ')) - 1] ?? fail('No such project.');
+  }
+  a.powersyncProjectId = p.projectId;
+  a.powersyncOrgId = p.orgId;
+  if (p.instances.length) {
+    console.log(dim(`  Instances in ${p.projectName}:`));
+    for (const i of p.instances) console.log(dim(`    ${i.id}  ${i.name}`));
+    const pick = await ask('  Instance ID to use, or Enter to create a new one: ');
+    if (pick) a.powersyncInstanceId = pick.replace(/^https?:\/\//, '').split('.')[0];
+  }
+  saveAnswers(a);
+}
+
 async function cloudflare(a) {
   step('Cloudflare');
   await need(a, 'cloudflareApiToken', 'Cloudflare API token', {
     secret: true, hint: 'Cloudflare → My Profile → API Tokens → Create Token → template "Edit Cloudflare Workers"',
   });
-  const cf = async (path) => {
-    const r = await http('GET', `https://api.cloudflare.com/client/v4${path}`, {
-      headers: { authorization: `Bearer ${a.cloudflareApiToken}` },
-    });
-    return r;
-  };
+  const cf = (path, method = 'GET', body = undefined) => http(method, `https://api.cloudflare.com/client/v4${path}`, {
+    headers: { authorization: `Bearer ${a.cloudflareApiToken}` }, body,
+  });
   if (!a.cloudflareAccountId) {
     const r = await cf('/accounts');
     const accounts = r.json?.result ?? [];
@@ -408,10 +566,16 @@ async function cloudflare(a) {
       await need(a, 'cloudflareAccountId', 'Cloudflare account ID (Workers & Pages overview)');
     }
   }
-  const sub = await cf(`/accounts/${a.cloudflareAccountId}/workers/subdomain`);
-  const subdomain = sub.json?.result?.subdomain;
+  const subPath = `/accounts/${a.cloudflareAccountId}/workers/subdomain`;
+  let subdomain = (await cf(subPath)).json?.result?.subdomain;
   if (!subdomain) {
-    fail('No workers.dev subdomain yet. Cloudflare → Workers & Pages → register one, then re-run.');
+    // First Worker on this account: register the workers.dev subdomain.
+    const proposal = `forkast-${randomBytes(3).toString('hex')}`;
+    const wanted = (await ask(`  Choose your workers.dev subdomain [${proposal}]: `)) || proposal;
+    const put = await cf(subPath, 'PUT', { subdomain: wanted });
+    subdomain = put.json?.result?.subdomain;
+    if (!subdomain) fail(`Could not register ${wanted}.workers.dev: ${put.text.slice(0, 300)}`);
+    ok(`workers.dev subdomain ${subdomain} registered`);
   }
   a.appUrl = workerUrl(readFileSync(join(ROOT, 'wrangler.toml'), 'utf8'), subdomain);
   saveAnswers(a);
@@ -452,18 +616,52 @@ function gh(args, input) {
   });
 }
 
+const ghReady = () => have('gh') && gh(['auth', 'status']).status === 0;
+
+/** Your own private repository: CI deploys from it with your secrets. */
+async function githubRepo(a) {
+  step('GitHub repository');
+  if (!ghReady()) {
+    warn('GitHub CLI missing or not logged in (`gh auth login`): skipping the repository and the secrets.');
+    warn('docs/DEPLOY.md §1 and §6 describe doing both by hand.');
+    return;
+  }
+  const origin = parseGitHubRemote(git(['remote', 'get-url', 'origin']).stdout);
+  if (origin) {
+    const full = `${origin.owner}/${origin.repo}`;
+    const perm = gh(['repo', 'view', full, '--json', 'viewerPermission', '-q', '.viewerPermission']).stdout.trim();
+    if (perm === 'ADMIN') { a.repo = full; saveAnswers(a); ok(`using ${full}`); return; }
+  }
+  const login = gh(['api', 'user', '-q', '.login']).stdout.trim();
+  const name = (await ask('  Name for your new private repository [forkast]: ')) || 'forkast';
+  if (git(['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true') {
+    console.log(dim('  Fetching the full history (shallow clone)…'));
+    if (git(['fetch', '--unshallow', 'origin']).status !== 0) fail('git fetch --unshallow failed.');
+  }
+  // Keep the original as `upstream`; `origin` becomes yours.
+  if (origin) {
+    const hasUpstream = git(['remote', 'get-url', 'upstream']).status === 0;
+    git(hasUpstream ? ['remote', 'remove', 'origin'] : ['remote', 'rename', 'origin', 'upstream']);
+  }
+  const created = gh(['repo', 'create', name, '--private', '--source', '.', '--remote', 'origin']);
+  if (created.status !== 0) fail(`gh repo create: ${created.stderr}`);
+  a.repo = `${login}/${name}`;
+  a.firstPush = true; // pushed after the secrets exist, or the first deploy fails
+  saveAnswers(a);
+  ok(`private repository ${a.repo} created (origin; the original is now upstream)`);
+}
+
 async function github(a) {
-  step('GitHub');
+  step('GitHub secrets and first deploy');
   const secrets = secretsFor(a);
-  if (!have('gh') || gh(['auth', 'status']).status !== 0) {
+  if (!a.repo || !ghReady()) {
     warn('GitHub CLI missing or not logged in (`gh auth login`). Set these repository secrets by hand');
     warn('(Settings → Secrets and variables → Actions), then run the "Deploy" workflow from the Actions tab:');
     for (const k of Object.keys(secrets)) console.log(`    ${k}`);
     warn('Their values are in .setup.local.json and env.json.');
     return;
   }
-  const repo = gh(['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner']).stdout.trim();
-  if (!repo) fail('Run the script inside your clone, with `origin` pointing at your GitHub repository.');
+  const repo = a.repo;
   for (const [k, v] of Object.entries(secrets)) {
     const r = gh(['secret', 'set', k, '--repo', repo], v); // value on stdin, never in argv
     if (r.status !== 0) fail(`gh secret set ${k}: ${r.stderr}`);
@@ -478,7 +676,21 @@ async function github(a) {
     ok('FORKAST_URL set: the smoke set will run after each deploy');
   }
 
-  const run = gh(['workflow', 'run', 'deploy.yml', '--repo', repo, '--ref', 'main']);
+  if (a.firstPush) {
+    const push = spawnSync('git', ['push', '-u', 'origin', 'HEAD:main'], { cwd: ROOT, stdio: 'inherit' });
+    if (push.status !== 0) fail('git push to your new repository failed.');
+    delete a.firstPush;
+    saveAnswers(a);
+  }
+  // A push to main may already have started Deploy; start it only if not.
+  const sha = git(['rev-parse', 'HEAD']).stdout.trim();
+  let started = false;
+  for (let i = 0; i < 4 && !started; i++) {
+    await sleep(5_000);
+    const runs = gh(['run', 'list', '--repo', repo, '--workflow', 'deploy.yml', '--json', 'headSha', '-L', '5']);
+    started = runs.status === 0 && JSON.parse(runs.stdout || '[]').some((r) => r.headSha === sha);
+  }
+  const run = started ? { status: 0 } : gh(['workflow', 'run', 'deploy.yml', '--repo', repo, '--ref', 'main']);
   if (run.status !== 0) fail(`gh workflow run deploy.yml: ${run.stderr}`);
   ok(`first deploy started: https://github.com/${repo}/actions/workflows/deploy.yml (≈4 minutes)`);
   const ka = gh(['workflow', 'run', 'powersync-keepalive.yml', '--repo', repo, '--ref', 'main']);
@@ -504,6 +716,7 @@ async function main() {
   if (cmd && cmd !== 'all') fail(`unknown command "${cmd}". Usage: node scripts/setup.mjs [gate open|close|status]`);
 
   console.log(bold('Forkast setup') + dim(`  (answers kept in ${ANSWERS})`));
+  await githubRepo(a);
   await supabase(a);
   await powersync(a);
   await cloudflare(a);

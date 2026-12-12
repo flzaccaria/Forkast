@@ -9,7 +9,7 @@ Forkast is a finished personal project, provided as-is, with no support. There i
 | [Cloudflare Workers](https://workers.cloudflare.com) | Serves the web app (PWA) with the headers it needs | Free |
 | [GitHub Actions](https://github.com/features/actions) | Deploys, migrations, sync rules, keep-alive, tests | Free |
 
-There are two ways through it. The **fast path** (§0) is about 15 minutes: you create the accounts and three tokens in the dashboards, then one script does the rest. Sections 1–7 describe each step by hand; they are the reference for what the script does, and the way to go if you'd rather not run it. Dates in this repository's docs are written DD/MM/YYYY.
+There are two ways through it. The **fast path** (§0) takes a few minutes of your time: you sign up to three services and create one token on each, then one script does the rest. Sections 1–7 describe each step by hand; they are the reference for what the script does, and the way to go if you'd rather not run it. Dates in this repository's docs are written DD/MM/YYYY.
 
 > ⚠️ **Anyone who can open your app's URL can use it, until you close the bootstrap gate.** Each new browser signs in anonymously and, while the gate is open, gets its own household on *your* Supabase project, with a seeded catalog that uses your free-plan quota. The gate ships open so that your first device can start; close it once your devices are set up (§8, step 5). After that a stranger who opens the URL only sees a "join with a code" screen and creates nothing. Don't advertise the URL anyway: a signed-in stranger can still try pairing codes, which are throttled per device but not yet protected by CAPTCHA (P1.3 in `CLAUDE.md`).
 
@@ -17,42 +17,45 @@ There are two ways through it. The **fast path** (§0) is about 15 minutes: you 
 
 ## 0. Fast path: `scripts/setup.mjs`
 
-What you need on your machine: **Node.js 20+**, **git**, and the **GitHub CLI** (`gh`, logged in with `gh auth login`). Not Flutter: the app is built by GitHub Actions.
+What you need on your machine: **Node.js 20+**, **git**, and the **GitHub CLI** (`gh`, logged in with `gh auth login`) on the GitHub account that will own your copy. Not Flutter: the app is built by GitHub Actions.
 
-**In the dashboards (about 10 minutes):**
-1. Get your own copy of the repository (§1, "Get your own copy") and `cd` into it.
-2. **Supabase**: create a project in an **EU region** and note the database password you choose. Then Account → **Access Tokens** → generate one.
-   - If the project still signs tokens with the legacy JWT secret (projects created before mid-2025), do §2.2 first. The script checks and tells you.
-3. **PowerSync**: create a project and an instance on the **Free** plan (an EU region if offered). Note the **instance ID**. Account menu → **Personal access tokens** → create one.
-4. **Cloudflare**: Workers & Pages → register your `workers.dev` subdomain if asked. My Profile → **API Tokens** → *Create Token* → template **Edit Cloudflare Workers**.
+**In the dashboards (about 5 minutes).** No service lets a script create an account or a token, so these are yours:
+1. **Supabase**: sign up. Account → **Access Tokens** → generate one.
+2. **PowerSync**: sign up and create a **project** (no instance: the script creates it). Account menu → **Personal access tokens** → create one.
+3. **Cloudflare**: sign up. My Profile → **API Tokens** → *Create Token* → template **Edit Cloudflare Workers**.
 
-**Then, from the root of your clone:**
+**Then:**
 
 ```bash
+git clone https://github.com/flzaccaria/Forkast.git forkast
+cd forkast
 node scripts/setup.mjs
 ```
 
-It asks for the three tokens, the Supabase project ref, the database password and the PowerSync instance ID, then:
+It asks for the three tokens and offers a default for everything else (press Enter). Where you already have something, it lists it and lets you pick it instead of creating a new one: a Supabase project, a PowerSync instance, a repository of yours as `origin`.
 
 | Step | Done through | By hand |
 | --- | --- | --- |
-| reads the publishable key, checks JWT signing keys and the EU region | Supabase Management API | §2.1–2.2 |
+| creates your **private repository** and makes it `origin` (the original becomes `upstream`) | `gh repo create` | §1 |
+| creates the **Supabase project** in an EU region (default Frankfurt), with a generated database password, and waits for it | Supabase Management API | §2.1 |
+| asymmetric JWT signing keys (rotates if needed), publishable + secret API keys | Management API | §2.2 |
 | builds the Session pooler URI (password percent-encoded) and applies every migration | `supabase db push` | §2.4 |
 | anonymous sign-in on, sign-ups left on, the `before_user_created` hook wired | Management API | §2.3, §2.6 |
 | `max_wal_size = 512MB` (only if different; restarts the database for a few seconds) | Supabase CLI | §2.8 |
 | checks the table grants | SQL | §2.5 |
 | creates `powersync_role` with a generated password | SQL | §3.2 |
 | creates the keep-alive user (no household) with a generated password | Auth admin API | §7 |
-| connects PowerSync to Supabase, sets Supabase Auth (JWKS), deploys the sync config | `powersync deploy` | §3.3–3.6 |
-| finds your Worker URL (`APP_URL`) | Cloudflare API | §5.1 |
+| creates the **PowerSync instance** (EU), connects it to Supabase, sets Supabase Auth (JWKS), deploys the sync config | `powersync link cloud --create`, `powersync deploy` | §3 |
+| registers your **workers.dev subdomain** if you have none, and derives the Worker URL (`APP_URL`) | Cloudflare API | §5.1 |
 | writes `env.json` for local builds | | §4 |
-| sets every GitHub Actions secret, then starts the first deploy and one keep-alive run | `gh` | §6, §7 |
+| sets every GitHub Actions secret, pushes, starts the first deploy and one keep-alive run | `gh`, `git push` | §6, §7 |
 
 It asks once whether the browser smoke set should run against this instance after each deploy (default no; see §6 for why it matters with the gate closed).
 
 Notes:
-- **Re-runnable.** Each step is idempotent: if something stops it, fix the cause and run it again. Your answers and the generated passwords are kept in `.setup.local.json` (git-ignored, readable only by you); keep it, or delete it once you're done and let a re-run ask again. The Supabase **secret** key is used only on your machine and is never stored in GitHub.
-- **Without `gh`**, the script prints the secret names to set by hand (§6); their values are in `.setup.local.json` and `env.json`.
+- **Re-runnable.** Each step is idempotent: if something stops it, fix the cause and run it again. Your answers and the generated passwords are kept in `.setup.local.json` (git-ignored, readable only by you); keep it. Without it a re-run asks again from scratch: pick your existing project and instance from the lists, don't create new ones. The Supabase **secret** key is used only on your machine and is never stored in GitHub.
+- **Without `gh`**, the script skips the repository and prints the secret names to set by hand (§1, §6); their values are in `.setup.local.json` and `env.json`.
+- On a project the script **created**, it also turns off the legacy JWT-based API keys and revokes the legacy JWT secret (§2.2). On a project you picked, it leaves both alone.
 - The script uses only public APIs and the pinned CLIs (`supabase@2.109.1`, `powersync@0.10.6`), fetched by `npx`.
 
 **After it finishes:** watch the *Deploy* run in the Actions tab (about 4 minutes), then do §8: open the app, install it on the phones, pair them, and close the gate with
