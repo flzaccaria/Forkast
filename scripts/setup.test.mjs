@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  badGrants, DENY_ALL_TABLES, GATE_SQL, pickApiKeys, pickPooler, powersyncRoleSql,
-  readNameRegion, serviceYaml, sessionPoolerUrl, workerUrl,
+  badGrants, DENY_ALL_TABLES, GATE_SQL, parseGitHubRemote, pickApiKeys, pickPooler,
+  powersyncProjects, powersyncRoleSql, readNameRegion, serviceYaml, sessionPoolerUrl,
+  signingPlan, workerUrl,
 } from './setup.mjs';
 
 test('session pooler URL: port 5432 and a percent-encoded password', () => {
@@ -71,4 +72,37 @@ test('gate SQL touches only the single gate row', () => {
   assert.match(GATE_SQL.close, /SET is_open = false/);
   assert.match(GATE_SQL.open, /SET is_open = true/);
   assert.match(GATE_SQL.status, /^SELECT/);
+});
+
+test('GitHub remotes: https and ssh, with or without .git', () => {
+  const want = { owner: 'alice', repo: 'forkast' };
+  assert.deepEqual(parseGitHubRemote('https://github.com/alice/forkast.git\n'), want);
+  assert.deepEqual(parseGitHubRemote('https://github.com/alice/forkast'), want);
+  assert.deepEqual(parseGitHubRemote('git@github.com:alice/forkast.git'), want);
+  assert.equal(parseGitHubRemote(''), undefined);
+  assert.equal(parseGitHubRemote('https://gitlab.com/alice/forkast.git'), undefined);
+});
+
+test('PowerSync projects from `fetch instances --output=json`, colours and banner tolerated', () => {
+  const out = 'Fetching...\n\x1b[1m{\x1b[0m "cloudInstances": {"o1": {"id": "o1", "name": "Me", "projects": {'
+    + '"p1": {"id": "p1", "name": "Default", "instances": []},'
+    + '"p2": {"id": "p2", "name": "Other", "instances": [{"id": "abc", "name": "forkast", "region": "eu"}]}}}},'
+    + ' "linkedInstances": []}';
+  assert.deepEqual(powersyncProjects(out), [
+    { orgId: 'o1', orgName: 'Me', projectId: 'p1', projectName: 'Default', instances: [] },
+    { orgId: 'o1', orgName: 'Me', projectId: 'p2', projectName: 'Other', instances: [{ id: 'abc', name: 'forkast' }] },
+  ]);
+});
+
+test('JWT signing plan', () => {
+  assert.deepEqual(signingPlan([{ id: 'e', algorithm: 'ES256', status: 'in_use' }]), { ok: true });
+  // never migrated: import the legacy secret, then rotate to a new key
+  assert.deepEqual(signingPlan([]), { ok: false, importLegacy: true, standbyId: undefined });
+  // legacy in use, an ES256 standby already there (e.g. a half-finished run): rotate to it
+  assert.deepEqual(signingPlan([
+    { id: 'h', algorithm: 'HS256', status: 'in_use' },
+    { id: 'e', algorithm: 'ES256', status: 'standby' },
+  ]), { ok: false, importLegacy: false, standbyId: 'e' });
+  assert.deepEqual(signingPlan([{ id: 'h', algorithm: 'HS256', status: 'in_use' }]),
+    { ok: false, importLegacy: false, standbyId: undefined });
 });
