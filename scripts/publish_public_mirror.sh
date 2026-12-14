@@ -3,6 +3,9 @@
 # publish_public_mirror.sh: push a CLEANED copy of this repository's history
 # to a separate public repository.
 #
+# Layout (14/12/2026): this private repository is flzaccaria/Forkast-private
+# (production deploy, secrets, PRs); the public one is flzaccaria/Forkast.
+#
 # Why a separate repository and not "make this one public": this repository's
 # history still holds things that must not be published (see CLAUDE.md,
 # "Public mirror"): the generated recipe batch built from third-party sites
