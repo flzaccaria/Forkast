@@ -73,12 +73,13 @@ const REQUIRED_ENV = ['POWERSYNC_URL', 'KEEPALIVE_PRIVATE_JWK'];
 export const KEEPALIVE_SUBJECT = 'forkast-keepalive';
 
 /**
- * PowerSync accepts the audiences configured in its Client Auth; with "Use
- * Supabase Auth" on, `authenticated` is one of them. Overridable with
- * KEEPALIVE_AUDIENCE if the instance is configured otherwise.
+ * The token's `aud` defaults to the PowerSync instance URL (POWERSYNC_URL),
+ * which PowerSync Cloud accepts for custom JWTs ("The `aud` of the JWT must
+ * match the PowerSync instance URL", docs.powersync.com/configuration/auth/custom).
+ * NOT `authenticated`: with "Use Supabase Auth" on, that audience applies to
+ * the Supabase keys only, and an inline key's token with it is refused with
+ * PSYNC_S2105 (manual run of 14/12/2026). Overridable with KEEPALIVE_AUDIENCE.
  */
-export const DEFAULT_AUDIENCE = 'authenticated';
-
 /** Token lifetime: the first-checkpoint timeout + the hold + margin, well under PowerSync's 60-minute advice. */
 export const TOKEN_LIFETIME_S = 15 * 60;
 
@@ -114,10 +115,11 @@ export function readConfig(env) {
   if (timeoutMs + holdMs >= TOKEN_LIFETIME_S * 1000) {
     throw new KeepAliveError('config', 'KEEPALIVE_TIMEOUT_MS + KEEPALIVE_HOLD_MS must stay under the token lifetime (15 min)');
   }
-  const audience = env.KEEPALIVE_AUDIENCE && String(env.KEEPALIVE_AUDIENCE).trim() ? String(env.KEEPALIVE_AUDIENCE).trim() : DEFAULT_AUDIENCE;
+  const powersyncUrl = httpsBase(env.POWERSYNC_URL, 'POWERSYNC_URL');
+  const audience = env.KEEPALIVE_AUDIENCE && String(env.KEEPALIVE_AUDIENCE).trim() ? String(env.KEEPALIVE_AUDIENCE).trim() : powersyncUrl;
   const rawJwk = String(env.KEEPALIVE_PRIVATE_JWK);
   return {
-    powersyncUrl: httpsBase(env.POWERSYNC_URL, 'POWERSYNC_URL'),
+    powersyncUrl,
     ...parsePrivateJwk(rawJwk),
     rawJwk,
     audience,

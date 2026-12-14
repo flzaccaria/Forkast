@@ -8,7 +8,6 @@ import { describe, it } from 'node:test';
 
 import {
   CLIENT_ID,
-  DEFAULT_AUDIENCE,
   DEFAULT_HOLD_MS,
   KEEPALIVE_SUBJECT,
   KeepAliveError,
@@ -105,7 +104,8 @@ describe('readConfig', () => {
     assert.equal(cfg.powersyncUrl, 'https://inst.powersync.journeyapps.com');
     assert.equal(cfg.timeoutMs, 60_000);
     assert.equal(cfg.holdMs, DEFAULT_HOLD_MS);
-    assert.equal(cfg.audience, DEFAULT_AUDIENCE);
+    // The instance URL: PowerSync Cloud refuses `authenticated` on an inline key (PSYNC_S2105).
+    assert.equal(cfg.audience, 'https://inst.powersync.journeyapps.com');
     assert.equal(cfg.kid, 'forkast-keepalive-test');
     assert.equal(readConfig({ ...ENV, KEEPALIVE_AUDIENCE: ' https://inst ' }).audience, 'https://inst');
   });
@@ -175,7 +175,7 @@ describe('mintToken', () => {
     const payload = JSON.parse(Buffer.from(p, 'base64url'));
     assert.deepEqual(header, { alg: 'ES256', typ: 'JWT', kid: 'forkast-keepalive-test' });
     assert.equal(payload.sub, KEEPALIVE_SUBJECT);
-    assert.equal(payload.aud, DEFAULT_AUDIENCE);
+    assert.equal(payload.aud, 'https://inst.powersync.journeyapps.com');
     assert.equal(payload.iat, now / 1000);
     assert.equal(payload.exp - payload.iat, TOKEN_LIFETIME_S);
     // PowerSync: iat and exp at most 24 h apart, and it advises <= 60 minutes.

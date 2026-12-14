@@ -67,7 +67,7 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 | Stage | Meaning | What to do |
 | --- | --- | --- |
 | `config` | The secret is missing, empty, or not an EC P-256 private JWK with a `kid` (the message says which) | "Set up or rotate the signing key" below |
-| `auth` — PowerSync `HTTP 401/403` (e.g. `PSYNC_S2101`) | PowerSync's Client Auth doesn't hold the public key for the secret's `kid`, or doesn't accept the audience `authenticated` | PowerSync → Client Auth: the inline JWKS must hold the key printed in the **same** keygen run as the secret, and "Use Supabase Auth" must still be on. If Supabase Auth was turned off, **the family's devices are affected too** |
+| `auth` — PowerSync `HTTP 401/403` (e.g. `PSYNC_S2101`) | PowerSync's Client Auth doesn't hold the public key for the secret's `kid`, or doesn't accept the token's audience (the instance URL; `PSYNC_S2105`) | PowerSync → Client Auth: the inline JWKS must hold the key printed in the **same** keygen run as the secret, and "Use Supabase Auth" must still be on. If Supabase Auth was turned off, **the family's devices are affected too** |
 | `auth` — `token_expires_in ≤ 0` | The runner's clock is far off | Rerun |
 | `connect` | PowerSync unreachable or answering 5xx/404 | Rerun. If it persists, check the instance in the dashboard: it may already be deprovisioned (next section) |
 | `timeout` | No completed checkpoint within 60 s | Rerun; check PowerSync's status page and the instance logs |
@@ -123,7 +123,7 @@ with them and nowhere else. Rotate at once on any doubt.
    itself on a new instance.)
 2. **PowerSync dashboard** → the instance → **Client Auth**. Leave **Use Supabase Auth** on. In the **JWKS**
    (inline) field paste the public JWKS. When rotating, keep the old key next to the new one until step 4 is
-   green, then remove it. The audience `authenticated` is already accepted with Supabase Auth on. **Save and
+   green, then remove it. The token's audience is the instance URL (`POWERSYNC_URL`), which PowerSync Cloud accepts for custom JWTs; not `authenticated`, which Supabase Auth accepts for the Supabase keys only (`PSYNC_S2105`, 14/12/2026). **Save and
    Deploy**: this changes client auth only, not the sync config, so devices don't re-sync.
 3. **GitHub secret** `POWERSYNC_KEEPALIVE_JWK` (Settings → Secrets and variables → Actions): paste the private
    JWK, the single line. Then clear the terminal. It goes nowhere else: not a file, not a chat, not the repo.
