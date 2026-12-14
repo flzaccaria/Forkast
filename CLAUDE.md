@@ -163,7 +163,7 @@ Two recovery actions, both born from a real debugging session where the app look
 
 **Two distinct paths — don't conflate them.** `seedCatalogIfNeeded` / `seedDishesIfNeeded` are **run-once per household** (gated by `household.seeded_at`). This import is **repeatable and idempotent per row** (keyed by `seed_key`) and is **NOT** gated by `seeded_at`: shipping a new batch of recipes is just shipping new CSV rows.
 
-- **The batch is NOT in the repository (17/10/2026, public-release decision).** `assets/import_ricette*.csv` are git-ignored: they are generated from third-party sites for private use, and each deployer builds their own with `tool/recipe_import.dart`. Git history still holds the last committed copy (`d28ff0f`), deliberately not rewritten.
+- **The batch is NOT in the repository (17/10/2026, public-release decision).** `assets/import_ricette*.csv` are git-ignored: they are generated from third-party sites for private use, and each deployer builds their own with `tool/recipe_import.dart`. Git history of **this (private) repository** still holds the last committed copy (`d28ff0f`), deliberately not rewritten; the **public mirror** strips it (see "Public mirror").
   - **A build without them is the default, not an error.** `importRecipesFromCsv` checks the build's `AssetManifest` first and returns `RecipeImportResult.noBatch` (logged as "no recipe batch bundled"; Settings → "Rilancia import ricette" says so). ⚠️ **Absence must be read from the manifest, never from a failed load**: on the web the Worker answers a missing asset with `index.html` and HTTP 200 (`not_found_handling = "single-page-application"`), so `loadString` "succeeds" and returns HTML. A recipe file bundled without its ingredient file throws `RecipeImportException` (a broken release, loud).
   - **Production impact**: dishes already imported live in Supabase and keep syncing (the sync rules are plain `SELECT *` by household; nothing deletes a dish except the user). What changes: a **brand-new, unpaired** household created on a batch-less deploy gets the seeded catalog and family dishes but no recipe library. A paired device receives the library by sync-down as before.
   - **Tests** use the committed synthetic fixture `test/fixtures/recipe_batch/` (8 invented recipes). Every check over a real batch runs only when one is present locally, and is skipped with a visible reason otherwise. BT-329/330.
@@ -894,6 +894,14 @@ flutter run              # debug run on a device/emulator
 flutter test             # tests (include the rescaling/rounding rule tests)
 flutter analyze          # static lint
 ```
+
+## Public mirror (14/12/2026)
+
+Two repositories (decided 14/12/2026): the original was **renamed `flzaccaria/Forkast-private`** and keeps the production deploy, its secrets, Actions history and pull requests; **`flzaccaria/Forkast`** (the name linked from the owner's CV) is the **public** one. The private repository stays private because its history holds the recipe batch built from third-party sites, Supabase CLI link state (`supabase/.temp/`) and the owner's live app URL, and its Actions logs and pull requests would become public with it (GitHub keeps every PR's commits even after a history rewrite). The public repository is built by `scripts/publish_public_mirror.sh`: `git filter-repo` drops those paths, replaces the private strings listed in the git-ignored `.public-mirror.local`, and refuses to push if any survives or gitleaks finds anything.
+
+- The rewrite is **deterministic**: the same history gives the same commit ids, so every later publish is a fast-forward. **Never commit to the public repository directly** (the next publish would need a force push).
+- A path that must never reach the public history goes into the script's `--path` list **and** its checks.
+- `secret-scan.yml` (gitleaks over the full history, `.gitleaks.toml`) runs on every push and PR, here and on the mirror. Its allowlist holds only values that are fake by construction.
 
 ## Git workflow
 

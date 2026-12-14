@@ -83,6 +83,7 @@ flowchart LR
 - [How it was built](docs/HOW_IT_WAS_BUILT.md): the method, with what worked and what didn't.
 - [Browser test suite](docs/Forkast_Browser_Test_Suite.md) and its [automated smoke set](test/browser/README.md).
 - Operational notes: [household bootstrap and pairing](docs/bootstrap_household.md), [migrations in CI](docs/db_migrations_ci.md), [PowerSync keep-alive](docs/powersync_keepalive.md), [JWT signing-key migration](docs/auth_jwt_migration.md), [re-seeding](docs/reseeding.md).
+- [Security](SECURITY.md): the security model and how to report a vulnerability privately.
 - [Archive](docs/archive/README.md): dev prompts, reports and superseded documents from the build phases.
 
 ## Development
