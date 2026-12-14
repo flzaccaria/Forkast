@@ -771,13 +771,12 @@ They cannot be applied from the repo; they are Supabase/PowerSync dashboard chan
 - **P1.3 — Anti-abuse on anonymous sign-in** — status: ⛔ NOT DONE. Enable CAPTCHA/attestation on anonymous sign-in in Supabase Auth and verify platform rate limits. This is the **prerequisite that makes the P1.1 pairing throttle actually effective** (without it, an attacker mints fresh device identities for free and sidesteps the per-device lockout). Acceptance: anonymous sign-in requires CAPTCHA/attestation; documented choice + date here. ⚠️ **Supabase CAPTCHA also guards password sign-in**, so enabling it turns the PowerSync keep-alive red (`captcha_failed`). Redesign the keep-alive's sign-in in the same change (`docs/powersync_keepalive.md`, "CAPTCHA").
   - **Since `00034` the resource-abuse half of P1.3 is largely covered by the bootstrap gate** (once the owner closes it): a stranger can still mint anonymous identities, but they create no household and open no sync stream. What remains is the **pairing-code guessing** half: identities are free, so the per-device throttle can be sidestepped. With the gate closed pairing is the only door, so this half matters as much as before. Anonymous users still accumulate in `auth.users` (cheap, not cleaned).
 
-### Open decision — where the smoke set runs once the gate is closed (00034, 05/11/2026)
-Status: ⏸ **PO's call; the gate stays open on prod until it is made.** Every smoke run bootstraps fresh households (SM-5, device A of SM-15) on the instance `FORKAST_URL` points at, today prod. With prod's gate closed those cases stop at the join screen. SM-17 itself doesn't need the real gate closed: it simulates it client-side for one profile. Options:
-1. **A separate staging Supabase + PowerSync project** for the smoke set and the QA cleanup, gate open; prod closed. Cleanest, and it takes test churn off the family's quota. Costs a second set of free-plan projects + secrets + a staging Worker.
-2. **`browser-smoke.yml` opens the gate before the run and closes it after** with the `SUPABASE_DB_URL` it already holds (close in an `if: always()` step). Leaves prod open for the run's duration, which a stranger could use; relies on runs never overlapping (`workers: 1`, but two workflow runs can overlap unless a `concurrency:` group is added). A failed close step leaves prod open until the next run.
-3. A test-only exemption inside `bootstrap_household()`: **discouraged**, a bypass in the one function the gate protects.
-
-### Open decisions (code) — from the Security Advisor run of 30/10/2026
+### Smoke set vs the closed bootstrap gate (00034) — decided 14/12/2026
+PO's choice (option 2 of three; the others were a separate staging project, or a test exemption inside `bootstrap_household()`, discouraged): **`browser-smoke.yml` opens the gate before the run and restores the state it found after**, with the `SUPABASE_DB_URL` it already holds. Prod's gate is closed; it is open only while a smoke run is in progress (~5 min after each deploy).
+- **Restores the state it FOUND, never a fixed "closed"**: a fresh install still waiting for its first device has the gate open on purpose, and a smoke run must not lock it out.
+- `concurrency: browser-smoke-gate`, never cancelled halfway: two overlapping runs would each read the other's "open" and restore it open.
+- The restore step runs `if: always()`, retries 4 times and has **no** `continue-on-error`: a failed restore turns the run red with "chiudilo a mano". A runner killed outright (no step runs) is the one way it stays open: check `node scripts/setup.mjs gate status` after a run that ended oddly. BT-356.
+- A missing row is treated as closed (the RPC's `coalesce`), and the open step recreates it.
 
 ### Open decisions (code) — from the Security Advisor run of 30/10/2026
 `00033` fixed what was cheap and certain. These were found by the same run and left for the PO, because each one trades regression surface for no change in current exposure.

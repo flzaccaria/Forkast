@@ -364,7 +364,7 @@ About the smoke set:
 - Every run creates a new anonymous user and household on your Supabase project. The last step deletes old `[QA]` households if `SUPABASE_DB_URL` is set.
 - Supabase limits anonymous sign-ins to 30 per hour per IP ([docs](https://supabase.com/docs/guides/deployment/going-into-prod)).
 - If you'd rather not test against your real instance, leave `FORKAST_URL` unset.
-- ⚠️ **The smoke set needs the bootstrap gate open on the instance it tests.** Its virgin profiles bootstrap real households (SM-5, device A of SM-15); with the gate closed (§8, step 5) they stop at the join screen and the run goes red. SM-17 tests the closed-gate screen by simulating it for one profile only, so it doesn't need the real gate closed. If you close the gate on your real instance, point `FORKAST_URL` at a separate instance with the gate open, or leave it unset.
+- ⚠️ **The smoke set needs the bootstrap gate open on the instance it tests.** Its virgin profiles bootstrap real households (SM-5, device A of SM-15); with the gate closed (§8, step 5) they stop at the join screen and the run goes red. SM-17 tests the closed-gate screen by simulating it for one profile only, so it doesn't need the real gate closed. `browser-smoke.yml` handles it when the `SUPABASE_DB_URL` secret is set: it opens the gate for the duration of the run and puts back the state it found (closed stays closed, open stays open), one run at a time. Without that secret it leaves the gate alone, so a closed instance needs `FORKAST_URL` pointed elsewhere or unset. A run that ends with "Gate di bootstrap NON richiuso" needs `node scripts/setup.mjs gate close` by hand.
 
 Optional: to require approval before every deploy and migration, create a GitHub **Environment** named `production` with required reviewers, then uncomment `environment: production` on the jobs of `deploy.yml`.
 
@@ -416,7 +416,7 @@ The sign-up hook (§2.6) must be wired **before** this step.
    It takes effect at once. From now on a browser with no household gets a "join with a code" screen instead of a new household: your devices keep working, and a new phone joins with a code from one of them (step 3 works unchanged). Check it: open the URL in a new incognito window; you should see *"Questa app è già configurata per una famiglia…"* (*This app is already set up for a family…*), not the app. BT-347…349 in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md) are the full checks.
    - Close it only with a web build from migration `00034` onwards deployed: an older build shows its generic startup error instead of the join screen.
    - Read the state with `SELECT is_open, updated_at FROM bootstrap_gate;`. A deleted row counts as closed; recreate it with `INSERT INTO bootstrap_gate (id, is_open) VALUES (true, false);`.
-6. Optional: the manual checks in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md), the "SMOKE SET" at the top first. The automated version is `browser-smoke.yml` (§6), which needs a target with the gate open (§6).
+6. Optional: the manual checks in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md), the "SMOKE SET" at the top first. The automated version is `browser-smoke.yml` (§6), which opens the gate for its own run and restores it afterwards (§6).
 
 ### Opening the gate again
 
@@ -509,7 +509,7 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 | Pairing refused with "this device has data" | the joining device holds a hand-made dish or a planned dinner | confirm "Elimina e unisciti" (*Delete and join*), or pair in the other direction |
 | A new browser shows "Questa app è già configurata per una famiglia…" (*already set up for a family*) | the bootstrap gate is closed (§8, step 5): that is the intended behaviour | join with a code from one of your devices; open the gate only for a device that must start a household of its own (§8, "Opening the gate again") |
 | After closing the gate, new browsers show "Errore di avvio" (*Startup error*) instead of the join screen | the deployed web build predates migration `00034` | deploy a current build, or reopen the gate until you do |
-| After closing the gate, the smoke set fails at SM-5 / SM-15 | its virgin profiles can't bootstrap on a closed instance | test against an instance with the gate open, or unset `FORKAST_URL` (§6) |
+| After closing the gate, the smoke set fails at SM-5 / SM-15 | its virgin profiles can't bootstrap on a closed instance, and the workflow could not open the gate (no `SUPABASE_DB_URL` secret) | set the `SUPABASE_DB_URL` secret so the run opens and restores the gate, or unset `FORKAST_URL` (§6) |
 | New devices can't start: anonymous sign-in refused | the sign-up hook errors, or "Allow new users to sign up" was turned off | check the hook (§2.6, BT-01/BT-305); keep the switch on (§2.3) |
 | The keep-alive turns red with `captcha_failed` | CAPTCHA was enabled on Supabase Auth | see "CAPTCHA" in `powersync_keepalive.md` |
 | PowerSync instance deprovisioned | 7 days with no connection or deploy | run *Deploy* by hand with the sync-config option ticked; devices re-sync once |

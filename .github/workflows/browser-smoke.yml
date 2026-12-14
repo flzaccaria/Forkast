@@ -38,6 +38,14 @@ on:
         default: predefinito
         options: [predefinito, campione, completo]
 
+# Una run alla volta: ognuna apre il gate di bootstrap e lo rimette com'era
+# (vedi gli step "Apri il gate" / "Ripristina il gate"). Due run sovrapposte
+# leggerebbero l'una lo stato "aperto" lasciato dall'altra e lo ripristinerebbero
+# aperto. Mai cancellare a metà: salterebbe il ripristino.
+concurrency:
+  group: browser-smoke-gate
+  cancel-in-progress: false
+
 jobs:
   # No target configured (a fork, or FORKAST_URL not set yet): say so instead of
   # skipping in silence. The smoke job below needs a URL to test.
@@ -97,6 +105,36 @@ jobs:
 
       - name: Installa Chromium
         run: npx playwright install --with-deps chromium
+
+      # ─────────────────────────────────────────────── bootstrap gate (00034)
+      #
+      # I profili vergini dello smoke set (SM-5, device A di SM-15) creano
+      # household veri: a gate chiuso si fermerebbero alla schermata "Unisciti".
+      # Il gate si apre solo per la durata della run e si rimette nello stato
+      # TROVATO (non "chiuso" fisso: un'istanza appena installata, gate ancora
+      # aperto per il primo dispositivo, non deve chiudersi da sola).
+      # SM-17 simula il gate chiuso nel browser, non tocca questo.
+      - name: Apri il gate di bootstrap
+        id: gate
+        working-directory: .
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::warning::SUPABASE_DB_URL non configurato: gate non toccato. Se è chiuso, SM-5/SM-15 falliranno."
+            exit 0
+          fi
+          command -v psql >/dev/null || {
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          }
+          # Riga mancante = chiuso (coalesce, come la RPC).
+          prima=$(psql "$SUPABASE_DB_URL" -tAX -c "SELECT coalesce((SELECT is_open FROM bootstrap_gate WHERE id), false);")
+          echo "stato_iniziale=$prima" >> "$GITHUB_OUTPUT"
+          echo "Gate prima della run: $prima"
+          if [ "$prima" != "t" ]; then
+            psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO bootstrap_gate (id, is_open) VALUES (true, true) ON CONFLICT (id) DO UPDATE SET is_open = true, updated_at = now();"
+            echo "::notice::Gate di bootstrap aperto per la durata dello smoke set."
+          fi
 
       - name: Smoke set
         id: run
@@ -160,6 +198,26 @@ jobs:
           # legge qui invece di ricostruirlo dopo.
           psql "$SUPABASE_DB_URL" -f scripts/cleanup_qa_households.sql
           psql "$SUPABASE_DB_URL" -v apply=true -f scripts/cleanup_qa_households.sql
+
+      # Prima dell'esito, e con always(): anche una run rossa o
+      # cancellata rimette il gate com'era. Niente continue-on-error: un
+      # ripristino fallito deve far diventare rossa la run, perché lascia
+      # l'istanza aperta a chiunque abbia l'URL.
+      - name: Ripristina il gate di bootstrap
+        if: ${{ always() && steps.gate.outputs.stato_iniziale == 'f' }}
+        working-directory: .
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          for i in 1 2 3 4; do
+            if psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -c "UPDATE bootstrap_gate SET is_open = false, updated_at = now() WHERE id;"; then
+              echo "Gate di bootstrap richiuso."
+              exit 0
+            fi
+            sleep $((i * 5))
+          done
+          echo "::error::Gate di bootstrap NON richiuso: chiudilo a mano (node scripts/setup.mjs gate close, docs/DEPLOY.md §8)."
+          exit 1
 
       - name: Esito
         if: steps.run.outcome != 'success'
