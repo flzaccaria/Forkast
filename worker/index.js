@@ -46,6 +46,27 @@ const CSP = [
   "manifest-src 'self'",
 ].join('; ');
 
+// The human-check page (web/captcha.html, P1.3). Cloudflare Turnstile renders
+// in a cross-origin iframe, which COEP blocks unless the iframe's own response
+// carries COEP — Turnstile's doesn't. So this ONE document is served without
+// COOP/COEP/CORP (it needs no SharedArrayBuffer: no Flutter, no PowerSync) and
+// with its own CSP. Both spellings: the asset server may redirect
+// /captcha.html → /captcha (html_handling "auto-trailing-slash").
+const CAPTCHA_PAGE_RE = /^\/captcha(\.html)?$/;
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+const CAPTCHA_CSP = [
+  "default-src 'self'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+  `script-src 'self' ${TURNSTILE_ORIGIN}`,
+  `frame-src ${TURNSTILE_ORIGIN}`,
+  `connect-src 'self' ${TURNSTILE_ORIGIN}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+].join('; ');
+
 const PERMISSIONS_POLICY = [
   'accelerometer=()',
   'camera=()',
@@ -63,6 +84,7 @@ export default {
 
     const url = new URL(request.url);
     const isCriticalAsset = CRITICAL_ASSET_RE.test(url.pathname);
+    const isCaptchaPage = CAPTCHA_PAGE_RE.test(url.pathname);
 
     // Strip conditional headers for .worker.js and .wasm so the asset
     // server always returns a full 200 with headers, never a 304.
@@ -76,10 +98,13 @@ export default {
     const response = await env.ASSETS.fetch(req);
     const newResponse = new Response(response.body, response);
 
-    // Cross-origin isolation (unchanged — required by PowerSync WASM).
-    newResponse.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-    newResponse.headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
-    newResponse.headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    // Cross-origin isolation (unchanged — required by PowerSync WASM), on
+    // everything except the human-check page (see CAPTCHA_PAGE_RE).
+    if (!isCaptchaPage) {
+      newResponse.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+      newResponse.headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+      newResponse.headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    }
 
     // Safe on every response: stop MIME sniffing of scripts/wasm/json.
     newResponse.headers.set('X-Content-Type-Options', 'nosniff');
@@ -93,7 +118,15 @@ export default {
     const contentType = newResponse.headers.get('content-type') || '';
     if (contentType.includes('text/html')) {
       // Report-only first; flip the header name to enforce once verified.
-      newResponse.headers.set('Content-Security-Policy-Report-Only', CSP);
+      // The human-check page gets its own (also report-only) policy.
+      newResponse.headers.set(
+        'Content-Security-Policy-Report-Only',
+        isCaptchaPage ? CAPTCHA_CSP : CSP,
+      );
+      if (isCaptchaPage) {
+        // A token page: never cache it in a shared cache, never index it.
+        newResponse.headers.set('Cache-Control', 'no-store');
+      }
       newResponse.headers.set(
         'Strict-Transport-Security',
         'max-age=63072000; includeSubDomains; preload',

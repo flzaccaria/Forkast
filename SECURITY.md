@@ -26,9 +26,10 @@ Read this before reporting "the API key is in the bundle":
 - New households can be switched off per instance (the bootstrap gate,
   `docs/DEPLOY.md` §8).
 
-Known open points, already documented in `CLAUDE.md` ("Open points"): no
-CAPTCHA on anonymous sign-in yet (P1.3), so the per-device pairing throttle can
-be sidestepped by minting new identities.
+Known open points, already documented in `CLAUDE.md` ("Open points"): CAPTCHA
+on anonymous sign-in (P1.3) is supported (Cloudflare Turnstile,
+`docs/DEPLOY.md` §13) but is an opt-in per instance; without it the per-device
+pairing throttle can be sidestepped by minting new identities.
 
 ## If you run your own instance
 

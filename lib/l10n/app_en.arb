@@ -21,6 +21,8 @@
   "bootstrapMissingConfig": "Missing configuration. Launch with --dart-define for SUPABASE_URL, SUPABASE_ANON_KEY and POWERSYNC_URL.",
   "bootstrapError": "Startup error",
   "bootstrapErrorGeneric": "An unexpected error occurred at startup. Check your connection and restart the app.",
+  "bootstrapCaptchaFailed": "The robot check failed or expired. Take it again to continue.",
+  "bootstrapCaptchaRetry": "Take the check again",
 
   "settingsTitle": "Settings",
   "settingsPlanning": "Planning",

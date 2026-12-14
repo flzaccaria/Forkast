@@ -11,7 +11,7 @@ Forkast is a finished personal project, provided as-is, with no support. There i
 
 There are two ways through it. The **fast path** (§0) takes a few minutes of your time: you sign up to three services and create one token on each, then one script does the rest. Sections 1–7 describe each step by hand; they are the reference for what the script does, and the way to go if you'd rather not run it. Dates in this repository's docs are written DD/MM/YYYY.
 
-> ⚠️ **Anyone who can open your app's URL can use it, until you close the bootstrap gate.** Each new browser signs in anonymously and, while the gate is open, gets its own household on *your* Supabase project, with a seeded catalog that uses your free-plan quota. The gate ships open so that your first device can start; close it once your devices are set up (§8, step 5). After that a stranger who opens the URL only sees a "join with a code" screen and creates nothing. Don't advertise the URL anyway: a signed-in stranger can still try pairing codes, which are throttled per device but not yet protected by CAPTCHA (P1.3 in `CLAUDE.md`).
+> ⚠️ **Anyone who can open your app's URL can use it, until you close the bootstrap gate.** Each new browser signs in anonymously and, while the gate is open, gets its own household on *your* Supabase project, with a seeded catalog that uses your free-plan quota. The gate ships open so that your first device can start; close it once your devices are set up (§8, step 5). After that a stranger who opens the URL only sees a "join with a code" screen and creates nothing. Don't advertise the URL anyway: a signed-in stranger can still try pairing codes, which are throttled per device; turning CAPTCHA on (§13) stops strangers from minting the fresh identities that sidestep that throttle.
 
 ---
 
@@ -38,14 +38,13 @@ It asks for the three tokens and offers a default for everything else (press Ent
 | --- | --- | --- |
 | creates your **private repository** and makes it `origin` (the original becomes `upstream`) | `gh repo create` | §1 |
 | creates the **Supabase project** in an EU region (default Frankfurt), with a generated database password, and waits for it | Supabase Management API | §2.1 |
-| asymmetric JWT signing keys (rotates if needed), publishable + secret API keys | Management API | §2.2 |
+| asymmetric JWT signing keys (rotates if needed), the publishable API key | Management API | §2.2 |
 | builds the Session pooler URI (password percent-encoded) and applies every migration | `supabase db push` | §2.4 |
 | anonymous sign-in on, sign-ups left on, the `before_user_created` hook wired | Management API | §2.3, §2.6 |
 | `max_wal_size = 512MB` (only if different; restarts the database for a few seconds) | Supabase CLI | §2.8 |
 | checks the table grants | SQL | §2.5 |
 | creates `powersync_role` with a generated password | SQL | §3.2 |
-| creates the keep-alive user (no household) with a generated password | Auth admin API | §7 |
-| creates the **PowerSync instance** (EU), connects it to Supabase, sets Supabase Auth (JWKS), deploys the sync config | `powersync link cloud --create`, `powersync deploy` | §3 |
+| creates the **PowerSync instance** (EU), connects it to Supabase, sets Supabase Auth (JWKS) plus the keep-alive's generated public key, deploys the sync config | `powersync link cloud --create`, `powersync deploy` | §3, §7 |
 | registers your **workers.dev subdomain** if you have none, and derives the Worker URL (`APP_URL`) | Cloudflare API | §5.1 |
 | writes `env.json` for local builds | | §4 |
 | sets every GitHub Actions secret, pushes, starts the first deploy and one keep-alive run | `gh`, `git push` | §6, §7 |
@@ -172,7 +171,7 @@ If a synced table shows `false`, a migration is missing: run §2.4 again. Withou
 New Supabase projects ship with the **Email** provider enabled. With anonymous sign-in on, anyone could also register with an email address. Migration `00028` (applied in §2.4) created `public.hook_before_user_created`, which refuses every sign-up that isn't anonymous. Wire it now:
 
 1. **Authentication → Hooks** → add a **Before User Created** hook → type **Postgres** → schema `public`, function `hook_before_user_created` → save, enabled.
-2. Leave the Email provider **on** if you will set up the keep-alive (§7): its identity signs in with email and password. Otherwise you may turn Email off.
+2. You may turn the Email provider off: nothing in Forkast signs in with an email (the keep-alive signs its own token since 14/12/2026, §7). Keep the hook wired anyway.
 
 The hook is on the path of every device's first launch: if it ever errors, anonymous sign-in fails too. §8 checks both directions.
 
@@ -353,9 +352,9 @@ Repository → **Settings → Secrets and variables → Actions**. The table is 
 
 | Workflow | Runs on | Secrets (S) / variables (V) | What it does |
 | --- | --- | --- | --- |
-| `deploy.yml` — *Deploy* | every push to `main` except docs/tests/tooling-only ones; manual (with an option to also deploy the sync config) | S `SUPABASE_DB_URL` (Session pooler URI, password percent-encoded), `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `POWERSYNC_URL`, `APP_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | one pipeline, in order: **migrate** (`supabase db push`, a no-op when nothing is pending) → **sync-config** (validates and deploys `powersync/sync-rules.yaml`, only when it changed) → **web** (`setup_web`, release build with the defines, `build_id.txt` for the silent auto-update, `wrangler deploy`). A failed step stops the ones after it, so the app never goes live before its migration. |
+| `deploy.yml` — *Deploy* | every push to `main` except docs/tests/tooling-only ones; manual (with an option to also deploy the sync config) | S `SUPABASE_DB_URL` (Session pooler URI, password percent-encoded), `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `POWERSYNC_URL`, `APP_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; optional V `TURNSTILE_SITE_KEY` (§13) | one pipeline, in order: **migrate** (`supabase db push`, a no-op when nothing is pending) → **sync-config** (validates and deploys `powersync/sync-rules.yaml`, only when it changed) → **web** (`setup_web`, release build with the defines, `build_id.txt` for the silent auto-update, `wrangler deploy`). A failed step stops the ones after it, so the app never goes live before its migration. |
 | `db-tests.yml` — *Database RLS tests (pgTAP)* | PRs/pushes touching `supabase/**`, manual | none | local Supabase stack in Docker: migrations + `seed.sql` + pgTAP suite. Never touches your project. |
-| `powersync-keepalive.yml` — *PowerSync keep-alive* | Mondays 04:17 UTC, manual; push (unit tests only) | S `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `POWERSYNC_KEEPALIVE_EMAIL`, `POWERSYNC_KEEPALIVE_PASSWORD` | connects to PowerSync as a no-household identity (§7) |
+| `powersync-keepalive.yml` — *PowerSync keep-alive* | Mondays 04:17 UTC, manual; push (unit tests only) | S `POWERSYNC_URL`, `POWERSYNC_KEEPALIVE_JWK` | connects to PowerSync as a no-household identity, with a token it signs itself (§7) |
 | `browser-smoke.yml` — *Browser smoke set (Playwright)* | after a successful deploy, manual | V `FORKAST_URL` (your Worker URL; without it the job is skipped with a notice); optional V `BROWSER_SMOKE_SEED`; optional S `SUPABASE_DB_URL` (QA cleanup) | Playwright smoke set against your deployed app |
 
 Set the secrets **before** your first push to `main`, otherwise that push's deploy fails (harmlessly; re-run it from the Actions tab).
@@ -378,27 +377,17 @@ On the PowerSync Free plan, an instance with **no deploy and no client connectio
 
 `powersync-keepalive.yml` prevents this by connecting once a week as a dedicated identity that **belongs to no household**, and keeping the connection open for 7 minutes: PowerSync counts connections every 5 minutes, so a shorter one isn't seen. It receives zero buckets and zero rows, never bootstraps, never pairs. The runbook is [`powersync_keepalive.md`](powersync_keepalive.md); the design is in `CLAUDE.md`, "PowerSync keep-alive".
 
-The sign-up hook (§2.6) must be wired **before** this step.
+It doesn't sign in to Supabase: it signs its own short-lived ES256 token, and PowerSync accepts it because its Client Auth holds the matching public key, next to "Use Supabase Auth". So Supabase's CAPTCHA (§13) can't affect it, and it needs no Supabase user. (Until 14/12/2026 it signed in with an e-mail/password user; switching over is step 5 of "Set up or rotate the signing key" in the runbook.)
 
-1. **Email provider on**: Authentication → Sign In / Providers → **Email** → enabled. "Confirm email" doesn't matter: the user below is created already confirmed. Then check that a public email sign-up is refused with **403** (BT-305 in [`Forkast_Browser_Test_Suite.md`](Forkast_Browser_Test_Suite.md)).
-2. **Create the keep-alive user**: Authentication → Users → **Add user** → *Create new user*. Admin creation doesn't go through the hook.
-   - **Email:** an address nobody receives mail at, e.g. `powersync-keepalive@forkast.invalid` (`.invalid` never delivers, RFC 2606). Not a real person's address: the project keeps no personal data.
-   - **Password:** a long random one (`openssl rand -base64 36`).
-   - **Auto Confirm User:** ✅. Without it, sign-in fails with `email_not_confirmed`.
-3. **Check it has no household** (SQL Editor). Expect exactly one row, `confirmed = true`, `memberships = 0`:
-   ```sql
-   SELECT u.id,
-          u.email_confirmed_at IS NOT NULL AS confirmed,
-          (SELECT count(*) FROM membership m WHERE m.device_id = u.id) AS memberships
-   FROM auth.users u
-   WHERE u.email = 'powersync-keepalive@forkast.invalid';
-   ```
-   Never sign into the app with these credentials.
-4. **Add the secrets** `POWERSYNC_KEEPALIVE_EMAIL` and `POWERSYNC_KEEPALIVE_PASSWORD` (§6).
-5. **Run it once by hand**: Actions → *PowerSync keep-alive* → *Run workflow*. Both jobs must be green, and the connection must be visible in the PowerSync dashboard (BT-304).
-6. Turn on GitHub notifications for failed workflows: a red scheduled run emails whoever last edited the workflow's `cron:` line.
+`scripts/setup.mjs` does steps 1–3 by itself. By hand:
 
-> ⚠️ Supabase CAPTCHA (P1.3) also guards password sign-in. Enabling it turns this job red. Read "CAPTCHA" in [`powersync_keepalive.md`](powersync_keepalive.md) first.
+1. **Generate the key pair**: `node scripts/powersync_keepalive_keygen.mjs`. It prints a public JWKS and a private JWK and writes nothing to disk.
+2. **PowerSync dashboard** → the instance → **Client Auth**: keep **Use Supabase Auth** on, paste the public JWKS in the inline **JWKS** field, **Save and Deploy**.
+3. **Add the secret** `POWERSYNC_KEEPALIVE_JWK` (§6) = the private JWK, the single line. It goes nowhere else.
+4. **Run it once by hand**: Actions → *PowerSync keep-alive* → *Run workflow*. Both jobs must be green, and the connection must be visible in the PowerSync dashboard (BT-304).
+5. Turn on GitHub notifications for failed workflows: a red scheduled run emails whoever last edited the workflow's `cron:` line.
+
+The token's subject (`forkast-keepalive`) is not a UUID, so it can never match a device's `membership` row: it always gets zero buckets. Treat the private key like `SUPABASE_DB_URL`: with it, someone could read a household through PowerSync (runbook, "What a leak exposes").
 
 ---
 
@@ -511,7 +500,10 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 | After closing the gate, new browsers show "Errore di avvio" (*Startup error*) instead of the join screen | the deployed web build predates migration `00034` | deploy a current build, or reopen the gate until you do |
 | After closing the gate, the smoke set fails at SM-5 / SM-15 | its virgin profiles can't bootstrap on a closed instance, and the workflow could not open the gate (no `SUPABASE_DB_URL` secret) | set the `SUPABASE_DB_URL` secret so the run opens and restores the gate, or unset `FORKAST_URL` (§6) |
 | New devices can't start: anonymous sign-in refused | the sign-up hook errors, or "Allow new users to sign up" was turned off | check the hook (§2.6, BT-01/BT-305); keep the switch on (§2.3) |
-| The keep-alive turns red with `captcha_failed` | CAPTCHA was enabled on Supabase Auth | see "CAPTCHA" in `powersync_keepalive.md` |
+| The keep-alive turns red at `auth` (HTTP 401/403) | PowerSync's Client Auth lost the keep-alive's public key, or "Use Supabase Auth" was turned off | runbook, "When the job is red" |
+| New browsers fail with "La verifica anti-robot non è andata a buon fine" (*robot check failed*) | the Turnstile token expired (300 s) or the Supabase secret key doesn't match the widget's site key | tap the retry button; if it persists, re-check steps 1, 2 and 5 of §13 |
+| After turning CAPTCHA on, new devices fail to start with a generic error | the deployed build has no `TURNSTILE_SITE_KEY` | set the variable and deploy (§13, steps 2–3), or turn CAPTCHA off until you do |
+| After turning CAPTCHA on, the smoke set fails at SM-5 / SM-15 | its virgin profiles can't pass a real CAPTCHA | test against a staging instance with Turnstile's test keys (§13, step 4) |
 | PowerSync instance deprovisioned | 7 days with no connection or deploy | run *Deploy* by hand with the sync-config option ticked; devices re-sync once |
 | Supabase returns HTTP 540 | the project is paused | dashboard → **Resume project** |
 | You look for a log line in the browser console and it isn't there | `debugPrint` is silent in a `--release` web build | build with `--profile` to read the app's logs |
@@ -521,5 +513,30 @@ These are the failures that actually happened while building Forkast. `CLAUDE.md
 ## 12. What this guide does not cover
 
 - **Native apps.** The project ships as a PWA only; `android/` is an unpublished scaffold and there is no `ios/` project.
-- **CAPTCHA on anonymous sign-in** (P1.3): not done. With the bootstrap gate closed (§8) a stranger can no longer create households, but can still sign in anonymously and try pairing codes. See the warning at the top.
 - Local development and the test suites: `README.md` and `CLAUDE.md`, "Test infrastructure" and "Test RLS".
+
+---
+
+## 13. CAPTCHA on anonymous sign-in (recommended)
+
+Every device starts with an anonymous sign-in, and anonymous identities are free to mint. With the bootstrap gate closed (§8) a stranger can't create a household any more, but can still mint identities and try pairing codes, sidestepping the per-device throttle. CAPTCHA closes that: the **first** anonymous sign-in of a device needs a Cloudflare Turnstile token. A device that already has a session never sees it (token refresh is exempt). Design: `CLAUDE.md`, "CAPTCHA on anonymous sign-in".
+
+How it looks: a brand-new browser lands on `/captcha.html` ("Un attimo: controlliamo che tu non sia un robot"), Turnstile checks it (usually with no click), and the app starts. A pairing link (`?code=`) survives the detour.
+
+**The order matters.** A build with a site key asks for the check and sends the token; Supabase ignores the token while CAPTCHA is off. A build *without* a site key sends no token, and Supabase refuses it once CAPTCHA is on: **every new device would fail to start.**
+
+1. **Cloudflare dashboard → Turnstile → Add widget.** Name `forkast`, hostname = your Worker's host (`<name>.<subdomain>.workers.dev`, without `https://`), widget mode **Managed**. Copy the **site key** and the **secret key**.
+2. **GitHub → Settings → Secrets and variables → Actions → Variables** → `TURNSTILE_SITE_KEY` = the site key. A variable, not a secret: a site key is public by design.
+3. **Deploy** (push to `main`, or run *Deploy* by hand). Open the app in a private window: it must go through `/captcha.html` and start normally (BT-357). Your own devices are unaffected.
+4. **The smoke set** (§6): once step 5 is done, its virgin profiles can't pass a real CAPTCHA on this instance. Point `FORKAST_URL` at a staging instance whose Supabase uses Turnstile's **test** secret key `1x0000000000000000000000000000000AA` (the suite's fake widget sends Turnstile's dummy token, which only test keys accept), or leave `FORKAST_URL` unset.
+5. **Supabase → Authentication → Attack Protection → Enable Captcha protection** → provider **Turnstile by Cloudflare** → paste the **secret key** → Save.
+6. Check: a private window still starts (BT-357), and an anonymous sign-in without a token is refused (BT-358):
+   ```bash
+   curl -s -X POST "https://<ref>.supabase.co/auth/v1/signup" \
+     -H "apikey: <publishable key>" -H "content-type: application/json" -d '{}'
+   # → HTTP 400, "error_code":"captcha_failed"
+   ```
+
+**To turn it off:** step 5 in reverse (Supabase first, then you may clear the variable). The keep-alive (§7) doesn't care either way: it never signs in to Supabase.
+
+> ⚠️ Native builds (unpublished, §12) have no captcha page: with CAPTCHA on, their first sign-in is refused.

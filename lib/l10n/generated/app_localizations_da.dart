@@ -65,6 +65,13 @@ class AppLocalizationsDa extends AppLocalizations {
       'Der opstod en uventet fejl ved opstart. Tjek din forbindelse, og genstart appen.';
 
   @override
+  String get bootstrapCaptchaFailed =>
+      'Robottjekket mislykkedes eller udløb. Tag det igen for at fortsætte.';
+
+  @override
+  String get bootstrapCaptchaRetry => 'Tag tjekket igen';
+
+  @override
   String get settingsTitle => 'Indstillinger';
 
   @override

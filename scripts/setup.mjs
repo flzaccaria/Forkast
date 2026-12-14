@@ -16,9 +16,10 @@
 //              JWT signing keys, API keys, Session pooler URI, all migrations
 //              (`supabase db push`), anonymous sign-in + the before_user_created
 //              hook, max_wal_size, the powersync_role, a check of the table
-//              grants, the keep-alive user (no household)
+//              grants
 //   PowerSync  the instance (EU), database connection + Supabase auth + the
-//              sync config, deployed with the official CLI (`powersync deploy`)
+//              keep-alive's public key + the sync config, deployed with the
+//              official CLI (`powersync deploy`)
 //   Cloudflare your workers.dev subdomain, the Worker URL (APP_URL)
 //   GitHub     every Actions secret (`gh secret set`), then the first deploy:
 //              the app is built in CI, so you don't need Flutter on your machine
@@ -32,7 +33,7 @@
 // No dependencies: run it straight from a clone, no `npm install`.
 
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import {
   chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
@@ -49,7 +50,6 @@ const ANSWERS = join(ROOT, '.setup.local.json');
 export const SUPABASE_CLI = 'supabase@2.109.1';
 export const POWERSYNC_CLI = 'powersync@0.10.6';
 export const HOOK_URI = 'pg-functions://postgres/public/hook_before_user_created';
-export const KEEPALIVE_EMAIL = 'powersync-keepalive@forkast.invalid';
 // Deny-all on purpose (pairing, bootstrap gate): the only public tables the app
 // role must NOT be able to write (docs/DEPLOY.md §2.5, pgTAP Group 13).
 export const DENY_ALL_TABLES = ['bootstrap_gate', 'pairing_attempt', 'pairing_code'];
@@ -87,8 +87,31 @@ export function readNameRegion(yaml) {
   return { name: pick('name'), region: pick('region') };
 }
 
-/** The PowerSync service config: Supabase as source, Supabase Auth (JWKS) for clients. */
-export function serviceYaml({ name, region, ref }) {
+/**
+ * A fresh ES256 key pair for the PowerSync keep-alive (P1.3, 14/12/2026: it
+ * signs its own token instead of signing in to Supabase). Same shape as
+ * scripts/powersync_keepalive_keygen.mjs prints.
+ */
+export function keepaliveKeyPair(kid = `forkast-keepalive-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`) {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  return {
+    privateJwk: { ...privateKey.export({ format: 'jwk' }), kid, alg: 'ES256' },
+    publicJwk: { ...publicKey.export({ format: 'jwk' }), kid, alg: 'ES256', use: 'sig' },
+  };
+}
+
+/**
+ * The PowerSync service config: Supabase as source, Supabase Auth (JWKS) for
+ * clients, plus the keep-alive's own public key (inline JWKS) when given.
+ */
+export function serviceYaml({ name, region, ref, keepalivePublicJwk }) {
+  const { kty, crv, x, y, kid, alg } = keepalivePublicJwk ?? {};
+  const inline = keepalivePublicJwk
+    ? `  jwks:
+    keys:
+      - ${JSON.stringify({ kty, crv, x, y, kid, alg })}
+`
+    : '';
   return `_type: cloud
 name: ${JSON.stringify(name)}
 region: ${JSON.stringify(region)}
@@ -103,7 +126,7 @@ client_auth:
   supabase: true
   jwks_uri: https://${ref}.supabase.co/auth/v1/.well-known/jwks.json
   additional_audiences: [authenticated]
-`;
+${inline}`;
 }
 
 /** Worker URL: `<worker name in wrangler.toml>.<subdomain>.workers.dev`. */
@@ -307,16 +330,16 @@ async function supabase(a) {
   }
   a.supabaseUrl = `https://${a.ref}.supabase.co`;
 
-  // Keys: the publishable key ships in the app; the secret one stays on this
-  // machine (keep-alive user creation) and is never written to a GitHub secret.
+  // The publishable key ships in the app. No secret key is needed any more:
+  // it only served to create the keep-alive user, which signs its own token
+  // since P1.3 (14/12/2026).
   const keysPath = `/v1/projects/${a.ref}/api-keys`;
   let keys = pickApiKeys(await api.call('GET', `${keysPath}?reveal=true`));
   if (!keys.publishable) await api.call('POST', keysPath, { type: 'publishable', name: 'forkast_app' });
-  if (!keys.secret) await api.call('POST', keysPath, { type: 'secret', name: 'forkast_setup' });
   keys = pickApiKeys(await api.call('GET', `${keysPath}?reveal=true`));
-  if (!keys.publishable || !keys.secret) fail('Could not read or create the publishable/secret API keys.');
+  if (!keys.publishable) fail('Could not read or create the publishable API key.');
   a.publishableKey = keys.publishable;
-  ok('publishable and secret API keys');
+  ok('publishable API key');
 
   await asymmetricSigning(a, api);
 
@@ -334,8 +357,8 @@ async function supabase(a) {
 
   // Anonymous sign-in on (every device starts anonymous), sign-ups left on
   // (anonymous sign-in checks the same flag), and the hook that refuses every
-  // non-anonymous sign-up (migration 00028). Email stays on: the keep-alive
-  // identity signs in with a password.
+  // non-anonymous sign-up (migration 00028). The keep-alive no longer signs in
+  // to Supabase (P1.3), so nothing here needs the Email provider.
   await api.call('PATCH', `/v1/projects/${a.ref}/config/auth`, {
     external_anonymous_users_enabled: true,
     disable_signup: false,
@@ -362,8 +385,6 @@ async function supabase(a) {
   saveAnswers(a);
   await api.sql(powersyncRoleSql(a.powersyncDbPassword));
   ok('powersync_role (replication, read-only)');
-
-  await keepAliveUser(a, keys.secret, api);
 }
 
 async function chooseOrCreateProject(a, api) {
@@ -454,31 +475,6 @@ async function asymmetricSigning(a, api) {
   fail('JWKS still empty. Dashboard → Settings → JWT Keys: check the current key is ES256 (docs/DEPLOY.md §2.2), then re-run.');
 }
 
-async function keepAliveUser(a, secretKey, api) {
-  a.keepalivePassword ??= randomBytes(27).toString('base64url');
-  saveAnswers(a);
-  const headers = { apikey: secretKey };
-  const created = await http('POST', `${a.supabaseUrl}/auth/v1/admin/users`, {
-    headers, body: { email: KEEPALIVE_EMAIL, password: a.keepalivePassword, email_confirm: true },
-  });
-  if (!created.ok) {
-    // Already there (a re-run): make sure the password is the one we keep.
-    const [row] = await api.sql(`SELECT id FROM auth.users WHERE email = '${KEEPALIVE_EMAIL}';`);
-    if (!row) fail(`Could not create the keep-alive user: HTTP ${created.status} ${created.text.slice(0, 200)}`);
-    const upd = await http('PUT', `${a.supabaseUrl}/auth/v1/admin/users/${row.id}`, {
-      headers, body: { password: a.keepalivePassword, email_confirm: true },
-    });
-    if (!upd.ok) fail(`Could not update the keep-alive user: HTTP ${upd.status} ${upd.text.slice(0, 200)}`);
-  }
-  const [check] = await api.sql(`SELECT u.email_confirmed_at IS NOT NULL AS confirmed,
-    (SELECT count(*) FROM public.membership m WHERE m.device_id = u.id)::int AS memberships
-    FROM auth.users u WHERE u.email = '${KEEPALIVE_EMAIL}';`);
-  if (!check?.confirmed || check.memberships !== 0) {
-    fail(`The keep-alive user must be confirmed and in no household (got ${JSON.stringify(check)}).`);
-  }
-  ok(`keep-alive user ${KEEPALIVE_EMAIL} (confirmed, no household)`);
-}
-
 async function powersync(a) {
   step('PowerSync');
   await need(a, 'powersyncAdminToken', 'PowerSync personal access token', {
@@ -488,6 +484,14 @@ async function powersync(a) {
     PS_ADMIN_TOKEN: a.powersyncAdminToken,
     POWERSYNC_DATABASE_PASSWORD: a.powersyncDbPassword,
   };
+  // The keep-alive's key pair: private half → GitHub secret, public half →
+  // this instance's client auth. Kept across re-runs (.setup.local.json).
+  if (!a.keepaliveJwk) {
+    const pair = keepaliveKeyPair();
+    a.keepaliveJwk = JSON.stringify(pair.privateJwk);
+    a.keepalivePublicJwk = pair.publicJwk;
+    saveAnswers(a);
+  }
   const dir = mkdtempSync(join(tmpdir(), 'forkast-powersync-'));
   try {
     let name = 'forkast';
@@ -497,7 +501,7 @@ async function powersync(a) {
     }
     if (!a.powersyncInstanceId) {
       // Create it from a minimal service.yaml (name + region are fixed for life).
-      writeFileSync(join(dir, 'service.yaml'), serviceYaml({ name, region, ref: a.ref }));
+      writeFileSync(join(dir, 'service.yaml'), serviceYaml({ name, region, ref: a.ref, keepalivePublicJwk: a.keepalivePublicJwk }));
       npx([POWERSYNC_CLI, 'link', 'cloud', '--create', `--directory=${dir}`,
         `--project-id=${a.powersyncProjectId}`, `--org-id=${a.powersyncOrgId}`], { env, capture: true });
       const link = readFileSync(join(dir, 'cli.yaml'), 'utf8');
@@ -516,14 +520,14 @@ async function powersync(a) {
     a.powersyncUrl = `https://${a.powersyncInstanceId}.powersync.journeyapps.com`;
     saveAnswers(a);
     env.INSTANCE_ID = a.powersyncInstanceId;
-    writeFileSync(join(dir, 'service.yaml'), serviceYaml({ name, region, ref: a.ref }));
+    writeFileSync(join(dir, 'service.yaml'), serviceYaml({ name, region, ref: a.ref, keepalivePublicJwk: a.keepalivePublicJwk }));
     copyFileSync(join(ROOT, 'powersync', 'sync-rules.yaml'), join(dir, 'sync-config.yaml'));
     console.log(dim('  Deploying connection + auth + sync config (powersync deploy)…'));
     npx([POWERSYNC_CLI, 'deploy', `--directory=${dir}`, `--instance-id=${a.powersyncInstanceId}`], { env });
   } finally {
     rmSync(dir, { recursive: true, force: true }); // it held a password
   }
-  ok(`instance ${a.powersyncUrl}: Supabase connection, Supabase Auth, sync config`);
+  ok(`instance ${a.powersyncUrl}: Supabase connection, Supabase Auth + keep-alive key, sync config`);
 }
 
 /** Pick the PowerSync project (and an existing instance, if the user wants one). */
@@ -604,8 +608,7 @@ function secretsFor(a) {
     APP_URL: a.appUrl,
     CLOUDFLARE_API_TOKEN: a.cloudflareApiToken,
     CLOUDFLARE_ACCOUNT_ID: a.cloudflareAccountId,
-    POWERSYNC_KEEPALIVE_EMAIL: KEEPALIVE_EMAIL,
-    POWERSYNC_KEEPALIVE_PASSWORD: a.keepalivePassword,
+    POWERSYNC_KEEPALIVE_JWK: a.keepaliveJwk,
   };
 }
 

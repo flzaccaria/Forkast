@@ -21,6 +21,11 @@
   "bootstrapMissingConfig": "Configurazione mancante. Lancia con --dart-define per SUPABASE_URL, SUPABASE_ANON_KEY e POWERSYNC_URL.",
   "bootstrapError": "Errore di avvio",
   "bootstrapErrorGeneric": "Si è verificato un errore imprevisto all'avvio. Controlla la connessione e riavvia l'app.",
+  "bootstrapCaptchaFailed": "La verifica anti-robot non è andata a buon fine o è scaduta. Ripetila per continuare.",
+  "bootstrapCaptchaRetry": "Ripeti la verifica",
+  "@bootstrapCaptchaFailed": {
+    "description": "Startup error: Supabase refused the CAPTCHA token of the first anonymous sign-in (P1.3)."
+  },
 
   "settingsTitle": "Impostazioni",
   "settingsPlanning": "Pianificazione",

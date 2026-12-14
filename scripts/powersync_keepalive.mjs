@@ -22,18 +22,22 @@
 // export instant, with 2 minutes of margin. Don't shorten it to 5 minutes or
 // less "to save CI time": the run would again be invisible.
 //
-// Same auth path as the app (SupabaseConnector.fetchCredentials): a Supabase
-// session's access token handed to PowerSync as `Authorization: Token <jwt>`.
-// The only difference is how the session starts — a password sign-in for the
-// keep-alive user instead of the app's anonymous sign-in.
+// ⚠️ Auth: the job signs its OWN token (since 14/12/2026, P1.3). Turning on
+// Supabase's CAPTCHA protection also guards password sign-in, so the old
+// e-mail/password sign-in could no longer work, and no CI may hold
+// `service_role` to bypass it. Instead the job holds an ES256 private key
+// (secret POWERSYNC_KEEPALIVE_JWK); PowerSync knows the matching PUBLIC key,
+// added next to "Use Supabase Auth" in its Client Auth settings. The token's
+// `sub` is KEEPALIVE_SUBJECT, which is not a UUID and so can never equal a
+// device id: no `membership` row can match it. Supabase is not contacted at all.
+// Generate a key pair with scripts/powersync_keepalive_keygen.mjs.
 //
-// Read-only by construction. The whole conversation is three requests:
-//   1. POST {SUPABASE_URL}/auth/v1/token?grant_type=password   (sign in)
-//   2. POST {POWERSYNC_URL}/sync/stream                          (download only)
-//   3. POST {SUPABASE_URL}/auth/v1/logout?scope=local            (sign out)
-// No PostgREST, no RPC (never bootstrap_household / redeem_pairing_code), no
-// upload: the sync stream is the download half of the protocol, and this client
-// has no local database to upload from. The unit tests pin that list.
+// Read-only by construction. The whole conversation is ONE request:
+//   POST {POWERSYNC_URL}/sync/stream   (download only)
+// No Supabase, no PostgREST, no RPC (never bootstrap_household /
+// redeem_pairing_code), no upload: the sync stream is the download half of the
+// protocol, and this client has no local database to upload from. The unit
+// tests pin that list.
 //
 // Expected payload: ZERO buckets. Every Sync Stream in powersync/sync-rules.yaml
 // filters on `my_households` (`membership WHERE device_id = auth.user_id()`),
@@ -47,6 +51,7 @@
 // Secrets never reach the output: errors carry HTTP status + server message,
 // passed through redact(); tokens are never logged.
 
+import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -57,17 +62,27 @@ export const USER_AGENT = 'forkast-keepalive/1';
 const DEFAULT_TIMEOUT_MS = 60_000;
 /** How long the connection stays open, counted from the moment the stream opens. See the header. */
 export const DEFAULT_HOLD_MS = 7 * 60_000;
-const HTTP_TIMEOUT_MS = 20_000;
 
-const REQUIRED_ENV = [
-  'SUPABASE_URL',
-  'SUPABASE_ANON_KEY',
-  'POWERSYNC_URL',
-  'KEEPALIVE_EMAIL',
-  'KEEPALIVE_PASSWORD',
-];
+const REQUIRED_ENV = ['POWERSYNC_URL', 'KEEPALIVE_PRIVATE_JWK'];
 
-/** A failure with the stage it happened in: config, auth, connect, stream, protocol, payload, streams, timeout, signout. */
+/**
+ * The token's `sub`. Deliberately NOT a UUID: `membership.device_id` is a
+ * UUID, so the `my_households` filter of every Sync Stream can never match it.
+ * Don't make it configurable.
+ */
+export const KEEPALIVE_SUBJECT = 'forkast-keepalive';
+
+/**
+ * PowerSync accepts the audiences configured in its Client Auth; with "Use
+ * Supabase Auth" on, `authenticated` is one of them. Overridable with
+ * KEEPALIVE_AUDIENCE if the instance is configured otherwise.
+ */
+export const DEFAULT_AUDIENCE = 'authenticated';
+
+/** Token lifetime: the first-checkpoint timeout + the hold + margin, well under PowerSync's 60-minute advice. */
+export const TOKEN_LIFETIME_S = 15 * 60;
+
+/** A failure with the stage it happened in: config, auth, connect, stream, protocol, payload, streams, timeout. */
 export class KeepAliveError extends Error {
   constructor(stage, message) {
     super(message);
@@ -96,12 +111,16 @@ export function readConfig(env) {
   if (!Number.isFinite(holdMs) || holdMs < 0) {
     throw new KeepAliveError('config', 'KEEPALIVE_HOLD_MS must be a number of milliseconds >= 0');
   }
+  if (timeoutMs + holdMs >= TOKEN_LIFETIME_S * 1000) {
+    throw new KeepAliveError('config', 'KEEPALIVE_TIMEOUT_MS + KEEPALIVE_HOLD_MS must stay under the token lifetime (15 min)');
+  }
+  const audience = env.KEEPALIVE_AUDIENCE && String(env.KEEPALIVE_AUDIENCE).trim() ? String(env.KEEPALIVE_AUDIENCE).trim() : DEFAULT_AUDIENCE;
+  const rawJwk = String(env.KEEPALIVE_PRIVATE_JWK);
   return {
-    supabaseUrl: httpsBase(env.SUPABASE_URL, 'SUPABASE_URL'),
     powersyncUrl: httpsBase(env.POWERSYNC_URL, 'POWERSYNC_URL'),
-    anonKey: String(env.SUPABASE_ANON_KEY).trim(),
-    email: String(env.KEEPALIVE_EMAIL).trim(),
-    password: String(env.KEEPALIVE_PASSWORD),
+    ...parsePrivateJwk(rawJwk),
+    rawJwk,
+    audience,
     timeoutMs,
     holdMs,
   };
@@ -139,23 +158,12 @@ export function redact(text, { secrets = [], max = 300 } = {}) {
 }
 
 function secretsOf(cfg, accessToken) {
-  return [cfg.password, cfg.email, cfg.anonKey, accessToken].filter(Boolean);
+  return [cfg.rawJwk, accessToken].filter(Boolean);
 }
 
 // ---------------------------------------------------------------------------
 // HTTP helpers
 // ---------------------------------------------------------------------------
-
-async function request(fetchImpl, url, init, stage) {
-  try {
-    return await fetchImpl(url, { ...init, signal: init.signal ?? AbortSignal.timeout(HTTP_TIMEOUT_MS) });
-  } catch (e) {
-    if (e?.name === 'TimeoutError') {
-      throw new KeepAliveError(stage, `no response within ${HTTP_TIMEOUT_MS / 1000} s`);
-    }
-    throw new KeepAliveError(stage, `network error (${networkCode(e)})`);
-  }
-}
 
 // The cause message can contain the host name; the code (ENOTFOUND,
 // ECONNRESET, ...) is what matters and is safe to print.
@@ -171,75 +179,52 @@ async function safeText(res) {
   }
 }
 
-// GoTrue speaks two error dialects: {error_code, msg} and {error, error_description}.
-const AUTH_HINTS = {
-  invalid_credentials: 'check the POWERSYNC_KEEPALIVE_EMAIL / POWERSYNC_KEEPALIVE_PASSWORD secrets, and that the user still exists',
-  invalid_grant: 'check the POWERSYNC_KEEPALIVE_EMAIL / POWERSYNC_KEEPALIVE_PASSWORD secrets, and that the user still exists',
-  email_provider_disabled: 'the Email provider is off in Supabase Auth — see docs/DEPLOY.md, section 7',
-  email_not_confirmed: 'the user was created without "Auto Confirm User" — confirm it in the dashboard',
-  captcha_failed: 'CAPTCHA is on (P1.3): password sign-in now needs a captcha token — see docs/powersync_keepalive.md',
-  over_request_rate_limit: 'Supabase rate limit — retry later with a manual run',
-};
-
-function describeAuthError(text, secrets) {
-  let body = null;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // not JSON: fall through to the raw text
-  }
-  if (!body || typeof body !== 'object') return redact(text, { secrets });
-  const code = body.error_code ?? body.error ?? '';
-  const message = body.msg ?? body.error_description ?? body.message ?? '';
-  const hint = AUTH_HINTS[code];
-  return redact(`${code}${code && message ? ': ' : ''}${message}${hint ? ` — ${hint}` : ''}`, { secrets });
-}
-
 // ---------------------------------------------------------------------------
-// Auth (same token PowerSync receives from the app)
+// The job's own token
 // ---------------------------------------------------------------------------
 
-export async function signIn(cfg, fetchImpl = fetch) {
-  const res = await request(
-    fetchImpl,
-    `${cfg.supabaseUrl}/auth/v1/token?grant_type=password`,
-    {
-      method: 'POST',
-      // `apikey` only: it works for both the legacy anon JWT and an
-      // sb_publishable_ key, which must not travel as a Bearer token.
-      headers: { apikey: cfg.anonKey, 'content-type': 'application/json' },
-      body: JSON.stringify({ email: cfg.email, password: cfg.password }),
-    },
-    'auth',
-  );
-  const text = await safeText(res);
-  if (!res.ok) {
-    throw new KeepAliveError('auth', `sign-in refused: HTTP ${res.status} ${describeAuthError(text, secretsOf(cfg))}`);
-  }
-  let body;
+/**
+ * Reads the private key from the secret: an EC P-256 private JWK with a `kid`
+ * (scripts/powersync_keepalive_keygen.mjs prints one). Never echoes it.
+ */
+export function parsePrivateJwk(raw) {
+  let jwk;
   try {
-    body = JSON.parse(text);
+    jwk = JSON.parse(raw);
   } catch {
-    throw new KeepAliveError('auth', 'sign-in answered with a body that is not JSON');
+    throw new KeepAliveError('config', 'KEEPALIVE_PRIVATE_JWK is not JSON — paste the private JWK printed by scripts/powersync_keepalive_keygen.mjs');
   }
-  if (typeof body?.access_token !== 'string' || body.access_token === '') {
-    throw new KeepAliveError('auth', 'sign-in answered without an access_token');
+  if (!jwk || typeof jwk !== 'object' || jwk.kty !== 'EC' || jwk.crv !== 'P-256' || typeof jwk.d !== 'string') {
+    throw new KeepAliveError('config', 'KEEPALIVE_PRIVATE_JWK must be an EC P-256 PRIVATE key (kty EC, crv P-256, with d)');
   }
-  return { accessToken: body.access_token, userId: typeof body.user?.id === 'string' ? body.user.id : '' };
+  if (typeof jwk.kid !== 'string' || jwk.kid.trim() === '') {
+    throw new KeepAliveError('config', 'KEEPALIVE_PRIVATE_JWK has no kid: PowerSync picks the public key by kid');
+  }
+  let privateKey;
+  try {
+    privateKey = createPrivateKey({ key: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d }, format: 'jwk' });
+  } catch {
+    throw new KeepAliveError('config', 'KEEPALIVE_PRIVATE_JWK is not a valid EC private key');
+  }
+  return { kid: jwk.kid, privateKey };
 }
 
-/** Revokes this run's session (its refresh token), so sessions don't pile up. */
-export async function signOut(cfg, accessToken, fetchImpl = fetch) {
-  const res = await request(
-    fetchImpl,
-    `${cfg.supabaseUrl}/auth/v1/logout?scope=local`,
-    { method: 'POST', headers: { apikey: cfg.anonKey, authorization: `Bearer ${accessToken}` } },
-    'signout',
-  );
-  const text = await safeText(res);
-  if (!res.ok) {
-    throw new KeepAliveError('signout', `sign-out refused: HTTP ${res.status} ${describeAuthError(text, secretsOf(cfg, accessToken))}`);
-  }
+function base64url(input) {
+  return Buffer.from(input).toString('base64url');
+}
+
+/**
+ * Signs a short-lived ES256 token for PowerSync: `sub` = KEEPALIVE_SUBJECT,
+ * `aud` = cfg.audience, `iat`/`exp` (PowerSync requires both, at most 24 h
+ * apart), header `kid` = the key's kid. No network.
+ */
+export function mintToken(cfg, { now = Date.now() } = {}) {
+  const iat = Math.floor(now / 1000);
+  const header = { alg: 'ES256', typ: 'JWT', kid: cfg.kid };
+  const payload = { sub: KEEPALIVE_SUBJECT, aud: cfg.audience, iat, exp: iat + TOKEN_LIFETIME_S, jti: randomUUID() };
+  const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
+  const signature = sign('sha256', Buffer.from(signingInput), { key: cfg.privateKey, dsaEncoding: 'ieee-p1363' });
+  return `${signingInput}.${signature.toString('base64url')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -409,8 +394,12 @@ export async function syncAndHold(cfg, accessToken, fetchImpl = fetch, { onFirst
     }
 
     if (!res.ok) {
-      const stage = res.status === 401 || res.status === 403 ? 'auth' : 'connect';
-      throw new KeepAliveError(stage, `PowerSync refused the connection: HTTP ${res.status} ${redact(await safeText(res), { secrets })}`);
+      const auth = res.status === 401 || res.status === 403;
+      throw new KeepAliveError(
+        auth ? 'auth' : 'connect',
+        `PowerSync refused the connection: HTTP ${res.status} ${redact(await safeText(res), { secrets })}` +
+          (auth ? ' — does PowerSync Client Auth hold the public key for this kid, with this audience? (docs/powersync_keepalive.md)' : ''),
+      );
     }
     const type = res.headers.get('content-type') ?? '';
     if (!type.includes('ndjson')) {
@@ -463,34 +452,25 @@ export async function syncAndHold(cfg, accessToken, fetchImpl = fetch, { onFirst
 // Orchestration
 // ---------------------------------------------------------------------------
 
-function shortId(id) {
-  return id ? `${id.slice(0, 8)}…` : 'unknown';
-}
-
 function streamList(names) {
   return names.length > 0 ? `default streams: ${names.join(', ')}` : 'no Sync Streams listed (legacy Sync Rules?)';
 }
 
 /**
- * Sign in → first checkpoint → hold → sign out. Sign-out runs whenever sign-in
- * succeeded, even after a sync failure. Returns every failure, in order; an
- * empty list means success.
+ * Own token → first checkpoint → hold → disconnect. Returns every failure, in
+ * order; an empty list means success.
  */
-export async function run({ env = process.env, fetchImpl = fetch, log = console.log } = {}) {
-  const failures = [];
+export async function run({ env = process.env, fetchImpl = fetch, log = console.log, now = Date.now } = {}) {
   let cfg;
   try {
     cfg = readConfig(env);
   } catch (e) {
     return { failures: [e], result: null };
   }
-
-  let session = null;
-  let result = null;
   try {
-    session = await signIn(cfg, fetchImpl);
-    log(`signed in as the keep-alive identity (user ${shortId(session.userId)})`);
-    result = await syncAndHold(cfg, session.accessToken, fetchImpl, {
+    const token = mintToken(cfg, { now: now() });
+    log(`signed a ${TOKEN_LIFETIME_S / 60}-minute token for "${KEEPALIVE_SUBJECT}" (kid ${redact(cfg.kid, { max: 40 })}, aud ${redact(cfg.audience, { max: 40 })})`);
+    const result = await syncAndHold(cfg, token, fetchImpl, {
       onFirstCheckpoint: (r) =>
         log(
           `first checkpoint complete in ${r.firstCheckpointMs} ms: 0 buckets, 0 rows (${r.lines} sync lines); ${streamList(r.streams)}` +
@@ -498,19 +478,10 @@ export async function run({ env = process.env, fetchImpl = fetch, log = console.
         ),
     });
     log(`disconnected after ${Math.round(result.heldMs / 1000)} s (${result.lines} sync lines, ${result.keepalives} keepalives)`);
+    return { failures: [], result };
   } catch (e) {
-    failures.push(e);
+    return { failures: [e], result: null };
   }
-
-  if (session) {
-    try {
-      await signOut(cfg, session.accessToken, fetchImpl);
-      log('signed out');
-    } catch (e) {
-      failures.push(e);
-    }
-  }
-  return { failures, result };
 }
 
 export function describeFailure(e) {

@@ -65,6 +65,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'An unexpected error occurred at startup. Check your connection and restart the app.';
 
   @override
+  String get bootstrapCaptchaFailed =>
+      'The robot check failed or expired. Take it again to continue.';
+
+  @override
+  String get bootstrapCaptchaRetry => 'Take the check again';
+
+  @override
   String get settingsTitle => 'Settings';
 
   @override

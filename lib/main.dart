@@ -380,8 +380,12 @@ class _BootstrapErrorScreen extends StatelessWidget {
     // BootstrapException carries a message written for the user; anything else
     // is unexpected and must not leak internals in release (P3.1). Raw error
     // text + stack trace are shown only in debug builds.
-    final userMessage =
-        error is BootstrapException ? error.toString() : l.bootstrapErrorGeneric;
+    final captchaFailed = error is CaptchaFailedException;
+    final userMessage = captchaFailed
+        ? l.bootstrapCaptchaFailed
+        : error is BootstrapException
+            ? error.toString()
+            : l.bootstrapErrorGeneric;
     return Scaffold(
       appBar: AppBar(title: Text(l.bootstrapError)),
       body: SingleChildScrollView(
@@ -393,6 +397,15 @@ class _BootstrapErrorScreen extends StatelessWidget {
               userMessage,
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
+            if (captchaFailed) ...[
+              const SizedBox(height: 16),
+              // The token is single-use and expires after 300 s: only a new
+              // check can help, a reload alone would come back here.
+              FilledButton(
+                onPressed: restartCaptcha,
+                child: Text(l.bootstrapCaptchaRetry),
+              ),
+            ],
             if (kDebugMode) ...[
               const SizedBox(height: 16),
               SelectableText(

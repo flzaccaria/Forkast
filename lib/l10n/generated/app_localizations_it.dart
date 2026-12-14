@@ -65,6 +65,13 @@ class AppLocalizationsIt extends AppLocalizations {
       'Si è verificato un errore imprevisto all\'avvio. Controlla la connessione e riavvia l\'app.';
 
   @override
+  String get bootstrapCaptchaFailed =>
+      'La verifica anti-robot non è andata a buon fine o è scaduta. Ripetila per continuare.';
+
+  @override
+  String get bootstrapCaptchaRetry => 'Ripeti la verifica';
+
+  @override
   String get settingsTitle => 'Impostazioni';
 
   @override

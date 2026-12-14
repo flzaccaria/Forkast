@@ -21,6 +21,8 @@
   "bootstrapMissingConfig": "Manglende konfiguration. Start med --dart-define for SUPABASE_URL, SUPABASE_ANON_KEY og POWERSYNC_URL.",
   "bootstrapError": "Opstartsfejl",
   "bootstrapErrorGeneric": "Der opstod en uventet fejl ved opstart. Tjek din forbindelse, og genstart appen.",
+  "bootstrapCaptchaFailed": "Robottjekket mislykkedes eller udløb. Tag det igen for at fortsætte.",
+  "bootstrapCaptchaRetry": "Tag tjekket igen",
 
   "settingsTitle": "Indstillinger",
   "settingsPlanning": "Planlægning",

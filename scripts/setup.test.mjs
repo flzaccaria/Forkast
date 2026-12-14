@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import {
   badGrants, DENY_ALL_TABLES, GATE_SQL, parseGitHubRemote, pickApiKeys, pickPooler,
-  powersyncProjects, powersyncRoleSql, readNameRegion, serviceYaml, sessionPoolerUrl,
+  keepaliveKeyPair, powersyncProjects, powersyncRoleSql, readNameRegion, serviceYaml, sessionPoolerUrl,
   signingPlan, workerUrl,
 } from './setup.mjs';
 
@@ -42,6 +42,19 @@ test('service.yaml keeps the pulled name/region and never inlines the password',
   assert.match(y, /secret: !env POWERSYNC_DATABASE_PASSWORD/);
   assert.match(y, /jwks_uri: https:\/\/abcd\.supabase\.co\/auth\/v1\/\.well-known\/jwks\.json/);
   assert.match(y, /supabase: true/);
+  assert.doesNotMatch(y, /jwks:/, 'no inline key unless one is given');
+});
+
+test('service.yaml carries the keep-alive PUBLIC key inline, never the private half', () => {
+  const { privateJwk, publicJwk } = keepaliveKeyPair('forkast-keepalive-test');
+  assert.equal(privateJwk.kid, 'forkast-keepalive-test');
+  assert.equal(typeof privateJwk.d, 'string');
+  assert.equal(publicJwk.d, undefined);
+  const y = serviceYaml({ name: 'n', region: 'eu', ref: 'abcd', keepalivePublicJwk: { ...publicJwk, d: 'leak?' } });
+  assert.match(y, /jwks_uri: https:\/\/abcd\.supabase\.co/);
+  assert.match(y, /\n {2}jwks:\n {4}keys:\n {6}- \{"kty":"EC","crv":"P-256"/);
+  assert.match(y, /"kid":"forkast-keepalive-test","alg":"ES256"/);
+  assert.doesNotMatch(y, /leak\?|"d"/);
 });
 
 test('worker URL from wrangler.toml name + workers.dev subdomain', () => {
