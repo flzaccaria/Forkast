@@ -287,7 +287,28 @@ export async function openApp(
     logs.push(`pageerror: ${(e as Error)?.stack ?? String(e)}`),
   );
 
+  // Un profilo vergine fa il primo sign-in anonimo, e con una build che ha
+  // TURNSTILE_SITE_KEY ci arriva passando da /captcha.html: l'app carica,
+  // naviga alla pagina del captcha e ricarica. Tutto ciò che si fa sulla prima
+  // pagina (attivare la semantica, per esempio) sparisce con la navigazione:
+  // primo smoke su staging, 14/12/2026, SM-12 non trovava il tab Piano. Quindi
+  // si ritorna solo dopo il sign-in, che avviene sull'ultima pagina.
+  const signIn = new Promise<void>((resolve) => {
+    const onResponse = (r: { url(): string }) => {
+      if (/\/auth\/v1\/signup/.test(r.url())) {
+        context.off('response', onResponse);
+        resolve();
+      }
+    };
+    context.on('response', onResponse);
+  });
+
   const res = await page.goto(APP_URL, { waitUntil: 'load', timeout: 90_000 });
+  const firmato = await Promise.race([
+    signIn.then(() => true),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 90_000)),
+  ]);
+  if (!firmato) logs.push('[openApp] nessun /auth/v1/signup entro 90 s dal caricamento');
 
   const doc: Rec | undefined = res
     ? {
