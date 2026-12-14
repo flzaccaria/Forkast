@@ -516,7 +516,8 @@ async function asymmetricSigning(a, api) {
     ok('rotated to an ES256 JWT signing key');
   }
   if (a.createdProject) {
-    await api.call('PUT', `/v1/projects/${a.ref}/api-keys/legacy?enabled=false`, undefined, { allow: [404] });
+    // 422 = "already disabled": a re-run after a later step failed.
+    await api.call('PUT', `/v1/projects/${a.ref}/api-keys/legacy?enabled=false`, undefined, { allow: [404, 422] });
     for (const k of keys.filter((k) => k.algorithm === 'HS256' && k.status === 'previously_used')) {
       await api.call('PATCH', `${base}/${k.id}`, { status: 'revoked' }, { allow: [400, 404] });
     }
