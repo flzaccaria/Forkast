@@ -416,10 +416,19 @@ export async function syncAndHold(cfg, accessToken, fetchImpl = fetch, { onFirst
           onFirstCheckpoint(result());
           const remaining = cfg.holdMs - (Date.now() - started);
           if (remaining <= 0) break;
-          holdTimer = setTimeout(() => {
+          // Node timers can fire ~1 ms early against Date.now() (seen on a CI
+          // runner: "held 119 ms" for a 120 ms hold), so re-arm until the
+          // hold has really elapsed: the hold is the whole point of the run.
+          const endHold = () => {
+            const left = cfg.holdMs - (Date.now() - started);
+            if (left > 0) {
+              holdTimer = setTimeout(endHold, left);
+              return;
+            }
             held = true;
             controller.abort(); // the planned disconnect, once the hold is over
-          }, remaining);
+          };
+          holdTimer = setTimeout(endHold, remaining);
         }
       }
     } catch (e) {
