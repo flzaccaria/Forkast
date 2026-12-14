@@ -5,8 +5,9 @@ name: PowerSync keep-alive
 # deactivated, and bringing it back means a redeploy that reprocesses
 # everything and re-syncs every device (~30k rows with the recipe batches).
 # Family use keeps it alive; a holiday doesn't. This job is a REAL PowerSync
-# client: it signs in as a dedicated identity that belongs to no household,
-# opens the sync stream, waits for the first checkpoint (zero buckets, zero
+# client: it signs its own short-lived token for an identity that belongs to
+# no household (no Supabase sign-in since 14/12/2026: CAPTCHA, P1.3, guards
+# password sign-in too), opens the sync stream, waits for the first checkpoint (zero buckets, zero
 # rows), KEEPS THE CONNECTION OPEN for 7 minutes and disconnects. Read-only,
 # never bootstraps, never pairs.
 #
@@ -25,9 +26,10 @@ name: PowerSync keep-alive
 # docs/powersync_keepalive.md. One-off setup: docs/DEPLOY.md, section 7.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
-#   SUPABASE_URL, SUPABASE_ANON_KEY, POWERSYNC_URL — already used by deploy.yml
-#   POWERSYNC_KEEPALIVE_EMAIL, POWERSYNC_KEEPALIVE_PASSWORD — the keep-alive
-#     user, created by an admin in the Supabase dashboard (docs/DEPLOY.md §7)
+#   POWERSYNC_URL — already used by deploy.yml
+#   POWERSYNC_KEEPALIVE_JWK — the PRIVATE signing key (EC P-256 JWK with a
+#     kid), from scripts/powersync_keepalive_keygen.mjs; its public half is in
+#     PowerSync → Client Auth (docs/DEPLOY.md §7)
 #
 # ⚠️ Scheduled workflows run only on the default branch, and GitHub can delay
 # or drop a scheduled run under load (worst at the top of the hour, hence :17;
@@ -87,8 +89,7 @@ jobs:
     # changing the script, dispatch it by hand to see it live.
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    # The script gives up after 20 s per auth call and 60 s for the first
-    # checkpoint, then holds the connection for 7 minutes (DEFAULT_HOLD_MS);
+    # The script gives up after 60 s for the first checkpoint, then holds the connection for 7 minutes (DEFAULT_HOLD_MS);
     # this is only the outer bound.
     timeout-minutes: 12
     permissions:
@@ -101,9 +102,6 @@ jobs:
       # Zero dependencies: no npm install, nothing to resolve or cache.
       - name: Connect to PowerSync as the no-household identity
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           POWERSYNC_URL: ${{ secrets.POWERSYNC_URL }}
-          KEEPALIVE_EMAIL: ${{ secrets.POWERSYNC_KEEPALIVE_EMAIL }}
-          KEEPALIVE_PASSWORD: ${{ secrets.POWERSYNC_KEEPALIVE_PASSWORD }}
+          KEEPALIVE_PRIVATE_JWK: ${{ secrets.POWERSYNC_KEEPALIVE_JWK }}
         run: node scripts/powersync_keepalive.mjs

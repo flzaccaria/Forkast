@@ -159,6 +159,22 @@ export interface Session {
   bootstrapRespinti: number;
 }
 
+const RE_TURNSTILE_API = /^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/;
+
+/** Turnstile finto: stessa API usata da web/captcha.js (render esplicito + onload). */
+const TURNSTILE_FINTO = `
+window.turnstile = {
+  render: function (_el, opts) {
+    setTimeout(function () { opts.callback('XXXX.DUMMY.TOKEN.XXXX'); }, 0);
+    return 'finto';
+  },
+  reset: function () {},
+};
+setTimeout(function () {
+  if (typeof window.forkastTurnstileReady === 'function') window.forkastTurnstileReady();
+}, 0);
+`;
+
 export interface OpenAppOptions {
   /**
    * Simula il gate di bootstrap CHIUSO (migrazione 00034) solo per questo
@@ -227,6 +243,22 @@ export async function openApp(
       });
     });
   }
+
+  // Verifica anti-robot (P1.3, 14/12/2026). Un profilo vergine con una build
+  // che ha TURNSTILE_SITE_KEY va prima su /captcha.html: il Turnstile vero non
+  // passa in un Chromium automatizzato. Lo sostituiamo con uno finto che
+  // consegna subito il token fittizio di Cloudflare (XXXX.DUMMY.TOKEN.XXXX).
+  // Lo accettano solo: Supabase con il CAPTCHA SPENTO (ignora il token) e un
+  // progetto di staging con la chiave segreta DI TEST di Turnstile. Con il
+  // CAPTCHA acceso su prod il bootstrap fallisce, in modo esplicito: è voluto
+  // (vedi "CAPTCHA on anonymous sign-in" in CLAUDE.md, la scelta sullo staging).
+  await context.route(RE_TURNSTILE_API, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/javascript; charset=utf-8',
+      body: TURNSTILE_FINTO,
+    }),
+  );
 
   // Prima del primo byte, come i listener qui sotto: l'import parte pochi
   // secondi dopo il boot e la prima richiesta del CSV non deve sfuggire.

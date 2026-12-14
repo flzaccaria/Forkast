@@ -3,15 +3,20 @@
 // (Also the first job of .github/workflows/powersync-keepalive.yml.)
 
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { describe, it } from 'node:test';
 
 import {
   CLIENT_ID,
+  DEFAULT_AUDIENCE,
   DEFAULT_HOLD_MS,
+  KEEPALIVE_SUBJECT,
   KeepAliveError,
+  TOKEN_LIFETIME_S,
   USER_AGENT,
   createCheckpointWatcher,
   describeFailure,
+  mintToken,
   ndjson,
   readConfig,
   redact,
@@ -19,17 +24,16 @@ import {
   syncAndHold,
 } from './powersync_keepalive.mjs';
 
+// A throwaway key pair, made per test run: nothing real is ever in this file.
+const { privateKey: TEST_PRIVATE, publicKey: TEST_PUBLIC } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const PRIVATE_JWK = { ...TEST_PRIVATE.export({ format: 'jwk' }), kid: 'forkast-keepalive-test' };
 const ENV = {
-  SUPABASE_URL: 'https://proj.supabase.co/',
-  SUPABASE_ANON_KEY: 'sb_publishable_abcDEF123',
-  POWERSYNC_URL: 'https://inst.powersync.journeyapps.com',
-  KEEPALIVE_EMAIL: 'keepalive@forkast.invalid',
-  KEEPALIVE_PASSWORD: 'correct-horse-battery-staple',
+  POWERSYNC_URL: 'https://inst.powersync.journeyapps.com/',
+  KEEPALIVE_PRIVATE_JWK: JSON.stringify(PRIVATE_JWK),
 };
 /** The same, without the hold: the old behaviour, for tests that don't exercise it. */
 const FAST_ENV = { ...ENV, KEEPALIVE_HOLD_MS: '0' };
 const TOKEN = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl';
-const USER_ID = '7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f';
 const HOUSEHOLD = '10000000-0000-0000-0000-000000000001';
 
 const enc = new TextEncoder();
@@ -72,19 +76,13 @@ const EMPTY_CHECKPOINT = [
 ];
 
 /** Fake fetch routing by path; records every call. */
-function fakeServer({ token, sync, logout } = {}) {
+function fakeServer({ sync } = {}) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
     calls.push({ url: u, init });
-    if (u.pathname === '/auth/v1/token') {
-      return token ? token(init) : Response.json({ access_token: TOKEN, user: { id: USER_ID } });
-    }
     if (u.pathname === '/sync/stream') {
       return sync ? sync(init) : streamResponse(EMPTY_CHECKPOINT, { hang: true, signal: init.signal });
-    }
-    if (u.pathname === '/auth/v1/logout') {
-      return logout ? logout(init) : new Response(null, { status: 204 });
     }
     throw new Error(`unexpected request to ${u.pathname}`);
   };
@@ -102,12 +100,14 @@ async function* chunks(...parts) {
 }
 
 describe('readConfig', () => {
-  it('normalizes the URLs and defaults the timeout and the hold', () => {
+  it('normalizes the URL and defaults the timeout, the hold and the audience', () => {
     const cfg = readConfig(ENV);
-    assert.equal(cfg.supabaseUrl, 'https://proj.supabase.co');
     assert.equal(cfg.powersyncUrl, 'https://inst.powersync.journeyapps.com');
     assert.equal(cfg.timeoutMs, 60_000);
     assert.equal(cfg.holdMs, DEFAULT_HOLD_MS);
+    assert.equal(cfg.audience, DEFAULT_AUDIENCE);
+    assert.equal(cfg.kid, 'forkast-keepalive-test');
+    assert.equal(readConfig({ ...ENV, KEEPALIVE_AUDIENCE: ' https://inst ' }).audience, 'https://inst');
   });
 
   it('holds longer than PowerSync\'s 5-minute metric export interval', () => {
@@ -124,20 +124,70 @@ describe('readConfig', () => {
     }
   });
 
+  it('refuses a hold that would outlive the token', () => {
+    assert.throws(
+      () => readConfig({ ...ENV, KEEPALIVE_HOLD_MS: String(TOKEN_LIFETIME_S * 1000) }),
+      (e) => e.stage === 'config' && /token lifetime/.test(e.message),
+    );
+  });
+
   it('names the missing variables without printing any value', () => {
     assert.throws(
-      () => readConfig({ ...ENV, KEEPALIVE_PASSWORD: '', POWERSYNC_URL: '  ' }),
+      () => readConfig({ ...ENV, KEEPALIVE_PRIVATE_JWK: '', POWERSYNC_URL: '  ' }),
       (e) =>
         e instanceof KeepAliveError &&
         e.stage === 'config' &&
-        /KEEPALIVE_PASSWORD/.test(e.message) &&
-        /POWERSYNC_URL/.test(e.message) &&
-        !/proj\.supabase|keepalive@/.test(e.message),
+        /KEEPALIVE_PRIVATE_JWK/.test(e.message) &&
+        /POWERSYNC_URL/.test(e.message),
     );
   });
 
   it('refuses a non-https endpoint', () => {
-    assert.throws(() => readConfig({ ...ENV, SUPABASE_URL: 'http://proj.supabase.co' }), /must be an https URL/);
+    assert.throws(() => readConfig({ ...ENV, POWERSYNC_URL: 'http://inst.powersync.journeyapps.com' }), /must be an https URL/);
+  });
+
+  it('refuses a key that is not an EC P-256 private JWK with a kid, without echoing it', () => {
+    const { d, ...publicOnly } = PRIVATE_JWK;
+    const { kid, ...noKid } = PRIVATE_JWK;
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' });
+    for (const [raw, why] of [
+      ['not json', /not JSON/],
+      [JSON.stringify(publicOnly), /PRIVATE key/],
+      [JSON.stringify({ ...rsa, kid: 'k' }), /EC P-256/],
+      [JSON.stringify(noKid), /no kid/],
+      [JSON.stringify({ ...PRIVATE_JWK, x: 'AAAA' }), /not a valid EC private key/],
+    ]) {
+      assert.throws(
+        () => readConfig({ ...ENV, KEEPALIVE_PRIVATE_JWK: raw }),
+        (e) => e.stage === 'config' && why.test(e.message) && !e.message.includes(PRIVATE_JWK.d),
+      );
+    }
+  });
+});
+
+describe('mintToken', () => {
+  it('signs an ES256 token PowerSync can verify: kid, sub, aud, iat/exp', () => {
+    const cfg = readConfig(ENV);
+    const now = Date.UTC(2026, 11, 14, 4, 17);
+    const token = mintToken(cfg, { now });
+    const [h, p, sig] = token.split('.');
+    const header = JSON.parse(Buffer.from(h, 'base64url'));
+    const payload = JSON.parse(Buffer.from(p, 'base64url'));
+    assert.deepEqual(header, { alg: 'ES256', typ: 'JWT', kid: 'forkast-keepalive-test' });
+    assert.equal(payload.sub, KEEPALIVE_SUBJECT);
+    assert.equal(payload.aud, DEFAULT_AUDIENCE);
+    assert.equal(payload.iat, now / 1000);
+    assert.equal(payload.exp - payload.iat, TOKEN_LIFETIME_S);
+    // PowerSync: iat and exp at most 24 h apart, and it advises <= 60 minutes.
+    assert.ok(TOKEN_LIFETIME_S <= 60 * 60);
+    assert.ok(
+      verify('sha256', Buffer.from(`${h}.${p}`), { key: TEST_PUBLIC, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')),
+      'the signature verifies with the public key',
+    );
+  });
+
+  it('uses a subject that can never be a device id (membership.device_id is a UUID)', () => {
+    assert.doesNotMatch(KEEPALIVE_SUBJECT, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
   });
 });
 
@@ -390,59 +440,43 @@ describe('syncAndHold', () => {
 describe('run', () => {
   const quiet = () => {};
 
-  it('makes exactly three requests — sign in, sync stream, sign out — and nothing else', async () => {
+  it('makes exactly ONE request — the sync stream, with its own token — and nothing else', async () => {
     const { fetchImpl, calls } = fakeServer();
     const logs = [];
     const { failures, result } = await run({ env: FAST_ENV, fetchImpl, log: (m) => logs.push(m) });
     assert.deepEqual(failures, []);
     assert.equal(result.lines, 2);
-    // Read-only by construction: no PostgREST table, no /rpc (never
+    // Read-only by construction: no Supabase at all (no sign-in, so the
+    // CAPTCHA of P1.3 cannot affect it), no PostgREST table, no /rpc (never
     // bootstrap_household or redeem_pairing_code), no upload endpoint.
     assert.deepEqual(
-      calls.map((c) => `${c.init.method} ${c.url.pathname}${c.url.search}`),
-      ['POST /auth/v1/token?grant_type=password', 'POST /sync/stream', 'POST /auth/v1/logout?scope=local'],
+      calls.map((c) => `${c.init.method} ${c.url.host}${c.url.pathname}`),
+      ['POST inst.powersync.journeyapps.com/sync/stream'],
     );
-    assert.deepEqual(JSON.parse(calls[0].init.body), { email: ENV.KEEPALIVE_EMAIL, password: ENV.KEEPALIVE_PASSWORD });
-    assert.equal(calls[2].init.headers.authorization, `Bearer ${TOKEN}`);
+    const token = calls[0].init.headers.authorization.replace(/^Token /, '');
+    assert.equal(JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).sub, KEEPALIVE_SUBJECT);
     const out = logs.join('\n');
-    assert.doesNotMatch(out, /eyJ|correct-horse|keepalive@|7f1c2d3e-4a5b/);
-    assert.match(out, /user 7f1c2d3e…/);
+    assert.doesNotMatch(out, /eyJ/);
+    assert.ok(!out.includes(PRIVATE_JWK.d));
+    assert.match(out, /kid forkast-keepalive-test/);
   });
 
-  it('still signs out when the sync fails, and reports the sync failure first', async () => {
-    const { fetchImpl, calls } = fakeServer({ sync: () => new Response('boom', { status: 503 }) });
+  it('reports a sync failure', async () => {
+    const { fetchImpl } = fakeServer({ sync: () => new Response('boom', { status: 503 }) });
     const { failures } = await run({ env: FAST_ENV, fetchImpl, log: quiet });
-    assert.equal(failures.length, 1);
-    assert.equal(failures[0].stage, 'connect');
-    assert.equal(calls.at(-1).url.pathname, '/auth/v1/logout');
+    assert.deepEqual(failures.map((f) => f.stage), ['connect']);
   });
 
-  it('reports a sign-out failure even after a successful sync', async () => {
-    const { fetchImpl } = fakeServer({ logout: () => new Response('{"msg":"nope"}', { status: 500 }) });
+  it('points at the PowerSync Client Auth setup when the token is refused', async () => {
+    const { fetchImpl } = fakeServer({ sync: () => new Response('PSYNC_S2101 Could not find an appropriate key', { status: 401 }) });
     const { failures } = await run({ env: FAST_ENV, fetchImpl, log: quiet });
-    assert.deepEqual(failures.map((f) => f.stage), ['signout']);
-  });
-
-  it('stops after a refused sign-in: no sync, no sign-out, an actionable hint, no secrets', async () => {
-    for (const [code, hint] of [
-      ['invalid_credentials', /POWERSYNC_KEEPALIVE_EMAIL/],
-      ['email_provider_disabled', /Email provider is off/],
-      ['captcha_failed', /CAPTCHA is on \(P1\.3\)/],
-    ]) {
-      const { fetchImpl, calls } = fakeServer({
-        token: () => Response.json({ code: 400, error_code: code, msg: `no ${ENV.KEEPALIVE_EMAIL}` }, { status: 400 }),
-      });
-      const { failures } = await run({ env: FAST_ENV, fetchImpl, log: quiet });
-      assert.equal(calls.length, 1, code);
-      assert.equal(failures[0].stage, 'auth');
-      assert.match(failures[0].message, hint);
-      assert.doesNotMatch(describeFailure(failures[0]), /keepalive@forkast/);
-    }
+    assert.equal(failures[0].stage, 'auth');
+    assert.match(failures[0].message, /Client Auth/);
   });
 
   it('turns a missing secret into a config failure without any request', async () => {
     const { fetchImpl, calls } = fakeServer();
-    const { failures } = await run({ env: { ...FAST_ENV, KEEPALIVE_EMAIL: '' }, fetchImpl, log: quiet });
+    const { failures } = await run({ env: { ...FAST_ENV, KEEPALIVE_PRIVATE_JWK: '' }, fetchImpl, log: quiet });
     assert.equal(calls.length, 0);
     assert.equal(failures[0].stage, 'config');
   });

@@ -1,15 +1,69 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config.dart';
+import '../core/captcha.dart';
+import '../core/web_location.dart';
 import 'database.dart';
 
 /// Ensures an anonymous Supabase session. The first launch requires network;
 /// afterwards, the session is persisted and startup works offline too.
+///
+/// **Human check (P1.3)**: with a Turnstile site key in the build, a device
+/// with no session first goes to the captcha page (`core/captcha.dart`) and
+/// comes back with a single-use token for `signInAnonymously`. The future of
+/// that first call never completes: the page is navigating away. A device
+/// that already has a session never sees the check (the refresh-token grant
+/// is exempt from CAPTCHA), so this happens once per device.
+///
+/// A refused token throws [CaptchaFailedException]: the error screen offers
+/// to take the check again ([restartCaptcha]).
 Future<String> ensureAnonAuth() async {
   final auth = Supabase.instance.client.auth;
+  final token = Uri.base.queryParameters[kCaptchaTokenParam];
+  // Spent or not, a token never stays in the URL bar: a reload must not
+  // resend it (single-use), and a link copied from the bar must not carry it.
+  if (token != null) replaceUrlInBar(withoutCaptchaToken(Uri.base).toString());
   if (auth.currentSession == null) {
-    await auth.signInAnonymously();
+    switch (anonSignInStep(
+      siteKey: AppConfig.turnstileSiteKey,
+      isWeb: kIsWeb,
+      token: token,
+    )) {
+      case AnonSignInStep.plain:
+        await auth.signInAnonymously();
+      case AnonSignInStep.goToCaptcha:
+        restartCaptcha();
+        return Completer<String>().future; // the page is leaving
+      case AnonSignInStep.withToken:
+        try {
+          await auth.signInAnonymously(captchaToken: token);
+        } on AuthException catch (e) {
+          if (isCaptchaFailure(code: e.code, message: e.message)) {
+            throw const CaptchaFailedException();
+          }
+          rethrow;
+        }
+    }
   }
   return auth.currentUser!.id;
+}
+
+/// Sends the device to the human-check page, keeping the app's own query
+/// (e.g. a pairing `?code=`). Web only; a no-op on native.
+void restartCaptcha() => replaceLocation(
+    captchaPageUri(Uri.base, AppConfig.turnstileSiteKey).toString());
+
+/// Supabase refused the anonymous sign-in's CAPTCHA token (expired after
+/// 300 s, already used, or invalid). Not a [BootstrapException]: the error
+/// screen shows its own message and a button that takes the check again.
+class CaptchaFailedException implements Exception {
+  const CaptchaFailedException();
+
+  @override
+  String toString() => 'captcha_failed';
 }
 
 /// Creates household + membership via the server-side `SECURITY DEFINER`

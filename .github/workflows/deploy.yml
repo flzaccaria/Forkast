@@ -180,6 +180,10 @@ jobs:
           echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +'%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
 
+      # TURNSTILE_SITE_KEY is a repository VARIABLE, not a secret: a Turnstile
+      # site key is public by design (it ships in every page that renders the
+      # widget). Empty → no human check, plain anonymous sign-in (P1.3: set it
+      # and deploy BEFORE turning CAPTCHA on in Supabase — docs/DEPLOY.md §13).
       - name: Build web
         run: |
           flutter build web --release \
@@ -187,6 +191,7 @@ jobs:
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
             --dart-define=POWERSYNC_URL=${{ secrets.POWERSYNC_URL }} \
             --dart-define=APP_URL=${{ secrets.APP_URL }} \
+            --dart-define=TURNSTILE_SITE_KEY=${{ vars.TURNSTILE_SITE_KEY }} \
             --dart-define=APP_BUILD_ID=${{ github.sha }} \
             --dart-define=APP_BUILD_NUMBER=${{ steps.buildver.outputs.number }} \
             "--dart-define=APP_BUILD_DATE=${{ steps.buildver.outputs.date }}"

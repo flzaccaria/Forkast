@@ -464,3 +464,14 @@ Not everything can be sensibly automated, and these remain in the checklist:
 - **BT-202** (day change at midnight): requires manipulating the clock.
 - **BT-55…60b**: already covered at the Postgres level by `supabase/tests/`
   (pgTAP); the HTTP/PostgREST layer remains a manual check with `curl`.
+
+## Human check (CAPTCHA, P1.3)
+
+A build with `TURNSTILE_SITE_KEY` sends every virgin profile to `/captcha.html` first. A real Turnstile widget doesn't
+pass in automated Chromium, so `openApp` routes `https://challenges.cloudflare.com/turnstile/v0/api.js` to a fake
+that calls back at once with Cloudflare's dummy token `XXXX.DUMMY.TOKEN.XXXX`. Supabase accepts it only while its
+CAPTCHA protection is **off**, or when it is configured with Turnstile's **test** secret key
+(`1x0000000000000000000000000000000AA`). With CAPTCHA on and a real secret key, every case that bootstraps a
+virgin profile fails at the first sign-in, on purpose: run the suite against a staging instance
+(`docs/DEPLOY.md` §13, step 4).
+

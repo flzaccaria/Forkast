@@ -12,6 +12,13 @@ class AppConfig {
   static const powersyncUrl = String.fromEnvironment('POWERSYNC_URL');
   static const appUrl = String.fromEnvironment('APP_URL');
 
+  /// Cloudflare Turnstile site key (public). Set → the first anonymous
+  /// sign-in goes through the human check (P1.3, `core/captcha.dart`).
+  /// Empty → plain anonymous sign-in, as before. Ship the build that sets it
+  /// BEFORE turning CAPTCHA on in Supabase: Supabase ignores the token while
+  /// the protection is off, but refuses a sign-in without one once it is on.
+  static const turnstileSiteKey = String.fromEnvironment('TURNSTILE_SITE_KEY');
+
   /// Sha del commit da cui è stata costruita la build (deploy.yml). Vuoto in
   /// locale: l'auto-update silente (`maybeAutoUpdate`) si disattiva da solo.
   static const buildId = String.fromEnvironment('APP_BUILD_ID');

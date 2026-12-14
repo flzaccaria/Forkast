@@ -79,8 +79,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -88,9 +87,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -207,6 +204,18 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'Si è verificato un errore imprevisto all\'avvio. Controlla la connessione e riavvia l\'app.'**
   String get bootstrapErrorGeneric;
+
+  /// Startup error: Supabase refused the CAPTCHA token of the first anonymous sign-in (P1.3).
+  ///
+  /// In it, this message translates to:
+  /// **'La verifica anti-robot non è andata a buon fine o è scaduta. Ripetila per continuare.'**
+  String get bootstrapCaptchaFailed;
+
+  /// No description provided for @bootstrapCaptchaRetry.
+  ///
+  /// In it, this message translates to:
+  /// **'Ripeti la verifica'**
+  String get bootstrapCaptchaRetry;
 
   /// No description provided for @settingsTitle.
   ///

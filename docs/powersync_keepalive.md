@@ -5,10 +5,15 @@
 > every device** (~30k rows with the recipe batches). Family use keeps the instance alive; a holiday doesn't.
 >
 > `.github/workflows/powersync-keepalive.yml` runs **on Mondays at 04:17 UTC** (plus on demand).
-> It runs `scripts/powersync_keepalive.mjs`, which acts as a real PowerSync client: it signs in as a dedicated
-> Supabase user **that belongs to no household**, opens the sync stream, waits for the first checkpoint
-> (**zero buckets, zero rows**), **keeps the connection open for 7 minutes**, disconnects and signs out. It is
-> read-only and never bootstraps or pairs.
+> It runs `scripts/powersync_keepalive.mjs`, which acts as a real PowerSync client: it **signs its own
+> short-lived token** for an identity (`sub` = `forkast-keepalive`) **that belongs to no household**, opens the
+> sync stream, waits for the first checkpoint (**zero buckets, zero rows**), **keeps the connection open for
+> 7 minutes** and disconnects. It is read-only, never contacts Supabase, never bootstraps or pairs.
+>
+> **Why its own token (14/12/2026, P1.3).** Supabase's CAPTCHA protection also guards password sign-in, so the
+> old e-mail/password identity could not survive CAPTCHA on anonymous sign-in, and `service_role` must never go
+> into CI. The job holds an **ES256 private key** (secret `POWERSYNC_KEEPALIVE_JWK`); PowerSync's Client Auth
+> holds the matching **public** key, next to "Use Supabase Auth". PO decision of 14/12/2026.
 >
 > **Why 7 minutes (05/12/2026).** Until then the run lasted under a second, every run was green, and the instance
 > was deprovisioned anyway after a week without family use. PowerSync Cloud learns about connections from the
@@ -37,7 +42,7 @@
 4. **Run it by hand at any time**: Actions → "PowerSync keep-alive" → *Run workflow* (branch `main`). Do this
    in each of these cases:
    - after a red run;
-   - after rotating the credentials;
+   - after rotating the signing key;
    - after changing the script or the sync config (a push only runs the unit tests);
    - before going away for more than a few days.
 
@@ -61,19 +66,15 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 
 | Stage | Meaning | What to do |
 | --- | --- | --- |
-| `config` | A secret is missing or empty (the message names it) | Set it: `DEPLOY.md` §7, step 4 |
-| `auth` — `invalid_credentials` | Wrong email/password secrets, or the user was deleted | Re-check the secrets; if the user is gone, recreate it ("Rotate the credentials") |
-| `auth` — `email_provider_disabled` | Someone turned the Email provider off | Turn it back on **only if the sign-up hook is still wired** (`DEPLOY.md` §2.6 and §7, step 1) |
-| `auth` — `email_not_confirmed` | The user was created without "Auto Confirm User" | Confirm it in the dashboard, or recreate it |
-| `auth` — `captcha_failed` | CAPTCHA (P1.3) was enabled | See "CAPTCHA" below. This needs a design change, not a retry |
-| `auth` — PowerSync `HTTP 401/403` | PowerSync does not accept the Supabase token (Client Auth / JWKS config, e.g. mid P1.2 migration) | Fix PowerSync → Client Auth. **The family's devices are affected too.** |
+| `config` | The secret is missing, empty, or not an EC P-256 private JWK with a `kid` (the message says which) | "Set up or rotate the signing key" below |
+| `auth` — PowerSync `HTTP 401/403` (e.g. `PSYNC_S2101`) | PowerSync's Client Auth doesn't hold the public key for the secret's `kid`, or doesn't accept the audience `authenticated` | PowerSync → Client Auth: the inline JWKS must hold the key printed in the **same** keygen run as the secret, and "Use Supabase Auth" must still be on. If Supabase Auth was turned off, **the family's devices are affected too** |
+| `auth` — `token_expires_in ≤ 0` | The runner's clock is far off | Rerun |
 | `connect` | PowerSync unreachable or answering 5xx/404 | Rerun. If it persists, check the instance in the dashboard: it may already be deprovisioned (next section) |
 | `timeout` | No completed checkpoint within 60 s | Rerun; check PowerSync's status page and the instance logs |
 | `stream` | The sync stream broke, or PowerSync closed it before the 7-minute hold was over | Rerun. A connection cut short may not have been counted. If it repeats, check the instance logs for the close reason |
 | `streams` | A Sync Stream reports an error for this identity | The family's devices probably get the same error: read the message, fix `powersync/sync-rules.yaml`, let CI deploy it |
 | `protocol` | The sync stream answered something unexpected | The PowerSync protocol may have changed: compare with the current JS SDK (`AbstractRemote`) and the service's `protocol-types.ts`, then update the script |
 | `payload` | **The keep-alive identity received buckets or data** (also during the hold) | Security-relevant. Either the identity has a `membership` row (it was used in the app, or someone added it to a household), or `powersync/sync-rules.yaml` gained a stream that doesn't filter on `my_households`. Find which: the message names the stream. Remove the membership, or, if a global stream is intended, update the script deliberately |
-| `signout` | The keep-alive itself worked, but sign-out failed | The connection counted. A single failure is harmless; if it repeats, check Supabase Auth status |
 | `unexpected` | A bug in the script | Fix it; the `unit` job should be red too |
 
 ## If the instance gets deprovisioned anyway
@@ -106,44 +107,46 @@ The error annotation reads `[stage] message`. Server messages are included, but 
 Do **not** replace the keep-alive with a scheduled redeploy. A redeploy counts as activity, but each one causes
 exactly the reprocess and full re-sync described above.
 
-## Rotate the credentials
+## Set up or rotate the signing key
 
-**When to rotate:** you suspect a leak, someone who saw the password no longer should, or periodically (e.g.
+**When to rotate:** you suspect a leak, someone who saw the private key no longer should, or periodically (e.g.
 yearly).
 
-**What a leak exposes:** the identity has no household. With its credentials an attacker gets what anyone
-already gets from anonymous sign-in ("authenticated ≈ the whole internet", `CLAUDE.md`), so the impact is low.
-Rotate anyway.
+**What a leak exposes, honestly:** PowerSync accepts any token signed with this key, whatever its `sub`. A
+holder of the private key could mint a token carrying a **family device's** user id and **read** that
+household's data through PowerSync (not write: uploads go to Supabase, which doesn't trust this key). That is
+the blast radius of the secrets CI already holds (`SUPABASE_DB_URL`, `POWERSYNC_ADMIN_TOKEN`), so the key lives
+with them and nowhere else. Rotate at once on any doubt.
 
-1. **Generate a new password**, e.g. `openssl rand -base64 36`.
-2. **Supabase → Authentication → Users** → the keep-alive user → **Delete user**. Recreating is simpler than
-   changing the password in place, and it also revokes every session it had. Nothing references its id.
-3. **Create it again** exactly as in `DEPLOY.md` §7, step 2: same email, new password, *Auto Confirm User*.
-   Admin creation still works with the sign-up hook wired, by design.
-4. **Run the membership check** from `DEPLOY.md` §7, step 3. It must return 0.
-5. **Update the GitHub secret**: GitHub → Settings → Secrets and variables → Actions →
-   `POWERSYNC_KEEPALIVE_PASSWORD` → *Update*. Do the same for `POWERSYNC_KEEPALIVE_EMAIL` if you changed the
-   address.
-6. **Run the workflow by hand** and check it is green.
+1. **Generate a pair**: `node scripts/powersync_keepalive_keygen.mjs`. It prints a public JWKS and a private
+   JWK and writes nothing to disk. The `kid` carries today's date. (`scripts/setup.mjs` does steps 1–3 by
+   itself on a new instance.)
+2. **PowerSync dashboard** → the instance → **Client Auth**. Leave **Use Supabase Auth** on. In the **JWKS**
+   (inline) field paste the public JWKS. When rotating, keep the old key next to the new one until step 4 is
+   green, then remove it. The audience `authenticated` is already accepted with Supabase Auth on. **Save and
+   Deploy**: this changes client auth only, not the sync config, so devices don't re-sync.
+3. **GitHub secret** `POWERSYNC_KEEPALIVE_JWK` (Settings → Secrets and variables → Actions): paste the private
+   JWK, the single line. Then clear the terminal. It goes nowhere else: not a file, not a chat, not the repo.
+4. **Run the workflow by hand** and check it is green.
+5. **Only when switching from the old e-mail/password identity** (before 14/12/2026): delete the GitHub secrets
+   `POWERSYNC_KEEPALIVE_EMAIL` and `POWERSYNC_KEEPALIVE_PASSWORD`, delete the `powersync-keepalive@…` user in
+   Supabase → Authentication → Users, and then you may turn the **Email** provider off (Sign In / Providers).
+   Keep the sign-up hook wired either way: it costs nothing.
 
-**If you suspect misuse:**
-- Supabase → Authentication → Logs, filtered on the user's id: look for sign-ins from somewhere other than
-  GitHub's runners (two a week, around 04:17 UTC).
-- `SELECT * FROM membership WHERE device_id = '<user id>'` must return nothing.
+**If you suspect misuse:** PowerSync dashboard → the instance → logs. Look for `forkast-keepalive` connections
+outside the Monday ~04:17 UTC runs and your manual ones, or for a family device's user id connecting from an
+unknown place. Rotate.
 
-## CAPTCHA (P1.3) — read before enabling it
+## CAPTCHA (P1.3)
 
-Supabase's CAPTCHA protection guards **password sign-in** (`/auth/v1/token?grant_type=password`) as well as
-sign-up and anonymous sign-in. Only the refresh-token, PKCE and id_token grants are exempt. The only bypass is
-admin credentials, and the `service_role` key must never go into CI.
+Supabase's CAPTCHA protection guards password sign-in as well as sign-up and anonymous sign-in. That is why,
+since 14/12/2026, the job no longer signs in to Supabase at all: it cannot be turned red by CAPTCHA. Turning
+CAPTCHA on or off needs nothing here. The app side is in `CLAUDE.md`, "CAPTCHA on anonymous sign-in", and in
+[`DEPLOY.md`](DEPLOY.md) §13.
 
-**Turning CAPTCHA on turns this job red** (`captcha_failed`). Plan the replacement in the same change. The
-CAPTCHA-proof option already weighed (07/10/2026) is a **persistent session**:
-- the job refreshes a stored refresh token instead of signing in with a password;
-- each run must write the rotated token back into a GitHub secret, which needs a CI credential that can edit
-  this repo's secrets.
-
-Re-evaluate it then, rather than deciding it now.
+Options weighed and rejected (14/12/2026): a persistent Supabase session whose rotated refresh token is written
+back into a GitHub secret at every run (needs a CI credential that edits secrets, and one failed run breaks the
+chain); bypassing CAPTCHA with `service_role` (never in CI).
 
 ## If the repository is ever made public
 
@@ -160,11 +163,11 @@ doesn't apply. If that changes:
 
 ## Invariants — do not break
 
-- **The identity never belongs to a household.** Never sign into the app with it, and never call
-  `bootstrap_household` or `redeem_pairing_code` as it.
-- **The script is read-only.** It makes three requests: sign in, sync stream, sign out. The unit test
-  `run › makes exactly three requests` pins this.
+- **The identity never belongs to a household.** Its `sub` (`forkast-keepalive`) is not a UUID, so no
+  `membership.device_id` can ever match it. Don't make it configurable.
+- **The script is read-only and never contacts Supabase.** It makes one request: the sync stream. The unit
+  test `run › makes exactly ONE request` pins this.
+- **The private key lives only in the GitHub secret.** Its public half lives only in PowerSync's Client Auth.
 - **The sign-up hook stays wired while the Email provider is on.** To unwire the hook, turn Email off first.
-  That breaks the keep-alive, but it reopens nothing.
 - **A new global (non-membership) stream in the sync config turns the keep-alive red by design.**
 - **The connection is held for 7 minutes.** 5 minutes or less and PowerSync Cloud may not see it.

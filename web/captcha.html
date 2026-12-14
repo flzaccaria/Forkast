@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  Human check before the FIRST anonymous sign-in (P1.3, 14/12/2026).
+
+  Why a separate page: the app document is cross-origin isolated (COOP +
+  COEP credentialless, required by PowerSync's SQLite WASM), and under COEP a
+  cross-origin iframe without its own COEP header is blocked, so Cloudflare
+  Turnstile cannot render inside the app. worker/index.js serves THIS page
+  without COOP/COEP and with a CSP that allows challenges.cloudflare.com; the
+  app sends the device here only when it has no session, and the page sends it
+  back to "/" with ?captcha_token=… (plus the query it came with, e.g. a
+  pairing ?code=). The token is single-use and valid for 300 s; the app spends
+  it at once on signInAnonymously(captchaToken:) and strips it from the URL.
+
+  Static on purpose: the site key comes from the app (?sitekey=, dart-define
+  TURNSTILE_SITE_KEY), so there is one source of truth. CLAUDE.md, "CAPTCHA on
+  anonymous sign-in".
+-->
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FAF8F3">
+  <title>Forkast</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <style>
+    html, body { margin: 0; height: 100%; background: #FAF8F3; color: #2B2620;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 20px; text-align: center;
+      padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom)); }
+    h1 { color: #D85A30; font-size: 28px; margin: 0; letter-spacing: 0.5px; }
+    p { margin: 0; max-width: 320px; line-height: 1.4; }
+    #error { color: #A3361A; display: none; }
+    button { display: none; font: inherit; color: #fff; background: #D85A30; border: 0;
+      border-radius: 20px; padding: 10px 22px; min-height: 44px; cursor: pointer; }
+  </style>
+  <script src="captcha.js"></script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=forkastTurnstileReady" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Forkast</h1>
+    <p id="intro">Un attimo: controlliamo che tu non sia un robot.</p>
+    <div id="widget"></div>
+    <p id="error" role="alert"></p>
+    <button id="retry" type="button">Riprova</button>
+  </main>
+</body>
+</html>
