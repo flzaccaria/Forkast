@@ -542,6 +542,10 @@ test.describe('SMOKE SET', () => {
       /\.journeyapps\.com$/, // PowerSync
       /\.gstatic\.com$/, // CanvasKit + font Roboto
       /\.googleapis\.com$/, // font
+      // Turnstile (P1.3): caricato SOLO da /captcha.html, che il Worker serve
+      // con una CSP propria che lo ammette. Compare quando il build ha
+      // TURNSTILE_SITE_KEY (dal 14/12/2026): l'app vera non lo carica mai.
+      'challenges.cloudflare.com',
     ];
 
     const estranei = [...new Set(
