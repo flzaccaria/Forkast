@@ -323,6 +323,9 @@ export async function openApp(
 export async function enableSemantics(page: Page): Promise<void> {
   await expect
     .poll(
+      // Un profilo vergine passa da /captcha.html e torna (P1.3): se la
+      // navigazione cade durante l'evaluate, il contesto JS sparisce e
+      // Playwright lancia invece di riprovare. Lo trattiamo come "non ancora".
       async () =>
         page.evaluate(() => {
           const SEL =
@@ -356,6 +359,9 @@ export async function enableSemantics(page: Page): Promise<void> {
           };
 
           return countSemantics(document);
+        }).catch((e: unknown) => {
+          if (/Execution context was destroyed|navigation/i.test(String(e))) return 0;
+          throw e;
         }),
       {
         message:
