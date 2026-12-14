@@ -1,0 +1,189 @@
+name: Deploy one instance
+
+# The three ordered jobs of a deploy (migrate → sync-config → web), for ONE
+# instance. Called by deploy.yml: once for production, once for staging when
+# the repository variable STAGING_ENABLED is "true" (docs/DEPLOY.md §14).
+#
+# Each job runs in the GitHub Environment named by `environment`. Environment
+# secrets and variables override the repository ones with the same name, so
+# production keeps using the repository secrets (its environment holds none)
+# and staging gets its own SUPABASE_*, POWERSYNC_*, APP_URL, plus the
+# variables WORKER_NAME and TURNSTILE_SITE_KEY, all set by
+# `node scripts/setup.mjs staging`.
+#
+# The order rationale and the secrets list are in deploy.yml.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      sync_config:
+        description: "Manual run: also deploy the PowerSync sync config"
+        type: boolean
+        required: false
+        default: false
+      always_sync_config:
+        description: >-
+          Deploy the sync config on every run. Staging only: nobody's device
+          re-syncs there, and a deploy is what brings back an instance the
+          Free plan deprovisioned after 7 idle days.
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          # Pinned (same as db-tests.yml) so a CLI release can't change push
+          # behavior without an explicit bump.
+          version: 2.109.1
+
+      # GitHub runners are IPv4-only and Supabase's direct endpoint is
+      # IPv6-only: the Session pooler URI (port 5432) is the way in.
+      - name: Show what would be applied (dry-run)
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --dry-run
+
+      - name: Apply pending migrations
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --yes
+
+  sync-config:
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      PS_ADMIN_TOKEN: ${{ secrets.POWERSYNC_ADMIN_TOKEN }}
+      INSTANCE_ID: ${{ secrets.POWERSYNC_INSTANCE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # On push: deploy only if powersync/** changed in this push. A forced
+      # push whose base is unknown deploys, to be safe.
+      - name: Did the sync config change?
+        id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+          WANTED: ${{ inputs.sync_config }}
+          ALWAYS: ${{ inputs.always_sync_config }}
+        run: |
+          if [ "$ALWAYS" = "true" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "deploy=$WANTED" >> "$GITHUB_OUTPUT"
+          elif [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- powersync/; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.deploy == 'true'
+        with:
+          node-version: 20
+
+      # Pinned: the CLI is beta. 0.10.6 is the version whose `migrate
+      # sync-rules` produced the Sync Streams file. The file keeps its historic
+      # name, hence the explicit path flag.
+      - name: Validate the sync config against the instance
+        if: steps.changed.outputs.deploy == 'true'
+        run: >-
+          npx --yes powersync@0.10.6 validate
+          --validate-only sync-config
+          --sync-config-file-path=powersync/sync-rules.yaml
+
+      - name: Deploy the sync config
+        if: steps.changed.outputs.deploy == 'true'
+        run: >-
+          npx --yes powersync@0.10.6 deploy sync-config
+          --sync-config-file-path=powersync/sync-rules.yaml
+
+      - name: Nothing to deploy
+        if: steps.changed.outputs.deploy != 'true'
+        run: echo "powersync/** unchanged in this push — sync config left as it is."
+
+  web:
+    needs: [migrate, sync-config]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: APP_BUILD_NUMBER is the commit count (monotonic).
+          # With the default depth of 1 it would always be 1.
+          fetch-depth: 0
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # Pinned to what production was built with on 05/12/2026: a new
+          # stable release no longer changes the build without a commit.
+          # Bump it on purpose (and run the tests) to upgrade.
+          flutter-version: 3.50.2
+          # Caches the SDK and the pub cache between runs (~40 s + ~10 s).
+          cache: true
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Generate the PowerSync web worker and WASM
+        run: dart run powersync:setup_web
+
+      - name: Compute the build version
+        id: buildver
+        run: |
+          echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +'%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
+
+      # TURNSTILE_SITE_KEY is a VARIABLE, not a secret: a Turnstile site key is
+      # public by design (it ships in every page that renders the widget).
+      # Empty → no human check, plain anonymous sign-in (P1.3: set it and
+      # deploy BEFORE turning CAPTCHA on in Supabase — docs/DEPLOY.md §13).
+      # Staging overrides it in its environment with Turnstile's always-pass
+      # TEST site key (docs/DEPLOY.md §14).
+      - name: Build web
+        run: |
+          flutter build web --release \
+            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
+            --dart-define=POWERSYNC_URL=${{ secrets.POWERSYNC_URL }} \
+            --dart-define=APP_URL=${{ secrets.APP_URL }} \
+            --dart-define=TURNSTILE_SITE_KEY=${{ vars.TURNSTILE_SITE_KEY }} \
+            --dart-define=APP_BUILD_ID=${{ github.sha }} \
+            --dart-define=APP_BUILD_NUMBER=${{ steps.buildver.outputs.number }} \
+            "--dart-define=APP_BUILD_DATE=${{ steps.buildver.outputs.date }}"
+
+      # Silent auto-update: the app compares its APP_BUILD_ID with this file
+      # (no-store fetch at every cold start) and, if they differ, runs
+      # "Aggiorna l'app" by itself. Both values MUST come from the same sha.
+      - name: Publish build_id.txt
+        run: printf '%s' "${{ github.sha }}" > build/web/build_id.txt
+
+      - name: Deploy the Worker to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          # WORKER_NAME (environment variable, staging only) deploys the same
+          # build under another Worker name, i.e. another workers.dev host.
+          # Unset → the name in wrangler.toml (production).
+          command: ${{ vars.WORKER_NAME && format('deploy --name {0}', vars.WORKER_NAME) || 'deploy' }}

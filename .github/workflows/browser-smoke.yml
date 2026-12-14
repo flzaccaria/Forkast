@@ -61,6 +61,16 @@ jobs:
     # un target configurato (vedi no-target).
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') && (inputs.url || vars.FORKAST_URL) }}
     runs-on: ubuntu-latest
+    # Con lo staging attivo (variabile STAGING_ENABLED, docs/DEPLOY.md §14) la
+    # run prende i secret dell'Environment `staging`: SUPABASE_DB_URL (gate e
+    # pulizia) è quello del progetto di staging, coerente con FORKAST_URL, che
+    # setup.mjs punta sul Worker di staging. Lì il CAPTCHA è attivo con le
+    # chiavi di TEST di Turnstile: il widget finto della suite (token fittizio
+    # di Cloudflare) passa, come in prod non potrebbe. Senza staging: i secret
+    # di repository, come prima.
+    # ⚠️ Un lancio manuale con `url` = produzione e lo staging attivo userebbe
+    # il DB di staging per gate e pulizia: con lo staging, testa lo staging.
+    environment: ${{ vars.STAGING_ENABLED == 'true' && 'staging' || 'production' }}
     permissions:
       contents: read
     defaults:
