@@ -548,7 +548,7 @@ How it looks: a brand-new browser lands on `/captcha.html` ("Un attimo: controll
 
 The browser smoke set (§6) opens a brand-new browser profile at every run, and a brand-new profile is exactly what CAPTCHA (§13) stops. A second, throwaway instance solves that and keeps the test households out of your real database: the smoke set tests **staging**, never production.
 
-Staging is a full copy of the stack, on the same free plans: a second Supabase project (`forkast-staging`; the Free plan allows two), a PowerSync instance production doesn't use (a PowerSync project comes with a **Development** instance next to the production one), and a second Worker on your workers.dev subdomain (`<name>-staging`). On it CAPTCHA is **on**, with Cloudflare's published Turnstile [test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/): the site key always passes, and the secret accepts the dummy token the suite's fake widget sends. The smoke set therefore runs the real P1.3 path (`/captcha.html` → token → sign-in) without a human.
+Staging is a full copy of the stack, on the same free plans: a second Supabase project (`forkast-staging`; the Free plan allows two), a PowerSync instance production doesn't use (a new PowerSync project has a **Development** instance next to the production one, but check by ID: the host in the app's `<id>.powersync.journeyapps.com` requests is production's), and a second Worker on your workers.dev subdomain (`<name>-staging`). On it CAPTCHA is **on**, with Cloudflare's published Turnstile [test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/): the site key always passes, and the secret accepts the dummy token the suite's fake widget sends. The smoke set therefore runs the real P1.3 path (`/captcha.html` → token → sign-in) without a human.
 
 **Set it up** (≈10 minutes, from your clone, with `gh` logged in):
 
@@ -556,7 +556,7 @@ Staging is a full copy of the stack, on the same free plans: a second Supabase p
 node scripts/setup.mjs staging
 ```
 
-It keeps its answers in `.setup.staging.local.json` (git-ignored) and asks the same tokens as §0; at the Supabase prompt press Enter to create `forkast-staging`, at the PowerSync prompt pick the **Development** instance. It then:
+It keeps its answers in `.setup.staging.local.json` (git-ignored) and asks the same tokens as §0; at the Supabase prompt press Enter to create `forkast-staging`, at the PowerSync prompt paste the ID of an instance production does **not** use (check it against the host the production app syncs with), or press Enter to create one. It then:
 - applies every migration, turns anonymous sign-in, the sign-up hook and **CAPTCHA with the Turnstile test secret** on;
 - deploys connection, auth and sync config to the staging PowerSync instance (no keep-alive key: staging has no keep-alive);
 - creates the GitHub **Environment** `staging` with the same secret names as production (§6) plus the variables `WORKER_NAME` and `TURNSTILE_SITE_KEY` (the test site key);

@@ -604,7 +604,7 @@ async function choosePowerSyncInstance(a, env) {
   if (p.instances.length) {
     console.log(dim(`  Instances in ${p.projectName}:`));
     for (const i of p.instances) console.log(dim(`    ${i.id}  ${i.name}`));
-    if (a.staging) console.log(dim('  Staging: pick an instance production does NOT use (a new project has a "Development" one).'));
+    if (a.staging) console.log(dim('  Staging: pick an instance production does NOT use. Check by ID, not by name: production is the <id> in the app\'s <id>.powersync.journeyapps.com requests.'));
     const pick = await ask('  Instance ID to use, or Enter to create a new one: ');
     if (pick) a.powersyncInstanceId = pick.replace(/^https?:\/\//, '').split('.')[0];
   }
