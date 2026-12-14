@@ -424,8 +424,10 @@ async function supabase(a) {
     ok('max_wal_size already 512MB');
   } else {
     console.log(dim('  Lowering max_wal_size to 512MB (restarts the database for a few seconds)…'));
-    npx([SUPABASE_CLI, '--experimental', '--project-ref', a.ref, 'postgres-config', 'update',
-      '--config', 'max_wal_size=512MB'], { env: { SUPABASE_ACCESS_TOKEN: a.supabaseAccessToken } });
+    // Flags go AFTER the subcommand: CLI 2.109.1 rejects `--project-ref`
+    // and `--config` placed before it ("Unrecognized flag … in command supabase").
+    npx([SUPABASE_CLI, 'postgres-config', 'update', '--project-ref', a.ref,
+      '--config', 'max_wal_size=512MB', '--experimental'], { env: { SUPABASE_ACCESS_TOKEN: a.supabaseAccessToken } });
     ok('max_wal_size 512MB');
   }
 
