@@ -41,7 +41,7 @@ It asks for the three tokens and offers a default for everything else (press Ent
 | asymmetric JWT signing keys (rotates if needed), the publishable API key | Management API | §2.2 |
 | builds the Session pooler URI (password percent-encoded) and applies every migration | `supabase db push` | §2.4 |
 | anonymous sign-in on, sign-ups left on, the `before_user_created` hook wired | Management API | §2.3, §2.6 |
-| `max_wal_size = 512MB` (only if different; restarts the database for a few seconds) | Supabase CLI | §2.8 |
+| `max_wal_size = 1GB` (only if different; restarts the database for a few seconds) | Supabase CLI | §2.8 |
 | checks the table grants | SQL | §2.5 |
 | creates `powersync_role` with a generated password | SQL | §3.2 |
 | creates the **PowerSync instance** (EU), connects it to Supabase, sets Supabase Auth (JWKS) plus the keep-alive's generated public key, deploys the sync config | `powersync link cloud --create`, `powersync deploy` | §3, §7 |
@@ -194,10 +194,10 @@ An idle small project can accumulate write-ahead log on disk. Lower `max_wal_siz
 
 ```bash
 npx supabase@2.109.1 login
-npx supabase@2.109.1 --experimental --project-ref <ref> postgres-config update --config max_wal_size=512MB
+npx supabase@2.109.1 postgres-config update --project-ref <ref> --config max_wal_size=1GB --experimental
 ```
 
-The update restarts the database, a few seconds of downtime: harmless on a new project.
+1GB is the lowest value Supabase accepts (checked 14/12/2026: 512MB is refused). The flags go after the subcommand. The update restarts the database, a few seconds of downtime: harmless on a new project.
 
 ---
 
