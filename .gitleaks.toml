@@ -1,0 +1,17 @@
+# gitleaks configuration (secret scan, .github/workflows/secret-scan.yml).
+# Default rules, plus an allowlist for the fake credentials the keep-alive
+# unit tests use. Every entry here must be a value that is fake BY
+# CONSTRUCTION: never allowlist a real key "because it is only the
+# publishable one" -- rotate it and take it out of the tree instead.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials in unit-test fixtures"
+regexes = [
+  # scripts/powersync_keepalive.test.mjs: fake publishable key
+  '''sb_publishable_abcDEF123''',
+  # same file: a JWT whose payload is {"sub":"x"} and signature "signature"
+  '''eyJhbGciOiJFUzI1NiJ9\.eyJzdWIiOiJ4In0\.c2lnbmF0dXJl''',
+]
