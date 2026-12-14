@@ -82,6 +82,7 @@ test/browser/playwright-report/
 
 # scripts/setup.mjs answers (tokens, passwords): never commit
 .setup.local.json
+.setup.staging.local.json
 
 # scripts/publish_public_mirror.sh: private strings to scrub, never commit
 .public-mirror.local

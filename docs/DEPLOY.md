@@ -355,7 +355,8 @@ Repository → **Settings → Secrets and variables → Actions**. The table is 
 | `deploy.yml` — *Deploy* | every push to `main` except docs/tests/tooling-only ones; manual (with an option to also deploy the sync config) | S `SUPABASE_DB_URL` (Session pooler URI, password percent-encoded), `POWERSYNC_ADMIN_TOKEN`, `POWERSYNC_INSTANCE_ID`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `POWERSYNC_URL`, `APP_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; optional V `TURNSTILE_SITE_KEY` (§13) | one pipeline, in order: **migrate** (`supabase db push`, a no-op when nothing is pending) → **sync-config** (validates and deploys `powersync/sync-rules.yaml`, only when it changed) → **web** (`setup_web`, release build with the defines, `build_id.txt` for the silent auto-update, `wrangler deploy`). A failed step stops the ones after it, so the app never goes live before its migration. |
 | `db-tests.yml` — *Database RLS tests (pgTAP)* | PRs/pushes touching `supabase/**`, manual | none | local Supabase stack in Docker: migrations + `seed.sql` + pgTAP suite. Never touches your project. |
 | `powersync-keepalive.yml` — *PowerSync keep-alive* | Mondays 04:17 UTC, manual; push (unit tests only) | S `POWERSYNC_URL`, `POWERSYNC_KEEPALIVE_JWK` | connects to PowerSync as a no-household identity, with a token it signs itself (§7) |
-| `browser-smoke.yml` — *Browser smoke set (Playwright)* | after a successful deploy, manual | V `FORKAST_URL` (your Worker URL; without it the job is skipped with a notice); optional V `BROWSER_SMOKE_SEED`; optional S `SUPABASE_DB_URL` (QA cleanup) | Playwright smoke set against your deployed app |
+| `browser-smoke.yml` — *Browser smoke set (Playwright)* | after a successful deploy, manual | V `FORKAST_URL` (your Worker URL; without it the job is skipped with a notice); optional V `BROWSER_SMOKE_SEED`; optional S `SUPABASE_DB_URL` (QA cleanup) | Playwright smoke set against your deployed app (against staging when `STAGING_ENABLED` is on, §14) |
+| `deploy-instance.yml` | called by `deploy.yml` only | — | the three jobs above, for one instance: `production` always, `staging` when V `STAGING_ENABLED` is `true` (§14) |
 
 Set the secrets **before** your first push to `main`, otherwise that push's deploy fails (harmlessly; re-run it from the Actions tab).
 
@@ -365,7 +366,7 @@ About the smoke set:
 - If you'd rather not test against your real instance, leave `FORKAST_URL` unset.
 - ⚠️ **The smoke set needs the bootstrap gate open on the instance it tests.** Its virgin profiles bootstrap real households (SM-5, device A of SM-15); with the gate closed (§8, step 5) they stop at the join screen and the run goes red. SM-17 tests the closed-gate screen by simulating it for one profile only, so it doesn't need the real gate closed. `browser-smoke.yml` handles it when the `SUPABASE_DB_URL` secret is set: it opens the gate for the duration of the run and puts back the state it found (closed stays closed, open stays open), one run at a time. Without that secret it leaves the gate alone, so a closed instance needs `FORKAST_URL` pointed elsewhere or unset. A run that ends with "Gate di bootstrap NON richiuso" needs `node scripts/setup.mjs gate close` by hand.
 
-Optional: to require approval before every deploy and migration, create a GitHub **Environment** named `production` with required reviewers, then uncomment `environment: production` on the jobs of `deploy.yml`.
+Optional: to require approval before every deploy and migration, give the GitHub **Environment** `production` (created by the first deploy) required reviewers: Settings → Environments → production.
 
 Now push to `main` (or run *Deploy* by hand from the Actions tab, ticking the sync-config option the first time). Check that all three jobs are green.
 
@@ -528,7 +529,7 @@ How it looks: a brand-new browser lands on `/captcha.html` ("Un attimo: controll
 1. **Cloudflare dashboard → Turnstile → Add widget.** Name `forkast`, hostname = your Worker's host (`<name>.<subdomain>.workers.dev`, without `https://`), widget mode **Managed**. Copy the **site key** and the **secret key**.
 2. **GitHub → Settings → Secrets and variables → Actions → Variables** → `TURNSTILE_SITE_KEY` = the site key. A variable, not a secret: a site key is public by design.
 3. **Deploy** (push to `main`, or run *Deploy* by hand). Open the app in a private window: it must go through `/captcha.html` and start normally (BT-357). Your own devices are unaffected.
-4. **The smoke set** (§6): once step 5 is done, its virgin profiles can't pass a real CAPTCHA on this instance. Point `FORKAST_URL` at a staging instance whose Supabase uses Turnstile's **test** secret key `1x0000000000000000000000000000000AA` (the suite's fake widget sends Turnstile's dummy token, which only test keys accept), or leave `FORKAST_URL` unset.
+4. **The smoke set** (§6): once step 5 is done, its virgin profiles can't pass a real CAPTCHA on this instance. Move it to a staging instance first (§14: `node scripts/setup.mjs staging` does it, with Turnstile's **test** keys), or leave `FORKAST_URL` unset.
 5. **Supabase → Authentication → Attack Protection → Enable Captcha protection** → provider **Turnstile by Cloudflare** → paste the **secret key** → Save.
 6. Check: a private window still starts (BT-357), and an anonymous sign-in without a token is refused (BT-358):
    ```bash
@@ -540,3 +541,32 @@ How it looks: a brand-new browser lands on `/captcha.html` ("Un attimo: controll
 **To turn it off:** step 5 in reverse (Supabase first, then you may clear the variable). The keep-alive (§7) doesn't care either way: it never signs in to Supabase.
 
 > ⚠️ Native builds (unpublished, §12) have no captcha page: with CAPTCHA on, their first sign-in is refused.
+
+---
+
+## 14. Staging instance for the smoke set (recommended with CAPTCHA)
+
+The browser smoke set (§6) opens a brand-new browser profile at every run, and a brand-new profile is exactly what CAPTCHA (§13) stops. A second, throwaway instance solves that and keeps the test households out of your real database: the smoke set tests **staging**, never production.
+
+Staging is a full copy of the stack, on the same free plans: a second Supabase project (`forkast-staging`; the Free plan allows two), a PowerSync instance production doesn't use (a PowerSync project comes with a **Development** instance next to the production one), and a second Worker on your workers.dev subdomain (`<name>-staging`). On it CAPTCHA is **on**, with Cloudflare's published Turnstile [test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/): the site key always passes, and the secret accepts the dummy token the suite's fake widget sends. The smoke set therefore runs the real P1.3 path (`/captcha.html` → token → sign-in) without a human.
+
+**Set it up** (≈10 minutes, from your clone, with `gh` logged in):
+
+```bash
+node scripts/setup.mjs staging
+```
+
+It keeps its answers in `.setup.staging.local.json` (git-ignored) and asks the same tokens as §0; at the Supabase prompt press Enter to create `forkast-staging`, at the PowerSync prompt pick the **Development** instance. It then:
+- applies every migration, turns anonymous sign-in, the sign-up hook and **CAPTCHA with the Turnstile test secret** on;
+- deploys connection, auth and sync config to the staging PowerSync instance (no keep-alive key: staging has no keep-alive);
+- creates the GitHub **Environment** `staging` with the same secret names as production (§6) plus the variables `WORKER_NAME` and `TURNSTILE_SITE_KEY` (the test site key);
+- sets the repository variables `STAGING_ENABLED=true` and `FORKAST_URL=<staging URL>`, and starts a deploy.
+
+**What changes from then on:**
+- `deploy.yml` deploys production and staging side by side (`deploy-instance.yml`, one call each). A red staging never blocks production. Staging **always** redeploys its sync config: no device of yours re-syncs there, and a deploy is what brings back a staging instance the PowerSync Free plan deprovisioned after 7 idle days. The first smoke run after a long pause may still go red while it comes back: re-run it.
+- `browser-smoke.yml` runs in the `staging` Environment, so `SUPABASE_DB_URL` (gate and QA cleanup) is staging's. Production's gate is no longer touched by any run; staging's gate stays open (only the smoke set uses it).
+- You can now turn CAPTCHA on in production (§13 step 5).
+
+**To turn it off:** set `STAGING_ENABLED` to `false` (or delete it) and point `FORKAST_URL` back at production or unset it. Then delete the staging Supabase project, the `<name>-staging` Worker and the `staging` Environment if you want them gone.
+
+> ⚠️ A manual smoke run with the `url` input pointed at **production** while staging is on would use staging's database for the gate and the cleanup. With staging on, test staging.

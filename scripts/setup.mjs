@@ -4,6 +4,8 @@
 //   node scripts/setup.mjs                 set up everything (interactive, re-runnable)
 //   node scripts/setup.mjs gate close      after your devices are set up (docs/DEPLOY.md §8)
 //   node scripts/setup.mjs gate open|status
+//   node scripts/setup.mjs staging         a second, throwaway instance for the
+//                                          browser smoke set (docs/DEPLOY.md §14)
 //
 // What still needs a browser (≈5 minutes, docs/DEPLOY.md §0): signing up to
 // Supabase, PowerSync and Cloudflare, one PowerSync project, and one token per
@@ -43,7 +45,10 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const ANSWERS = join(ROOT, '.setup.local.json');
+// `let`: `setup.mjs staging` keeps its answers in a file of its own, so the
+// two instances never share a token, a password or a project ref.
+let ANSWERS = join(ROOT, '.setup.local.json');
+export const STAGING_ANSWERS_FILE = '.setup.staging.local.json';
 
 // Same pins as the workflows (deploy.yml, db-tests.yml): a CLI release can't
 // change what the setup does without an explicit bump here and there.
@@ -56,6 +61,13 @@ export const DENY_ALL_TABLES = ['bootstrap_gate', 'pairing_attempt', 'pairing_co
 // Frankfurt. Any EU region works (ADR-002/008); the script asks.
 export const DEFAULT_SUPABASE_REGION = 'eu-central-1';
 export const POWERSYNC_REGION = 'eu';
+// Staging (docs/DEPLOY.md §14): the GitHub Environment holding its secrets,
+// and Cloudflare's published Turnstile TEST keys. The secret accepts the dummy
+// token the smoke set's fake widget sends (XXXX.DUMMY.TOKEN.XXXX); the site
+// key always passes. Public by design: https://developers.cloudflare.com/turnstile/troubleshooting/testing/
+export const STAGING_ENVIRONMENT = 'staging';
+export const TURNSTILE_TEST_SITE_KEY = '1x00000000000000000000AA';
+export const TURNSTILE_TEST_SECRET = '1x0000000000000000000000000000000AA';
 
 // ─────────────────────────────────────────────────────────────── pure helpers
 // (exported for scripts/setup.test.mjs)
@@ -129,11 +141,57 @@ client_auth:
 ${inline}`;
 }
 
-/** Worker URL: `<worker name in wrangler.toml>.<subdomain>.workers.dev`. */
-export function workerUrl(wranglerToml, subdomain) {
+/** The Worker name in wrangler.toml, with `-staging` for the staging instance. */
+export function workerName(wranglerToml, { staging = false } = {}) {
   const name = wranglerToml.match(/^name\s*=\s*"([^"]+)"/m)?.[1];
   if (!name) throw new Error('no `name = "…"` in wrangler.toml');
-  return `https://${name}.${subdomain}.workers.dev`;
+  return staging ? `${name}-staging` : name;
+}
+
+/** Worker URL: `<worker name>.<subdomain>.workers.dev`. */
+export function workerUrl(wranglerToml, subdomain, opts = {}) {
+  return `https://${workerName(wranglerToml, opts)}.${subdomain}.workers.dev`;
+}
+
+/**
+ * Auth settings: anonymous sign-in on, sign-ups left on (anonymous sign-in
+ * checks the same flag), the hook that refuses every non-anonymous sign-up
+ * (migration 00028). Staging also turns CAPTCHA on with Turnstile's TEST
+ * secret, so the smoke set exercises the P1.3 path without a real check.
+ */
+export function authConfig({ staging = false } = {}) {
+  return {
+    external_anonymous_users_enabled: true,
+    disable_signup: false,
+    hook_before_user_created_enabled: true,
+    hook_before_user_created_uri: HOOK_URI,
+    ...(staging
+      ? { security_captcha_enabled: true, security_captcha_provider: 'turnstile', security_captcha_secret: TURNSTILE_TEST_SECRET }
+      : {}),
+  };
+}
+
+/** What setup.mjs stores where on GitHub: repository secrets, or the staging Environment. */
+export function githubTargets(a) {
+  const secrets = {
+    SUPABASE_DB_URL: a.dbUrl,
+    SUPABASE_URL: a.supabaseUrl,
+    SUPABASE_ANON_KEY: a.publishableKey,
+    POWERSYNC_URL: a.powersyncUrl,
+    POWERSYNC_ADMIN_TOKEN: a.powersyncAdminToken,
+    POWERSYNC_INSTANCE_ID: a.powersyncInstanceId,
+    APP_URL: a.appUrl,
+    CLOUDFLARE_API_TOKEN: a.cloudflareApiToken,
+    CLOUDFLARE_ACCOUNT_ID: a.cloudflareAccountId,
+  };
+  if (!a.staging) return { secrets: { ...secrets, POWERSYNC_KEEPALIVE_JWK: a.keepaliveJwk }, envVars: {}, repoVars: {} };
+  // No keep-alive on staging: every deploy redeploys its sync config, which
+  // also brings back an instance the Free plan deprovisioned.
+  return {
+    secrets,
+    envVars: { WORKER_NAME: a.workerName, TURNSTILE_SITE_KEY: TURNSTILE_TEST_SITE_KEY },
+    repoVars: { STAGING_ENABLED: 'true', FORKAST_URL: a.appUrl },
+  };
 }
 
 /** SQL for the role PowerSync replicates with (docs/DEPLOY.md §3.2), idempotent. */
@@ -355,17 +413,11 @@ async function supabase(a) {
   npx([SUPABASE_CLI, 'db', 'push', '--db-url', a.dbUrl, '--yes']);
   ok('migrations applied');
 
-  // Anonymous sign-in on (every device starts anonymous), sign-ups left on
-  // (anonymous sign-in checks the same flag), and the hook that refuses every
-  // non-anonymous sign-up (migration 00028). The keep-alive no longer signs in
-  // to Supabase (P1.3), so nothing here needs the Email provider.
-  await api.call('PATCH', `/v1/projects/${a.ref}/config/auth`, {
-    external_anonymous_users_enabled: true,
-    disable_signup: false,
-    hook_before_user_created_enabled: true,
-    hook_before_user_created_uri: HOOK_URI,
-  });
-  ok('anonymous sign-in on, before_user_created hook wired');
+  // The keep-alive no longer signs in to Supabase (P1.3), so nothing here
+  // needs the Email provider.
+  await api.call('PATCH', `/v1/projects/${a.ref}/config/auth`, authConfig({ staging: a.staging }));
+  ok('anonymous sign-in on, before_user_created hook wired'
+    + (a.staging ? ', CAPTCHA on with Turnstile\'s TEST secret' : ''));
 
   const pg = await api.call('GET', `/v1/projects/${a.ref}/config/database/postgres`);
   if (pg?.max_wal_size === '512MB') {
@@ -411,13 +463,13 @@ async function chooseOrCreateProject(a, api) {
   a.dbPassword ??= randomBytes(24).toString('base64url');
   saveAnswers(a); // before creating: the password must survive a crash right after
   const created = await api.call('POST', '/v1/projects', {
-    name: 'forkast', organization_slug: org.slug, db_pass: a.dbPassword,
+    name: a.staging ? 'forkast-staging' : 'forkast', organization_slug: org.slug, db_pass: a.dbPassword,
     region_selection: { type: 'specific', code: region },
   });
   a.ref = created.id ?? created.ref;
   a.createdProject = true;
   saveAnswers(a);
-  ok(`project forkast created in ${region} (${a.ref})`);
+  ok(`project ${a.staging ? 'forkast-staging' : 'forkast'} created in ${region} (${a.ref})`);
 }
 
 /** A new project takes a minute or two; pooler and auth can lag behind the database. */
@@ -486,7 +538,7 @@ async function powersync(a) {
   };
   // The keep-alive's key pair: private half → GitHub secret, public half →
   // this instance's client auth. Kept across re-runs (.setup.local.json).
-  if (!a.keepaliveJwk) {
+  if (!a.staging && !a.keepaliveJwk) {
     const pair = keepaliveKeyPair();
     a.keepaliveJwk = JSON.stringify(pair.privateJwk);
     a.keepalivePublicJwk = pair.publicJwk;
@@ -494,7 +546,7 @@ async function powersync(a) {
   }
   const dir = mkdtempSync(join(tmpdir(), 'forkast-powersync-'));
   try {
-    let name = 'forkast';
+    let name = a.staging ? 'forkast-staging' : 'forkast';
     let region = POWERSYNC_REGION;
     if (!a.powersyncInstanceId) {
       await choosePowerSyncInstance(a, env);
@@ -547,6 +599,7 @@ async function choosePowerSyncInstance(a, env) {
   if (p.instances.length) {
     console.log(dim(`  Instances in ${p.projectName}:`));
     for (const i of p.instances) console.log(dim(`    ${i.id}  ${i.name}`));
+    if (a.staging) console.log(dim('  Staging: pick an instance production does NOT use (a new project has a "Development" one).'));
     const pick = await ask('  Instance ID to use, or Enter to create a new one: ');
     if (pick) a.powersyncInstanceId = pick.replace(/^https?:\/\//, '').split('.')[0];
   }
@@ -581,35 +634,23 @@ async function cloudflare(a) {
     if (!subdomain) fail(`Could not register ${wanted}.workers.dev: ${put.text.slice(0, 300)}`);
     ok(`workers.dev subdomain ${subdomain} registered`);
   }
-  a.appUrl = workerUrl(readFileSync(join(ROOT, 'wrangler.toml'), 'utf8'), subdomain);
+  const toml = readFileSync(join(ROOT, 'wrangler.toml'), 'utf8');
+  a.workerName = workerName(toml, { staging: a.staging });
+  a.appUrl = workerUrl(toml, subdomain, { staging: a.staging });
   saveAnswers(a);
   ok(`the app will live at ${a.appUrl}`);
 }
 
 function writeEnvJson(a) {
-  const p = join(ROOT, 'env.json');
+  const p = join(ROOT, a.staging ? 'env.staging.json' : 'env.json');
   writeFileSync(p, JSON.stringify({
     SUPABASE_URL: a.supabaseUrl,
     SUPABASE_ANON_KEY: a.publishableKey,
     POWERSYNC_URL: a.powersyncUrl,
     APP_URL: a.appUrl,
   }, null, 2) + '\n');
-  ok('env.json written (local builds: flutter build web --dart-define-from-file=env.json)');
-}
-
-function secretsFor(a) {
-  return {
-    SUPABASE_DB_URL: a.dbUrl,
-    SUPABASE_URL: a.supabaseUrl,
-    SUPABASE_ANON_KEY: a.publishableKey,
-    POWERSYNC_URL: a.powersyncUrl,
-    POWERSYNC_ADMIN_TOKEN: a.powersyncAdminToken,
-    POWERSYNC_INSTANCE_ID: a.powersyncInstanceId,
-    APP_URL: a.appUrl,
-    CLOUDFLARE_API_TOKEN: a.cloudflareApiToken,
-    CLOUDFLARE_ACCOUNT_ID: a.cloudflareAccountId,
-    POWERSYNC_KEEPALIVE_JWK: a.keepaliveJwk,
-  };
+  const f = a.staging ? 'env.staging.json' : 'env.json';
+  ok(`${f} written (local builds: flutter build web --dart-define-from-file=${f})`);
 }
 
 function gh(args, input) {
@@ -635,6 +676,8 @@ async function githubRepo(a) {
     const perm = gh(['repo', 'view', full, '--json', 'viewerPermission', '-q', '.viewerPermission']).stdout.trim();
     if (perm === 'ADMIN') { a.repo = full; saveAnswers(a); ok(`using ${full}`); return; }
   }
+  // Staging lives next to production, in the same repository: never a new one.
+  if (a.staging) fail('Staging needs `origin` to be your own repository (the one production deploys from), with admin rights.');
   const login = gh(['api', 'user', '-q', '.login']).stdout.trim();
   const name = (await ask('  Name for your new private repository [forkast]: ')) || 'forkast';
   if (git(['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true') {
@@ -655,8 +698,8 @@ async function githubRepo(a) {
 }
 
 async function github(a) {
-  step('GitHub secrets and first deploy');
-  const secrets = secretsFor(a);
+  step(a.staging ? 'GitHub: the staging Environment and its first deploy' : 'GitHub secrets and first deploy');
+  const { secrets, envVars, repoVars } = githubTargets(a);
   if (!a.repo || !ghReady()) {
     warn('GitHub CLI missing or not logged in (`gh auth login`). Set these repository secrets by hand');
     warn('(Settings → Secrets and variables → Actions), then run the "Deploy" workflow from the Actions tab:');
@@ -665,11 +708,34 @@ async function github(a) {
     return;
   }
   const repo = a.repo;
+  if (a.staging) {
+    // Creating an Environment is idempotent (PUT).
+    const env = gh(['api', '-X', 'PUT', `repos/${repo}/environments/${STAGING_ENVIRONMENT}`, '--silent']);
+    if (env.status !== 0) fail(`gh api environments/${STAGING_ENVIRONMENT}: ${env.stderr}`);
+  }
+  const where = a.staging ? ['--env', STAGING_ENVIRONMENT] : [];
   for (const [k, v] of Object.entries(secrets)) {
-    const r = gh(['secret', 'set', k, '--repo', repo], v); // value on stdin, never in argv
+    const r = gh(['secret', 'set', k, '--repo', repo, ...where], v); // value on stdin, never in argv
     if (r.status !== 0) fail(`gh secret set ${k}: ${r.stderr}`);
   }
-  ok(`${Object.keys(secrets).length} secrets set on ${repo}`);
+  ok(`${Object.keys(secrets).length} secrets set on ${repo}${a.staging ? ` (Environment ${STAGING_ENVIRONMENT})` : ''}`);
+  for (const [k, v] of Object.entries(envVars)) {
+    const r = gh(['variable', 'set', k, '--repo', repo, ...where, '--body', v]);
+    if (r.status !== 0) fail(`gh variable set ${k}: ${r.stderr}`);
+  }
+  if (a.staging) {
+    // Last: from here on every deploy also deploys staging, and the smoke set
+    // tests it instead of production.
+    for (const [k, v] of Object.entries(repoVars)) {
+      const r = gh(['variable', 'set', k, '--repo', repo, '--body', v]);
+      if (r.status !== 0) fail(`gh variable set ${k}: ${r.stderr}`);
+    }
+    ok(`STAGING_ENABLED on, FORKAST_URL → ${a.appUrl}: the smoke set now tests staging`);
+    const run = gh(['workflow', 'run', 'deploy.yml', '--repo', repo, '--ref', 'main']);
+    if (run.status !== 0) fail(`gh workflow run deploy.yml: ${run.stderr}`);
+    ok(`deploy started (production + staging): https://github.com/${repo}/actions/workflows/deploy.yml`);
+    return;
+  }
 
   // The smoke set creates households: it needs the bootstrap gate open on the
   // instance it tests (docs/DEPLOY.md §6). Off by default.
@@ -712,13 +778,19 @@ async function gate(a, action) {
 // ──────────────────────────────────────────────────────────────── main
 
 async function main() {
-  const [cmd, arg] = process.argv.slice(2);
+  let [cmd, arg, arg2] = process.argv.slice(2);
   if (Number(process.versions.node.split('.')[0]) < 20) fail('Node 20 or newer is required.');
+  const staging = cmd === 'staging';
+  if (staging) {
+    ANSWERS = join(ROOT, STAGING_ANSWERS_FILE);
+    [cmd, arg] = [arg, arg2]; // `staging gate status` works too
+  }
   const a = loadAnswers();
+  if (staging && !a.staging) { a.staging = true; saveAnswers(a); }
   if (cmd === 'gate') return gate(a, arg ?? 'status');
-  if (cmd && cmd !== 'all') fail(`unknown command "${cmd}". Usage: node scripts/setup.mjs [gate open|close|status]`);
+  if (cmd && cmd !== 'all') fail(`unknown command "${cmd}". Usage: node scripts/setup.mjs [staging] [gate open|close|status]`);
 
-  console.log(bold('Forkast setup') + dim(`  (answers kept in ${ANSWERS})`));
+  console.log(bold(staging ? 'Forkast setup — STAGING' : 'Forkast setup') + dim(`  (answers kept in ${ANSWERS})`));
   await githubRepo(a);
   await supabase(a);
   await powersync(a);
@@ -727,6 +799,11 @@ async function main() {
   writeEnvJson(a);
   await github(a);
 
+  if (staging) {
+    console.log(`\n${green(bold('Done.'))} When the deploy is green, the smoke set runs against ${a.appUrl}.`);
+    console.log('  Its bootstrap gate stays open: only the smoke set uses it. docs/DEPLOY.md §14.');
+    return;
+  }
   console.log(`\n${green(bold('Done.'))} When the deploy is green:`);
   console.log(`  1. open ${a.appUrl} on your phone and add it to the home screen;`);
   console.log('  2. pair the other devices (Settings → pairing, docs/DEPLOY.md §8);');

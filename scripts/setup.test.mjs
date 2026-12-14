@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import {
   badGrants, DENY_ALL_TABLES, GATE_SQL, parseGitHubRemote, pickApiKeys, pickPooler,
   keepaliveKeyPair, powersyncProjects, powersyncRoleSql, readNameRegion, serviceYaml, sessionPoolerUrl,
-  signingPlan, workerUrl,
+  signingPlan, workerUrl, workerName, authConfig, githubTargets,
+  TURNSTILE_TEST_SECRET, TURNSTILE_TEST_SITE_KEY,
 } from './setup.mjs';
 
 test('session pooler URL: port 5432 and a percent-encoded password', () => {
@@ -60,6 +61,41 @@ test('service.yaml carries the keep-alive PUBLIC key inline, never the private h
 test('worker URL from wrangler.toml name + workers.dev subdomain', () => {
   assert.equal(workerUrl('name = "forkast"\nmain = "worker/index.js"\n', 'alice'), 'https://forkast.alice.workers.dev');
   assert.throws(() => workerUrl('main = "x"', 'alice'));
+});
+
+test('staging: its own Worker name and URL, never production\'s', () => {
+  const toml = 'name = "forkast"\nmain = "worker/index.js"\n';
+  assert.equal(workerName(toml), 'forkast');
+  assert.equal(workerName(toml, { staging: true }), 'forkast-staging');
+  assert.equal(workerUrl(toml, 'alice', { staging: true }), 'https://forkast-staging.alice.workers.dev');
+});
+
+test('auth config: CAPTCHA with the Turnstile TEST secret on staging only', () => {
+  const prod = authConfig();
+  assert.equal(prod.external_anonymous_users_enabled, true);
+  assert.equal('security_captcha_enabled' in prod, false, 'setup must never touch production\'s CAPTCHA');
+  const st = authConfig({ staging: true });
+  assert.equal(st.security_captcha_enabled, true);
+  assert.equal(st.security_captcha_provider, 'turnstile');
+  assert.equal(st.security_captcha_secret, TURNSTILE_TEST_SECRET);
+  assert.equal(st.hook_before_user_created_enabled, true);
+});
+
+test('GitHub targets: production → repo secrets (+ keep-alive); staging → its Environment + the switch', () => {
+  const base = {
+    dbUrl: 'db', supabaseUrl: 'su', publishableKey: 'pk', powersyncUrl: 'pu', powersyncAdminToken: 'pt',
+    powersyncInstanceId: 'pi', appUrl: 'https://forkast-staging.alice.workers.dev', cloudflareApiToken: 'ct',
+    cloudflareAccountId: 'ca', keepaliveJwk: '{"k":1}', workerName: 'forkast-staging',
+  };
+  const prod = githubTargets(base);
+  assert.equal(prod.secrets.POWERSYNC_KEEPALIVE_JWK, '{"k":1}');
+  assert.deepEqual(prod.envVars, {});
+  assert.deepEqual(prod.repoVars, {});
+  const st = githubTargets({ ...base, staging: true });
+  assert.equal('POWERSYNC_KEEPALIVE_JWK' in st.secrets, false);
+  assert.equal(st.secrets.SUPABASE_DB_URL, 'db');
+  assert.deepEqual(st.envVars, { WORKER_NAME: 'forkast-staging', TURNSTILE_SITE_KEY: TURNSTILE_TEST_SITE_KEY });
+  assert.deepEqual(st.repoVars, { STAGING_ENABLED: 'true', FORKAST_URL: base.appUrl });
 });
 
 test('powersync_role SQL: idempotent and quote-safe', () => {
