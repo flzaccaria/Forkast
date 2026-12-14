@@ -420,15 +420,17 @@ async function supabase(a) {
     + (a.staging ? ', CAPTCHA on with Turnstile\'s TEST secret' : ''));
 
   const pg = await api.call('GET', `/v1/projects/${a.ref}/config/database/postgres`);
-  if (pg?.max_wal_size === '512MB') {
-    ok('max_wal_size already 512MB');
+  // 1GB is the lowest value Supabase accepts (400 "Allowed values: >= 1GB",
+  // seen 14/12/2026); it used to take 512MB.
+  if (['1GB', '1024MB'].includes(pg?.max_wal_size)) {
+    ok('max_wal_size already 1GB');
   } else {
-    console.log(dim('  Lowering max_wal_size to 512MB (restarts the database for a few seconds)…'));
+    console.log(dim('  Lowering max_wal_size to 1GB (restarts the database for a few seconds)…'));
     // Flags go AFTER the subcommand: CLI 2.109.1 rejects `--project-ref`
     // and `--config` placed before it ("Unrecognized flag … in command supabase").
     npx([SUPABASE_CLI, 'postgres-config', 'update', '--project-ref', a.ref,
-      '--config', 'max_wal_size=512MB', '--experimental'], { env: { SUPABASE_ACCESS_TOKEN: a.supabaseAccessToken } });
-    ok('max_wal_size 512MB');
+      '--config', 'max_wal_size=1GB', '--experimental'], { env: { SUPABASE_ACCESS_TOKEN: a.supabaseAccessToken } });
+    ok('max_wal_size 1GB');
   }
 
   const bad = badGrants(await api.sql(GRANTS_CHECK_SQL));
