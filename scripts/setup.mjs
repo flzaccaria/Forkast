@@ -250,6 +250,11 @@ export function parseGitHubRemote(url) {
   return m ? { owner: m[1], repo: m[2] } : undefined;
 }
 
+/** `powersync fetch instances` output (stdout + stderr) for a refused token. */
+export function powersyncTokenRefused(output) {
+  return /Failed to fetch cloud instances|ACCESS_DENIED/.test(stripAnsi(output));
+}
+
 export function stripAnsi(text) {
   // eslint-disable-next-line no-control-regex
   return String(text).replace(/\x1b\[[0-9;]*m/g, '');
@@ -365,7 +370,7 @@ function mgmt(a) {
  * Runs `npx <args>` without a shell: a percent-encoded database URL must reach
  * the CLI untouched (cmd.exe would expand `%xx`).
  */
-function npx(args, { env = {}, cwd = ROOT, capture = false } = {}) {
+function npx(args, { env = {}, cwd = ROOT, capture = false, withStderr = false } = {}) {
   const nodeDir = dirname(process.execPath);
   const cli = [
     join(nodeDir, 'node_modules', 'npm', 'bin', 'npx-cli.js'),            // Windows
@@ -381,7 +386,7 @@ function npx(args, { env = {}, cwd = ROOT, capture = false } = {}) {
   if (r.status !== 0) {
     fail(`\`npx ${args.slice(0, 3).join(' ')} …\` failed (exit ${r.status}).${capture ? '\n' + (r.stderr || r.stdout) : ''}`);
   }
-  return r.stdout ?? '';
+  return withStderr ? { stdout: r.stdout ?? '', stderr: r.stderr ?? '' } : (r.stdout ?? '');
 }
 
 function git(args) {
@@ -660,10 +665,18 @@ async function powersync(a) {
 
 /** Pick the PowerSync project (and an existing instance, if the user wants one). */
 async function choosePowerSyncInstance(a, env) {
-  const out = npx([POWERSYNC_CLI, 'fetch', 'instances', '--output=json'], { env, capture: true });
-  const projects = powersyncProjects(out);
+  const out = npx([POWERSYNC_CLI, 'fetch', 'instances', '--output=json'], { env, capture: true, withStderr: true });
+  // The CLI turns a refused token into a WARNING and an empty list (exit 0):
+  // without this check that read as "no project" (BT-355, 15/12/2026).
+  if (powersyncTokenRefused(`${out.stdout}\n${out.stderr}`)) {
+    delete a.powersyncAdminToken;
+    saveAnswers(a);
+    fail('PowerSync refused the token (ACCESS_DENIED). Create a new personal access token in the PowerSync'
+      + ' dashboard (account menu → Personal access tokens), copy its value, then re-run: it will ask for it again.');
+  }
+  const projects = powersyncProjects(out.stdout);
   if (!projects.length) {
-    fail('Your PowerSync account has no project yet: dashboard → create a project (no instance needed), then re-run.');
+    fail('Your PowerSync account has no project yet: dashboard → Create Project (keep the Production instance, region EU), then re-run.');
   }
   let p = projects[0];
   if (projects.length > 1) {
@@ -672,7 +685,12 @@ async function choosePowerSyncInstance(a, env) {
   }
   a.powersyncProjectId = p.projectId;
   a.powersyncOrgId = p.orgId;
-  if (p.instances.length) {
+  // A new project always comes with an instance (the dashboard refuses one
+  // without): use it when it is the only one, don't ask.
+  if (!a.staging && p.instances.length === 1) {
+    a.powersyncInstanceId = p.instances[0].id;
+    ok(`using instance ${p.instances[0].name} (${p.instances[0].id}) of ${p.projectName}`);
+  } else if (p.instances.length) {
     console.log(dim(`  Instances in ${p.projectName}:`));
     for (const i of p.instances) console.log(dim(`    ${i.id}  ${i.name}`));
     if (a.staging) console.log(dim('  Staging: pick an instance production does NOT use. Check by ID, not by name: production is the <id> in the app\'s <id>.powersync.journeyapps.com requests.'));
@@ -751,8 +769,14 @@ async function githubRepo(a) {
   const origin = parseGitHubRemote(git(['remote', 'get-url', 'origin']).stdout);
   if (origin) {
     const full = `${origin.owner}/${origin.repo}`;
-    const perm = gh(['repo', 'view', full, '--json', 'viewerPermission', '-q', '.viewerPermission']).stdout.trim();
-    if (perm === 'ADMIN') { a.repo = full; saveAnswers(a); ok(`using ${full}`); return; }
+    const view = gh(['api', `repos/${full}`, '-q', '"\\(.permissions.admin) \\(.private)"']).stdout.trim();
+    const [isAdmin, isPrivate] = view.split(' ');
+    const perm = isAdmin === 'true' ? 'ADMIN' : '';
+    // Admin is not enough: the public repository you cloned may be your own
+    // (BT-355, 15/12/2026: the secrets landed on the public mirror). Secrets
+    // and the deploy belong in a private repository.
+    if (perm === 'ADMIN' && isPrivate === 'true') { a.repo = full; saveAnswers(a); ok(`using ${full}`); return; }
+    if (perm === 'ADMIN') warn(`${full} is public: creating a private repository of your own instead (${full} becomes upstream).`);
   }
   // Staging lives next to production, in the same repository: never a new one.
   if (a.staging) fail('Staging needs `origin` to be your own repository (the one production deploys from), with admin rights.');

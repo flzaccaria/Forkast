@@ -21,7 +21,7 @@ What you need on your machine: **Node.js 20+**, **git**, and the **GitHub CLI** 
 
 **In the dashboards (about 5 minutes).** No service lets a script create an account, and PowerSync and Cloudflare need a long-lived token that GitHub Actions keeps using, so these are yours:
 1. **Supabase**: sign up. That's all: the script signs you in through the browser (press Enter, then type the verification code the page shows), which creates the access token it uses on your machine. If your browser is already signed in to another Supabase account, open the link the script prints in a private window. You can also paste a token from Account → **Access Tokens** at that prompt. A new account has no organization yet: the script creates one (`forkast`, Free plan).
-2. **PowerSync**: sign up and create a **project** (no instance: the script creates it). Account menu → **Personal access tokens** → create one.
+2. **PowerSync**: sign up and create a **project** (*Create Project*: keep only the **Production** instance, region **EU**; the dashboard requires at least one, and the script uses it). Then account menu → **Personal access tokens** → create one, and copy its value.
 3. **Cloudflare**: sign up. My Profile → **API Tokens** → *Create Token* → template **Edit Cloudflare Workers**.
 
 **Then:**
@@ -44,7 +44,7 @@ It asks for the PowerSync and Cloudflare tokens and signs you in to Supabase thr
 | `max_wal_size = 1GB` (only if different; restarts the database for a few seconds) | Supabase CLI | §2.8 |
 | checks the table grants | SQL | §2.5 |
 | creates `powersync_role` with a generated password | SQL | §3.2 |
-| creates the **PowerSync instance** (EU), connects it to Supabase, sets Supabase Auth (JWKS) plus the keep-alive's generated public key, deploys the sync config | `powersync link cloud --create`, `powersync deploy` | §3, §7 |
+| uses your project's **PowerSync instance** (creates one if it has none), connects it to Supabase, sets Supabase Auth (JWKS) plus the keep-alive's generated public key, deploys the sync config | `powersync link cloud --create`, `powersync deploy` | §3, §7 |
 | registers your **workers.dev subdomain** if you have none, and derives the Worker URL (`APP_URL`) | Cloudflare API | §5.1 |
 | writes `env.json` for local builds | | §4 |
 | sets every GitHub Actions secret, pushes, starts the first deploy and one keep-alive run | `gh`, `git push` | §6, §7 |
