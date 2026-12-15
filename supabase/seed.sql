@@ -35,16 +35,15 @@ GRANT USAGE ON SCHEMA tests TO authenticated, anon;
 -- that a table missing its GRANT fails Groups 2/3 and Group 13 instead of being
 -- papered over by this file. Don't add `authenticated` back to the line below.
 --
--- `anon` is granted here on purpose. Projects created before 30/05/2026 (the
--- owner's) still hold Supabase's old default grants for `anon` on every table,
--- so the anon probes must prove that RLS denies even WITH the privilege -- the
--- stricter case. Newer projects grant `anon` nothing, which only denies more.
--- The deny-all server-only tables are re-revoked so the grant can't re-open
--- them: the two pairing tables (migrations 00015/00017) and the bootstrap gate
--- (00034). A new deny-all table goes on this line too. Runs after all
--- migrations.
+-- `anon` gets nothing either, since 00035 (P4, 15/12/2026) revoked the legacy
+-- grants a pre-30/05/2026 project carried: this file used to grant them, to
+-- mimic the owner's project, and now mimics it by granting nothing. Group 13
+-- fails if any public table grants `anon` a privilege.
+-- The deny-all server-only tables are still revoked from both roles, so a
+-- future grant line here can't re-open them: the two pairing tables
+-- (migrations 00015/00017) and the bootstrap gate (00034). A new deny-all table
+-- goes on this line too. Runs after all migrations.
 -- ============================================================
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon;
 REVOKE ALL ON TABLE pairing_code, pairing_attempt, bootstrap_gate FROM anon, authenticated;
 
 -- ============================================================

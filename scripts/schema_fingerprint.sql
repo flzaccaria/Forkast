@@ -34,8 +34,9 @@
 --     before Supabase's 30/05/2026 privilege change and still carries the old
 --     default grants: anon (and service_role) on every synced table and
 --     function, and default privileges that grant them on every new object.
---     The local CLI stack starts with the new defaults. Whether to revoke the
---     legacy anon grants is an open decision (CLAUDE.md, "Open points").
+--     The local CLI stack starts with the new defaults. 00035 (15/12/2026)
+--     revokes the anon half; service_role's legacy grants, and default
+--     privileges of roles other than postgres, may still differ.
 --   * extension, role, schema — platform services differ between the CLI
 --     stack and the hosted platform (pg_net, _realtime/realtime,
 --     supabase_functions, supabase_realtime_admin).

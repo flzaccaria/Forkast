@@ -19,7 +19,7 @@
 -- pg_catalog table ("public.pg_statistic") raises instead of returning false.
 
 BEGIN;
-SELECT plan(3);
+SELECT plan(5);
 
 -- Meta: the catalog query sees the tables at all (a wrong schema or an empty
 -- result would make the next check pass vacuously).
@@ -50,6 +50,25 @@ SELECT is_empty(
               OR has_table_privilege('authenticated', c.oid, 'UPDATE')
               OR has_table_privilege('authenticated', c.oid, 'DELETE')) $$,
     'pairing_code, pairing_attempt and bootstrap_gate grant nothing to authenticated (deny-all, 00015/00017/00034)'
+);
+
+-- 00035 (P4): `anon` holds no privilege on any public table, and the default
+-- privileges of `postgres` in public give it nothing on new objects. seed.sql
+-- grants `anon` nothing, so a grant seen here comes from a migration.
+SELECT is_empty(
+    $$ SELECT c.relname::text FROM pg_class c
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+         AND has_table_privilege('anon', c.oid,
+               'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') $$,
+    'no public table grants anything to anon (00035, P4)'
+);
+
+SELECT is_empty(
+    $$ SELECT d.defaclobjtype::text FROM pg_default_acl d, aclexplode(d.defaclacl) a
+       WHERE d.defaclrole = 'postgres'::regrole
+         AND d.defaclnamespace = 'public'::regnamespace
+         AND a.grantee = 'anon'::regrole $$,
+    'postgres''s default privileges in public grant nothing to anon (00035, P4)'
 );
 
 SELECT * FROM finish();
