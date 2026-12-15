@@ -752,7 +752,14 @@ async function github(a) {
 
   if (a.firstPush) {
     const push = spawnSync('git', ['push', '-u', 'origin', 'HEAD:main'], { cwd: ROOT, stdio: 'inherit' });
-    if (push.status !== 0) fail('git push to your new repository failed.');
+    // A token without the `workflow` scope can't push .github/workflows/
+    // ("refusing to allow an OAuth App to create or update workflow"): gh's
+    // web login adds it when it sets up git over HTTPS, a pasted classic PAT
+    // may not have it.
+    if (push.status !== 0) {
+      fail('git push to your new repository failed. If git says "without `workflow` scope", run'
+        + ' `gh auth refresh -s workflow` (or give your token the workflow scope), then re-run.');
+    }
     delete a.firstPush;
     saveAnswers(a);
   }
