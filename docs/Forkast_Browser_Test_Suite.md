@@ -734,4 +734,5 @@ All 🟡, and not by oversight. The mode writes nothing (no sync, no data at ris
 
 | Date | Build / Version ID | Smoke | Notes / fail |
 | --- | --- | --- | --- |
+| 15/12/2026 | BT-355, fresh Supabase/PowerSync/Cloudflare accounts, Windows | n/a | First real run from zero: reached "Done.", Deploy and keep-alive green. Fixed on the way: Supabase browser sign-in instead of a token (#55), no organization on a new Supabase account (#56), PowerSync's ACCESS_DENIED read as "no project" + a project's only instance used without asking (#57), a PUBLIC `origin` used as the owner's repository (#57). The PowerSync dashboard can't create a project without an instance, so `link cloud --create` is now only a fallback |
 | | | | |
