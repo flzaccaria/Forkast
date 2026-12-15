@@ -37,7 +37,11 @@ name: Deploy
 #               in the Environment `staging`, whose secrets point at a second
 #               Supabase project, PowerSync instance and Worker. The browser
 #               smoke set tests staging, never production (docs/DEPLOY.md §14).
-# The two run side by side: a red staging never blocks a production deploy.
+# Staging goes first, and production deploys only if staging succeeded (PO,
+# 15/12/2026): a migration or a build that breaks staging never reaches prod.
+# With staging off (STAGING_ENABLED unset) its job is skipped and production
+# deploys as before. A red staging blocks prod: fix it, or unset
+# STAGING_ENABLED to deploy prod alone.
 #
 # Optional approval gate: give the `production` Environment required reviewers
 # (Settings → Environments).
@@ -76,16 +80,6 @@ permissions:
   contents: read
 
 jobs:
-  production:
-    uses: ./.github/workflows/deploy-instance.yml
-    secrets: inherit
-    permissions:
-      contents: read
-      deployments: write
-    with:
-      environment: production
-      sync_config: ${{ inputs.sync_config || false }}
-
   staging:
     if: ${{ vars.STAGING_ENABLED == 'true' }}
     uses: ./.github/workflows/deploy-instance.yml
@@ -96,3 +90,17 @@ jobs:
     with:
       environment: staging
       always_sync_config: true
+
+  production:
+    needs: staging
+    # `needs` alone would skip production whenever staging is skipped (staging
+    # off): run unless staging actually failed, or the run was cancelled.
+    if: ${{ !cancelled() && (needs.staging.result == 'success' || needs.staging.result == 'skipped') }}
+    uses: ./.github/workflows/deploy-instance.yml
+    secrets: inherit
+    permissions:
+      contents: read
+      deployments: write
+    with:
+      environment: production
+      sync_config: ${{ inputs.sync_config || false }}

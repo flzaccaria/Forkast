@@ -571,7 +571,7 @@ It keeps its answers in `.setup.staging.local.json` (git-ignored) and asks the s
 - sets the repository variables `STAGING_ENABLED=true` and `FORKAST_URL=<staging URL>`, and starts a deploy.
 
 **What changes from then on:**
-- `deploy.yml` deploys production and staging side by side (`deploy-instance.yml`, one call each). A red staging never blocks production. Staging **always** redeploys its sync config: no device of yours re-syncs there, and a deploy is what brings back a staging instance the PowerSync Free plan deprovisioned after 7 idle days. The first smoke run after a long pause may still go red while it comes back: re-run it.
+- `deploy.yml` deploys staging first and production only if staging succeeded (`deploy-instance.yml`, one call each; 15/12/2026). A red staging blocks production: fix it, or unset `STAGING_ENABLED` to deploy production alone. Staging **always** redeploys its sync config: no device of yours re-syncs there, and a deploy is what brings back a staging instance the PowerSync Free plan deprovisioned after 7 idle days. The first smoke run after a long pause may still go red while it comes back: re-run it.
 - `browser-smoke.yml` runs in the `staging` Environment, so `SUPABASE_DB_URL` (gate and QA cleanup) is staging's. Production's gate is no longer touched by any run; staging's gate stays open (only the smoke set uses it).
 - You can now turn CAPTCHA on in production (§13 step 5).
 
