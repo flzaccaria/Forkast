@@ -769,8 +769,14 @@ async function githubRepo(a) {
   const origin = parseGitHubRemote(git(['remote', 'get-url', 'origin']).stdout);
   if (origin) {
     const full = `${origin.owner}/${origin.repo}`;
-    const perm = gh(['repo', 'view', full, '--json', 'viewerPermission', '-q', '.viewerPermission']).stdout.trim();
-    if (perm === 'ADMIN') { a.repo = full; saveAnswers(a); ok(`using ${full}`); return; }
+    const view = gh(['api', `repos/${full}`, '-q', '"\\(.permissions.admin) \\(.private)"']).stdout.trim();
+    const [isAdmin, isPrivate] = view.split(' ');
+    const perm = isAdmin === 'true' ? 'ADMIN' : '';
+    // Admin is not enough: the public repository you cloned may be your own
+    // (BT-355, 15/12/2026: the secrets landed on the public mirror). Secrets
+    // and the deploy belong in a private repository.
+    if (perm === 'ADMIN' && isPrivate === 'true') { a.repo = full; saveAnswers(a); ok(`using ${full}`); return; }
+    if (perm === 'ADMIN') warn(`${full} is public: creating a private repository of your own instead (${full} becomes upstream).`);
   }
   // Staging lives next to production, in the same repository: never a new one.
   if (a.staging) fail('Staging needs `origin` to be your own repository (the one production deploys from), with admin rights.');
