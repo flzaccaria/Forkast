@@ -567,10 +567,11 @@ test.describe('SMOKE SET', () => {
   });
 
   test('BT-07 — nessun errore bloccante in console al primo caricamento', async () => {
-    // La CSP è deliberatamente in Report-Only (CLAUDE.md, P2.2) e Chrome logga
-    // le sue violazioni come console.error. Vanno quindi escluse, altrimenti il
-    // caso fallisce su qualcosa che il documento stesso dichiara ancora aperto
-    // (BT-07: `connect-src` verso fonts.gstatic.com, Roboto caricato in fetch).
+    // La CSP è in Report-Only o applicata a seconda dell'istanza (variabile
+    // CSP_ENFORCE, CLAUDE.md P2.2). In Report-Only Chrome logga le violazioni
+    // come console.error con il prefisso sotto: non bloccano nulla, quindi
+    // non fanno fallire il caso. Con la CSP applicata una violazione è una
+    // risorsa BLOCCATA, loggata senza quel prefisso: il caso fallisce (BT-363).
     //
     // ⚠️ Il prefisso di Chrome è `[Report Only]` — con lo SPAZIO, non il
     // trattino dell'header `Content-Security-Policy-Report-Only`. Un filtro sul
