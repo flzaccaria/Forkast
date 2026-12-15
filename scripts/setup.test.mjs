@@ -7,7 +7,9 @@ import {
   keepaliveKeyPair, powersyncProjects, powersyncRoleSql, readNameRegion, serviceYaml, sessionPoolerUrl,
   signingPlan, workerUrl, workerName, authConfig, githubTargets,
   TURNSTILE_TEST_SECRET, TURNSTILE_TEST_SITE_KEY,
+  decryptSupabaseLoginToken, supabaseLoginUrl, SUPABASE_TOKEN_RE,
 } from './setup.mjs';
+import { createCipheriv, createECDH, randomBytes } from 'node:crypto';
 
 test('session pooler URL: port 5432 and a percent-encoded password', () => {
   const url = sessionPoolerUrl({
@@ -154,4 +156,34 @@ test('JWT signing plan', () => {
   ]), { ok: false, importLegacy: false, standbyId: 'e' });
   assert.deepEqual(signingPlan([{ id: 'h', algorithm: 'HS256', status: 'in_use' }]),
     { ok: false, importLegacy: false, standbyId: undefined });
+});
+
+test('Supabase browser login: the dashboard\'s encrypted token decrypts (ECDH P-256 + AES-256-GCM, tag last)', () => {
+  const token = `sbp_${'ab12'.repeat(10)}`;
+  const client = createECDH('prime256v1'); client.generateKeys();
+  // The dashboard side, as the CLI expects it (internal/login/login.go).
+  const server = createECDH('prime256v1'); server.generateKeys();
+  const secret = server.computeSecret(client.getPublicKey());
+  const nonce = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', secret, nonce);
+  const data = Buffer.concat([c.update(token, 'utf8'), c.final(), c.getAuthTag()]);
+  const answer = {
+    access_token: data.toString('hex'), public_key: server.getPublicKey('hex', 'uncompressed'), nonce: nonce.toString('hex'),
+  };
+  assert.equal(decryptSupabaseLoginToken(client, answer), token);
+  assert.match(token, SUPABASE_TOKEN_RE);
+  // A tampered ciphertext must not yield a token.
+  const bad = { ...answer, access_token: (data[0] ^ 1).toString(16).padStart(2, '0') + answer.access_token.slice(2) };
+  assert.throws(() => decryptSupabaseLoginToken(client, bad));
+});
+
+test('Supabase browser login URL: session, token name and the uncompressed public key', () => {
+  const pk = '04' + 'aa'.repeat(64);
+  const u = new URL(supabaseLoginUrl({ sessionId: 's-1', tokenName: 'forkast_setup_pc_1', publicKeyHex: pk }));
+  assert.equal(u.origin + u.pathname, 'https://supabase.com/dashboard/cli/login');
+  assert.equal(u.searchParams.get('session_id'), 's-1');
+  assert.equal(u.searchParams.get('token_name'), 'forkast_setup_pc_1');
+  assert.equal(u.searchParams.get('public_key'), pk);
+  assert.doesNotMatch('sbp_short', SUPABASE_TOKEN_RE);
+  assert.match(`sbp_oauth_${'0'.repeat(40)}`, SUPABASE_TOKEN_RE);
 });

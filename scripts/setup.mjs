@@ -8,8 +8,9 @@
 //                                          browser smoke set (docs/DEPLOY.md §14)
 //
 // What still needs a browser (≈5 minutes, docs/DEPLOY.md §0): signing up to
-// Supabase, PowerSync and Cloudflare, one PowerSync project, and one token per
-// service. None of the three lets an API create an account or a token.
+// Supabase, PowerSync and Cloudflare, one PowerSync project, and a token on
+// PowerSync and Cloudflare (CI keeps using them; neither lets an API mint a
+// long-lived one). Supabase's token comes from a browser sign-in done here.
 // Everything else is done here, through the services' own APIs and CLIs:
 //
 //   GitHub     your own private repository (`gh repo create`), unless `origin`
@@ -35,11 +36,11 @@
 // No dependencies: run it straight from a clone, no `npm install`.
 
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createDecipheriv, createECDH, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import {
   chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -146,6 +147,28 @@ export function workerName(wranglerToml, { staging = false } = {}) {
   const name = wranglerToml.match(/^name\s*=\s*"([^"]+)"/m)?.[1];
   if (!name) throw new Error('no `name = "…"` in wrangler.toml');
   return staging ? `${name}-staging` : name;
+}
+
+// ── Supabase browser login: the same flow as `supabase login` (CLI 2.109.1,
+// internal/login/login.go), done here because the CLI keeps the token in the
+// OS keyring, where this script can't read it. The dashboard creates an access
+// token, encrypts it for our ephemeral P-256 key and hands it over once the
+// user types the verification code it shows. Not a documented API: if it ever
+// breaks, pasting a token at the same prompt still works.
+export const SUPABASE_TOKEN_RE = /^sbp_(oauth_)?[a-f0-9]{40}$/;
+
+export function supabaseLoginUrl({ sessionId, tokenName, publicKeyHex }) {
+  const q = new URLSearchParams({ session_id: sessionId, token_name: tokenName, public_key: publicKeyHex });
+  return `https://supabase.com/dashboard/cli/login?${q}`;
+}
+
+/** Decrypts the dashboard's answer: ECDH(P-256) secret → AES-256-GCM, tag last. */
+export function decryptSupabaseLoginToken(ecdh, { access_token, public_key, nonce }) {
+  const secret = ecdh.computeSecret(Buffer.from(public_key, 'hex'));
+  const data = Buffer.from(access_token, 'hex');
+  const decipher = createDecipheriv('aes-256-gcm', secret, Buffer.from(nonce, 'hex'));
+  decipher.setAuthTag(data.subarray(data.length - 16));
+  return Buffer.concat([decipher.update(data.subarray(0, data.length - 16)), decipher.final()]).toString('utf8');
 }
 
 /** Worker URL: `<worker name>.<subdomain>.workers.dev`. */
@@ -303,7 +326,7 @@ async function need(a, key, question, opts = {}) {
   if (a[key]) return a[key];
   if (opts.hint) console.log(dim(`  ${opts.hint}`));
   let v = '';
-  while (!v) v = await ask(`  ${question}: `, opts);
+  while (!v) v = await ask(`  ${question}${opts.secret ? ' (paste it, then press Enter; it stays hidden)' : ''}: `, opts);
   if (opts.parse) v = opts.parse(v);
   a[key] = v;
   saveAnswers(a);
@@ -376,9 +399,10 @@ function have(cmd) {
 
 async function supabase(a) {
   step('Supabase');
-  await need(a, 'supabaseAccessToken', 'Supabase access token', {
-    secret: true, hint: 'supabase.com → Account → Access Tokens → Generate new token',
-  });
+  if (!a.supabaseAccessToken) {
+    a.supabaseAccessToken = await supabaseBrowserLogin();
+    saveAnswers(a);
+  }
   const api = mgmt(a);
   if (!a.ref) await chooseOrCreateProject(a, api);
   const project = await waitForProject(a, api);
@@ -443,12 +467,51 @@ async function supabase(a) {
   ok('powersync_role (replication, read-only)');
 }
 
+/** A Supabase access token, from the browser (Enter) or pasted. */
+async function supabaseBrowserLogin() {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pasted = await ask('  Supabase sign-in: just press Enter to open the browser (or paste an access token): ', { secret: true });
+    if (pasted) {
+      if (SUPABASE_TOKEN_RE.test(pasted)) return pasted;
+      warn('That is not a Supabase access token (sbp_…).');
+      continue;
+    }
+    const ecdh = createECDH('prime256v1');
+    ecdh.generateKeys();
+    const sessionId = randomUUID();
+    const tokenName = `forkast_setup_${hostname().replace(/[^\w.-]/g, '')}_${Math.floor(Date.now() / 1000)}`;
+    const url = supabaseLoginUrl({ sessionId, tokenName, publicKeyHex: ecdh.getPublicKey('hex', 'uncompressed') });
+    console.log(dim(`  If the browser doesn't open, open this link:\n  ${url}`));
+    openBrowser(url);
+    for (let tries = 0; tries < 3; tries++) {
+      const code = await ask('  Type the verification code shown in the browser, then press Enter: ');
+      if (!code) continue;
+      const r = await http('GET', `https://api.supabase.com/platform/cli/login/${sessionId}?device_code=${encodeURIComponent(code)}`);
+      if (!r.ok || !r.json?.access_token) { warn(`Supabase didn't accept the code (HTTP ${r.status}).`); continue; }
+      let token;
+      try { token = decryptSupabaseLoginToken(ecdh, r.json); } catch { token = ''; }
+      if (SUPABASE_TOKEN_RE.test(token)) { ok(`signed in to Supabase (access token ${tokenName})`); return token; }
+      warn('Could not read the token Supabase sent back.');
+      break;
+    }
+    warn('Browser sign-in failed. Try again, or paste a token: supabase.com → Account → Access Tokens → Generate new token.');
+  }
+  fail('No Supabase access token.');
+}
+
+function openBrowser(url) {
+  // No shell: the URL has `&`, which cmd.exe would split on.
+  const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
+    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  try { spawnSync(cmd, args, { stdio: 'ignore', timeout: 10_000 }); } catch { /* the link is printed */ }
+}
+
 async function chooseOrCreateProject(a, api) {
   const projects = await api.call('GET', '/v1/projects');
   if (projects.length) {
     console.log(dim('  Your projects:'));
     for (const p of projects) console.log(dim(`    ${p.id}  ${p.name}  (${p.region})`));
-    const pick = await ask('  Project ref to use, or Enter to create a new project: ');
+    const pick = await ask('  Paste the ref of a project to reuse it, or just press Enter to create a new one: ');
     if (pick) {
       a.ref = pick.replace(/^https?:\/\//, '').split('.')[0];
       saveAnswers(a);
@@ -460,9 +523,10 @@ async function chooseOrCreateProject(a, api) {
   let org = orgs[0];
   if (orgs.length > 1) {
     orgs.forEach((o, i) => console.log(dim(`    ${i + 1}. ${o.name}`)));
-    org = orgs[Number(await ask('  Organization number: ')) - 1] ?? fail('No such organization.');
+    org = orgs[Number(await ask('  Type the organization number, then press Enter: ')) - 1] ?? fail('No such organization.');
   }
-  const region = (await ask(`  Region [${DEFAULT_SUPABASE_REGION}]: `)) || DEFAULT_SUPABASE_REGION;
+  // No question: Frankfurt unless FORKAST_SUPABASE_REGION says otherwise.
+  const region = process.env.FORKAST_SUPABASE_REGION || DEFAULT_SUPABASE_REGION;
   if (!region.startsWith('eu-')) warn(`${region} is not in the EU: Forkast keeps data in the EU (ADR-002/008).`);
   a.dbPassword ??= randomBytes(24).toString('base64url');
   saveAnswers(a); // before creating: the password must survive a crash right after
@@ -597,7 +661,7 @@ async function choosePowerSyncInstance(a, env) {
   let p = projects[0];
   if (projects.length > 1) {
     projects.forEach((x, i) => console.log(dim(`    ${i + 1}. ${x.orgName} / ${x.projectName}`)));
-    p = projects[Number(await ask('  PowerSync project number: ')) - 1] ?? fail('No such project.');
+    p = projects[Number(await ask('  Type the PowerSync project number, then press Enter: ')) - 1] ?? fail('No such project.');
   }
   a.powersyncProjectId = p.projectId;
   a.powersyncOrgId = p.orgId;
@@ -605,7 +669,7 @@ async function choosePowerSyncInstance(a, env) {
     console.log(dim(`  Instances in ${p.projectName}:`));
     for (const i of p.instances) console.log(dim(`    ${i.id}  ${i.name}`));
     if (a.staging) console.log(dim('  Staging: pick an instance production does NOT use. Check by ID, not by name: production is the <id> in the app\'s <id>.powersync.journeyapps.com requests.'));
-    const pick = await ask('  Instance ID to use, or Enter to create a new one: ');
+    const pick = await ask('  Paste the ID of an instance to reuse it, or just press Enter to create a new one: ');
     if (pick) a.powersyncInstanceId = pick.replace(/^https?:\/\//, '').split('.')[0];
   }
   saveAnswers(a);
@@ -632,11 +696,13 @@ async function cloudflare(a) {
   let subdomain = (await cf(subPath)).json?.result?.subdomain;
   if (!subdomain) {
     // First Worker on this account: register the workers.dev subdomain.
-    const proposal = `forkast-${randomBytes(3).toString('hex')}`;
-    const wanted = (await ask(`  Choose your workers.dev subdomain [${proposal}]: `)) || proposal;
-    const put = await cf(subPath, 'PUT', { subdomain: wanted });
-    subdomain = put.json?.result?.subdomain;
-    if (!subdomain) fail(`Could not register ${wanted}.workers.dev: ${put.text.slice(0, 300)}`);
+    // No question: a random name, retried if taken. It only shows in the URL.
+    let put;
+    for (let i = 0; i < 3 && !subdomain; i++) {
+      put = await cf(subPath, 'PUT', { subdomain: `forkast-${randomBytes(3).toString('hex')}` });
+      subdomain = put.json?.result?.subdomain;
+    }
+    if (!subdomain) fail(`Could not register a workers.dev subdomain: ${put.text.slice(0, 300)}`);
     ok(`workers.dev subdomain ${subdomain} registered`);
   }
   const toml = readFileSync(join(ROOT, 'wrangler.toml'), 'utf8');
@@ -684,7 +750,9 @@ async function githubRepo(a) {
   // Staging lives next to production, in the same repository: never a new one.
   if (a.staging) fail('Staging needs `origin` to be your own repository (the one production deploys from), with admin rights.');
   const login = gh(['api', 'user', '-q', '.login']).stdout.trim();
-  const name = (await ask('  Name for your new private repository [forkast]: ')) || 'forkast';
+  // No question: `forkast`, or `forkast-2`… if you already have one.
+  let name = 'forkast';
+  for (let n = 2; gh(['repo', 'view', `${login}/${name}`, '--json', 'name']).status === 0; n++) name = `forkast-${n}`;
   if (git(['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true') {
     console.log(dim('  Fetching the full history (shallow clone)…'));
     if (git(['fetch', '--unshallow', 'origin']).status !== 0) fail('git fetch --unshallow failed.');
@@ -742,13 +810,8 @@ async function github(a) {
     return;
   }
 
-  // The smoke set creates households: it needs the bootstrap gate open on the
-  // instance it tests (docs/DEPLOY.md §6). Off by default.
-  const smoke = (await ask('  Run the browser smoke tests against this instance after each deploy? [y/N] ')).toLowerCase();
-  if (smoke === 'y' || smoke === 'yes') {
-    gh(['variable', 'set', 'FORKAST_URL', '--repo', repo, '--body', a.appUrl]);
-    ok('FORKAST_URL set: the smoke set will run after each deploy');
-  }
+  // No question about the browser smoke set: it is off unless you set the
+  // FORKAST_URL variable yourself (docs/DEPLOY.md §6).
 
   if (a.firstPush) {
     const push = spawnSync('git', ['push', '-u', 'origin', 'HEAD:main'], { cwd: ROOT, stdio: 'inherit' });
