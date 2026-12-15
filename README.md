@@ -57,7 +57,13 @@ Leaving these out was a decision, written down with its reasons in the [requirem
 
 ## Screenshots
 
-*To come, captured from a demo instance with invented data.*
+Captured from a test instance, with the seeded family dishes and a week filled by "Surprise me".
+
+<p>
+  <img src="docs/screenshots/plan.jpg" width="250" alt="The week's plan, with tonight's dinner on top">
+  <img src="docs/screenshots/list.jpg" width="250" alt="The shopping list, grouped by store department">
+  <img src="docs/screenshots/dishes.jpg" width="250" alt="The dish catalog, with filters and What can I make?">
+</p>
 
 ## Architecture
 
