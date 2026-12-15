@@ -310,7 +310,7 @@ PowerSync's SQLite runs as WASM and needs `SharedArrayBuffer`, which browsers on
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: credentialless`
 - `Cross-Origin-Resource-Policy: same-origin`
-- the security headers (CSP in report-only mode, HSTS, …).
+- the security headers (CSP, HSTS, …). The CSP is report-only unless the GitHub variable `CSP_ENFORCE` is `true` (§5.4).
 
 ### 5.1 First deploy, from your machine
 
@@ -345,6 +345,14 @@ You should see the COOP and COEP headers. In the browser console, `crossOriginIs
 - **Account ID**: shown on the Workers & Pages overview page.
 
 ---
+
+### 5.4 Enforcing the CSP (optional, recommended)
+
+The Worker sends its Content-Security-Policy in **report-only** mode by default: violations show up in the browser console and nothing is blocked. To enforce it, set the GitHub variable `CSP_ENFORCE` to `true` and redeploy (any value other than exactly `true` keeps report-only).
+
+- With a staging instance (§14), set it first on the `staging` **Environment** (Settings → Environments → staging → variables), redeploy, and check that the smoke set is green there: BT-07 fails on any blocked resource. Then set it as a **repository** variable for production.
+- Without staging: set it as a repository variable, redeploy, open the app in a private window and check the console (no "Refused to …" errors) and that sync works.
+- To go back: delete the variable and redeploy.
 
 ## 6. GitHub Actions
 

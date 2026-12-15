@@ -177,6 +177,9 @@ jobs:
       - name: Publish build_id.txt
         run: printf '%s' "${{ github.sha }}" > build/web/build_id.txt
 
+      - name: Worker header tests
+        run: node --test worker/index.test.mjs
+
       - name: Deploy the Worker to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
@@ -186,4 +189,9 @@ jobs:
           # WORKER_NAME (environment variable, staging only) deploys the same
           # build under another Worker name, i.e. another workers.dev host.
           # Unset → the name in wrangler.toml (production).
-          command: ${{ vars.WORKER_NAME && format('deploy --name {0}', vars.WORKER_NAME) || 'deploy' }}
+          # CSP_ENFORCE (variable, environment or repository): "true" makes
+          # the Worker send an enforced CSP instead of a report-only one
+          # (worker/index.js, cspHeaderName). Staging first, then the repo.
+          command: >-
+            ${{ vars.WORKER_NAME && format('deploy --name {0}', vars.WORKER_NAME) || 'deploy' }}
+            --var CSP_ENFORCE:${{ vars.CSP_ENFORCE == 'true' && 'true' || 'false' }}

@@ -113,8 +113,9 @@ SELECT throws_ok($sql$ SELECT public.redeem_pairing_code('000000') $sql$, '42501
     'anon cannot call redeem_pairing_code()');
 
 -- ------------------------------------------------------------
--- D. As anon, WITH table privileges (seed.sql, like the owner's project): a
---    household table read fails closed in the policy's auth_household_ids().
+-- D. As anon: a household table read fails closed. Since 00035 (P4) anon holds
+--    no table privilege, so it stops at the privilege check; before, with the
+--    legacy grants, it failed in the policy's auth_household_ids(). Both 42501.
 -- ------------------------------------------------------------
 SELECT throws_ok(format('SELECT count(*) FROM public.%I', t), '42501', NULL,
     'anon read of ' || t || ' is refused (42501), not answered')

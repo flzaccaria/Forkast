@@ -11,15 +11,12 @@
 const CRITICAL_ASSET_RE = /\.(worker\.js|wasm)$/;
 
 // Content-Security-Policy tuned for Flutter Web (CanvasKit renderer) + Supabase
-// + PowerSync. Shipped in REPORT-ONLY first (see the header name below): it
-// surfaces violations in the browser console without blocking, so the policy
-// can be tightened against a real deployment before enforcing.
-//
-// To ENFORCE: rename the response header from
-//   'Content-Security-Policy-Report-Only'  ->  'Content-Security-Policy'
-// after confirming the console shows no blocking violations (acceptance: app +
-// sync work, no CSP errors). Consider narrowing the wildcard origins below to
-// the exact Supabase project + PowerSync instance hosts at that point.
+// + PowerSync. Report-only or enforced per instance, by the Worker variable
+// CSP_ENFORCE (see cspHeaderName): "true" sends `Content-Security-Policy`,
+// anything else (unset included) `Content-Security-Policy-Report-Only`.
+// deploy-instance.yml passes it from the GitHub variable of the same name, so
+// staging can enforce first and production follow once staging's smoke set is
+// green (BT-363). Rolling back is unsetting the variable and redeploying.
 //
 // Notes on the directives:
 //  - 'wasm-unsafe-eval' + gstatic: CanvasKit loads canvaskit.js (script) and
@@ -28,6 +25,10 @@ const CRITICAL_ASSET_RE = /\.(worker\.js|wasm)$/;
 //  - blob:/worker-src: PowerSync spins up web workers, some from blob: URLs.
 //  - connect-src: Supabase REST/Realtime (https + wss) and the PowerSync
 //    streaming endpoint (journeyapps.com). Wildcards keep this deploy-agnostic.
+//  - fonts.gstatic.com (connect-src + font-src): Flutter web fetches Roboto and
+//    its fallback fonts (glyphs the bundled fonts lack) from there with fetch().
+//    It was BT-07's one documented report-only violation; enforced without it,
+//    a missing glyph would render as tofu instead of falling back.
 const CSP = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -37,10 +38,10 @@ const CSP = [
   "script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "font-src 'self' data:",
+  "font-src 'self' data: https://fonts.gstatic.com",
   "worker-src 'self' blob:",
   "child-src 'self' blob:",
-  "connect-src 'self' https://www.gstatic.com " +
+  "connect-src 'self' https://www.gstatic.com https://fonts.gstatic.com " +
     "https://*.supabase.co wss://*.supabase.co " +
     "https://*.journeyapps.com wss://*.journeyapps.com",
   "manifest-src 'self'",
@@ -77,6 +78,15 @@ const PERMISSIONS_POLICY = [
   'payment=()',
   'usb=()',
 ].join(', ');
+
+// Header name for the CSP, from the Worker variable CSP_ENFORCE. Strict on
+// purpose: only the exact string "true" enforces, so a typo stays report-only
+// (the safe direction: nothing gets blocked by mistake).
+export function cspHeaderName(env) {
+  return env && env.CSP_ENFORCE === 'true'
+    ? 'Content-Security-Policy'
+    : 'Content-Security-Policy-Report-Only';
+}
 
 export default {
   async fetch(request, env) {
@@ -117,10 +127,10 @@ export default {
     // type so we never attach CSP to assets/JSON/wasm.
     const contentType = newResponse.headers.get('content-type') || '';
     if (contentType.includes('text/html')) {
-      // Report-only first; flip the header name to enforce once verified.
-      // The human-check page gets its own (also report-only) policy.
+      // Report-only or enforced per instance (CSP_ENFORCE). The human-check
+      // page gets its own policy, under the same switch.
       newResponse.headers.set(
-        'Content-Security-Policy-Report-Only',
+        cspHeaderName(env),
         isCaptchaPage ? CAPTCHA_CSP : CSP,
       );
       if (isCaptchaPage) {
@@ -136,10 +146,9 @@ export default {
         'strict-origin-when-cross-origin',
       );
       newResponse.headers.set('Permissions-Policy', PERMISSIONS_POLICY);
-      // Anti-framing ATTIVO: `frame-ancestors 'none'` vive nella CSP, che è
-      // ancora Report-Only — cioè oggi non blocca nulla. Questo header sì,
-      // è capito da ogni browser, e diventa ridondante (innocuo) il giorno
-      // in cui la CSP passa a enforce.
+      // Anti-framing that works whatever CSP_ENFORCE says: `frame-ancestors
+      // 'none'` lives in the CSP, which blocks nothing while report-only.
+      // Redundant (harmless) where the CSP is enforced.
       newResponse.headers.set('X-Frame-Options', 'DENY');
     }
 
