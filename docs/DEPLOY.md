@@ -32,7 +32,7 @@ cd forkast
 node scripts/setup.mjs
 ```
 
-It asks for the PowerSync and Cloudflare tokens, signs you in to Supabase through the browser, and offers a default for everything else (press Enter). Where you already have something, it lists it and lets you pick it instead of creating a new one: a Supabase project, a PowerSync instance, a repository of yours as `origin`.
+It asks for the PowerSync and Cloudflare tokens and signs you in to Supabase through the browser; every other prompt says when pressing Enter is all it takes. Where you already have something, it lists it and lets you pick it instead of creating a new one: a Supabase project, a PowerSync instance, a repository of yours as `origin`.
 
 | Step | Done through | By hand |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ It asks for the PowerSync and Cloudflare tokens, signs you in to Supabase throug
 | writes `env.json` for local builds | | §4 |
 | sets every GitHub Actions secret, pushes, starts the first deploy and one keep-alive run | `gh`, `git push` | §6, §7 |
 
-It asks once whether the browser smoke set should run against this instance after each deploy (default no; see §6 for why it matters with the gate closed).
+It doesn't ask for names or regions: the Supabase project is `forkast` in Frankfurt (set `FORKAST_SUPABASE_REGION`, e.g. `eu-west-1`, before running it to change the region), the repository is `forkast` (`forkast-2`… if you already have one), the workers.dev subdomain is a random `forkast-xxxxxx`. The browser smoke set stays off: to run it after each deploy, set the `FORKAST_URL` variable yourself (§6, and why it matters with the gate closed).
 
 Notes:
 - **Re-runnable.** Each step is idempotent: if something stops it, fix the cause and run it again. Your answers and the generated passwords are kept in `.setup.local.json` (git-ignored, readable only by you); keep it. Without it a re-run asks again from scratch: pick your existing project and instance from the lists, don't create new ones. The Supabase **secret** key is used only on your machine and is never stored in GitHub.
