@@ -8,8 +8,9 @@
 //                                          browser smoke set (docs/DEPLOY.md §14)
 //
 // What still needs a browser (≈5 minutes, docs/DEPLOY.md §0): signing up to
-// Supabase, PowerSync and Cloudflare, one PowerSync project, and one token per
-// service. None of the three lets an API create an account or a token.
+// Supabase, PowerSync and Cloudflare, one PowerSync project, and a token on
+// PowerSync and Cloudflare (CI keeps using them; neither lets an API mint a
+// long-lived one). Supabase's token comes from a browser sign-in done here.
 // Everything else is done here, through the services' own APIs and CLIs:
 //
 //   GitHub     your own private repository (`gh repo create`), unless `origin`
@@ -35,11 +36,11 @@
 // No dependencies: run it straight from a clone, no `npm install`.
 
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createDecipheriv, createECDH, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import {
   chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -146,6 +147,28 @@ export function workerName(wranglerToml, { staging = false } = {}) {
   const name = wranglerToml.match(/^name\s*=\s*"([^"]+)"/m)?.[1];
   if (!name) throw new Error('no `name = "…"` in wrangler.toml');
   return staging ? `${name}-staging` : name;
+}
+
+// ── Supabase browser login: the same flow as `supabase login` (CLI 2.109.1,
+// internal/login/login.go), done here because the CLI keeps the token in the
+// OS keyring, where this script can't read it. The dashboard creates an access
+// token, encrypts it for our ephemeral P-256 key and hands it over once the
+// user types the verification code it shows. Not a documented API: if it ever
+// breaks, pasting a token at the same prompt still works.
+export const SUPABASE_TOKEN_RE = /^sbp_(oauth_)?[a-f0-9]{40}$/;
+
+export function supabaseLoginUrl({ sessionId, tokenName, publicKeyHex }) {
+  const q = new URLSearchParams({ session_id: sessionId, token_name: tokenName, public_key: publicKeyHex });
+  return `https://supabase.com/dashboard/cli/login?${q}`;
+}
+
+/** Decrypts the dashboard's answer: ECDH(P-256) secret → AES-256-GCM, tag last. */
+export function decryptSupabaseLoginToken(ecdh, { access_token, public_key, nonce }) {
+  const secret = ecdh.computeSecret(Buffer.from(public_key, 'hex'));
+  const data = Buffer.from(access_token, 'hex');
+  const decipher = createDecipheriv('aes-256-gcm', secret, Buffer.from(nonce, 'hex'));
+  decipher.setAuthTag(data.subarray(data.length - 16));
+  return Buffer.concat([decipher.update(data.subarray(0, data.length - 16)), decipher.final()]).toString('utf8');
 }
 
 /** Worker URL: `<worker name>.<subdomain>.workers.dev`. */
@@ -376,9 +399,10 @@ function have(cmd) {
 
 async function supabase(a) {
   step('Supabase');
-  await need(a, 'supabaseAccessToken', 'Supabase access token', {
-    secret: true, hint: 'supabase.com → Account → Access Tokens → Generate new token',
-  });
+  if (!a.supabaseAccessToken) {
+    a.supabaseAccessToken = await supabaseBrowserLogin();
+    saveAnswers(a);
+  }
   const api = mgmt(a);
   if (!a.ref) await chooseOrCreateProject(a, api);
   const project = await waitForProject(a, api);
@@ -441,6 +465,45 @@ async function supabase(a) {
   saveAnswers(a);
   await api.sql(powersyncRoleSql(a.powersyncDbPassword));
   ok('powersync_role (replication, read-only)');
+}
+
+/** A Supabase access token, from the browser (Enter) or pasted. */
+async function supabaseBrowserLogin() {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pasted = await ask('  Press Enter to sign in to Supabase in your browser (or paste an access token): ', { secret: true });
+    if (pasted) {
+      if (SUPABASE_TOKEN_RE.test(pasted)) return pasted;
+      warn('That is not a Supabase access token (sbp_…).');
+      continue;
+    }
+    const ecdh = createECDH('prime256v1');
+    ecdh.generateKeys();
+    const sessionId = randomUUID();
+    const tokenName = `forkast_setup_${hostname().replace(/[^\w.-]/g, '')}_${Math.floor(Date.now() / 1000)}`;
+    const url = supabaseLoginUrl({ sessionId, tokenName, publicKeyHex: ecdh.getPublicKey('hex', 'uncompressed') });
+    console.log(dim(`  If the browser doesn't open, open this link:\n  ${url}`));
+    openBrowser(url);
+    for (let tries = 0; tries < 3; tries++) {
+      const code = await ask('  Verification code shown in the browser: ');
+      if (!code) continue;
+      const r = await http('GET', `https://api.supabase.com/platform/cli/login/${sessionId}?device_code=${encodeURIComponent(code)}`);
+      if (!r.ok || !r.json?.access_token) { warn(`Supabase didn't accept the code (HTTP ${r.status}).`); continue; }
+      let token;
+      try { token = decryptSupabaseLoginToken(ecdh, r.json); } catch { token = ''; }
+      if (SUPABASE_TOKEN_RE.test(token)) { ok(`signed in to Supabase (access token ${tokenName})`); return token; }
+      warn('Could not read the token Supabase sent back.');
+      break;
+    }
+    warn('Browser sign-in failed. Try again, or paste a token: supabase.com → Account → Access Tokens → Generate new token.');
+  }
+  fail('No Supabase access token.');
+}
+
+function openBrowser(url) {
+  // No shell: the URL has `&`, which cmd.exe would split on.
+  const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
+    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  try { spawnSync(cmd, args, { stdio: 'ignore', timeout: 10_000 }); } catch { /* the link is printed */ }
 }
 
 async function chooseOrCreateProject(a, api) {

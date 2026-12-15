@@ -9,7 +9,7 @@ Forkast is a finished personal project, provided as-is, with no support. There i
 | [Cloudflare Workers](https://workers.cloudflare.com) | Serves the web app (PWA) with the headers it needs | Free |
 | [GitHub Actions](https://github.com/features/actions) | Deploys, migrations, sync rules, keep-alive, tests | Free |
 
-There are two ways through it. The **fast path** (§0) takes a few minutes of your time: you sign up to three services and create one token on each, then one script does the rest. Sections 1–7 describe each step by hand; they are the reference for what the script does, and the way to go if you'd rather not run it. Dates in this repository's docs are written DD/MM/YYYY.
+There are two ways through it. The **fast path** (§0) takes a few minutes of your time: you sign up to three services and create a token on two of them, then one script does the rest. Sections 1–7 describe each step by hand; they are the reference for what the script does, and the way to go if you'd rather not run it. Dates in this repository's docs are written DD/MM/YYYY.
 
 > ⚠️ **Anyone who can open your app's URL can use it, until you close the bootstrap gate.** Each new browser signs in anonymously and, while the gate is open, gets its own household on *your* Supabase project, with a seeded catalog that uses your free-plan quota. The gate ships open so that your first device can start; close it once your devices are set up (§8, step 5). After that a stranger who opens the URL only sees a "join with a code" screen and creates nothing. Don't advertise the URL anyway: a signed-in stranger can still try pairing codes, which are throttled per device; turning CAPTCHA on (§13) stops strangers from minting the fresh identities that sidestep that throttle.
 
@@ -19,8 +19,8 @@ There are two ways through it. The **fast path** (§0) takes a few minutes of yo
 
 What you need on your machine: **Node.js 20+**, **git**, and the **GitHub CLI** (`gh`, logged in with `gh auth login`) on the GitHub account that will own your copy. Not Flutter: the app is built by GitHub Actions.
 
-**In the dashboards (about 5 minutes).** No service lets a script create an account or a token, so these are yours:
-1. **Supabase**: sign up. Account → **Access Tokens** → generate one.
+**In the dashboards (about 5 minutes).** No service lets a script create an account, and PowerSync and Cloudflare need a long-lived token that GitHub Actions keeps using, so these are yours:
+1. **Supabase**: sign up. That's all: the script signs you in through the browser (press Enter, then type the verification code the page shows), which creates the access token it uses on your machine. You can also paste a token from Account → **Access Tokens** at that prompt.
 2. **PowerSync**: sign up and create a **project** (no instance: the script creates it). Account menu → **Personal access tokens** → create one.
 3. **Cloudflare**: sign up. My Profile → **API Tokens** → *Create Token* → template **Edit Cloudflare Workers**.
 
@@ -32,7 +32,7 @@ cd forkast
 node scripts/setup.mjs
 ```
 
-It asks for the three tokens and offers a default for everything else (press Enter). Where you already have something, it lists it and lets you pick it instead of creating a new one: a Supabase project, a PowerSync instance, a repository of yours as `origin`.
+It asks for the PowerSync and Cloudflare tokens, signs you in to Supabase through the browser, and offers a default for everything else (press Enter). Where you already have something, it lists it and lets you pick it instead of creating a new one: a Supabase project, a PowerSync instance, a repository of yours as `origin`.
 
 | Step | Done through | By hand |
 | --- | --- | --- |
