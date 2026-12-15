@@ -391,7 +391,9 @@ function git(args) {
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
 function have(cmd) {
-  const r = spawnSync(cmd, ['--version'], { shell: process.platform === 'win32', stdio: 'ignore' });
+  // No shell: gh and git are real executables on Windows too, and a shell with
+  // an args array triggers Node's DEP0190 warning.
+  const r = spawnSync(cmd, ['--version'], { stdio: 'ignore' });
   return r.status === 0;
 }
 
@@ -481,7 +483,7 @@ async function supabaseBrowserLogin() {
     const sessionId = randomUUID();
     const tokenName = `forkast_setup_${hostname().replace(/[^\w.-]/g, '')}_${Math.floor(Date.now() / 1000)}`;
     const url = supabaseLoginUrl({ sessionId, tokenName, publicKeyHex: ecdh.getPublicKey('hex', 'uncompressed') });
-    console.log(dim(`  If the browser doesn't open, open this link:\n  ${url}`));
+    console.log(dim(`  If the browser doesn't open, or is signed in to another Supabase account,\n  open this link (a private window works):\n  ${url}`));
     openBrowser(url);
     for (let tries = 0; tries < 3; tries++) {
       const code = await ask('  Type the verification code shown in the browser, then press Enter: ');
@@ -519,8 +521,13 @@ async function chooseOrCreateProject(a, api) {
     }
   }
   const orgs = await api.call('GET', '/v1/organizations');
-  if (!orgs.length) fail('Your Supabase account has no organization: create one in the dashboard, then re-run.');
   let org = orgs[0];
+  if (!org) {
+    // A brand-new account has none (seen 15/12/2026): create it rather than
+    // sending the user back to the dashboard. New organizations start on Free.
+    org = await api.call('POST', '/v1/organizations', { name: 'forkast' });
+    ok(`organization ${org.name} created`);
+  }
   if (orgs.length > 1) {
     orgs.forEach((o, i) => console.log(dim(`    ${i + 1}. ${o.name}`)));
     org = orgs[Number(await ask('  Type the organization number, then press Enter: ')) - 1] ?? fail('No such organization.');
@@ -531,7 +538,7 @@ async function chooseOrCreateProject(a, api) {
   a.dbPassword ??= randomBytes(24).toString('base64url');
   saveAnswers(a); // before creating: the password must survive a crash right after
   const created = await api.call('POST', '/v1/projects', {
-    name: a.staging ? 'forkast-staging' : 'forkast', organization_slug: org.slug, db_pass: a.dbPassword,
+    name: a.staging ? 'forkast-staging' : 'forkast', organization_slug: org.slug ?? org.id, db_pass: a.dbPassword,
     region_selection: { type: 'specific', code: region },
   });
   a.ref = created.id ?? created.ref;
@@ -726,7 +733,7 @@ function writeEnvJson(a) {
 
 function gh(args, input) {
   return spawnSync('gh', args, {
-    cwd: ROOT, input, encoding: 'utf8', shell: process.platform === 'win32',
+    cwd: ROOT, input, encoding: 'utf8',
     stdio: [input === undefined ? 'inherit' : 'pipe', 'pipe', 'pipe'],
   });
 }
