@@ -7,7 +7,7 @@ import {
   keepaliveKeyPair, powersyncProjects, powersyncRoleSql, readNameRegion, serviceYaml, sessionPoolerUrl,
   signingPlan, workerUrl, workerName, authConfig, githubTargets,
   TURNSTILE_TEST_SECRET, TURNSTILE_TEST_SITE_KEY,
-  decryptSupabaseLoginToken, supabaseLoginUrl, SUPABASE_TOKEN_RE,
+  decryptSupabaseLoginToken, powersyncTokenRefused, supabaseLoginUrl, SUPABASE_TOKEN_RE,
 } from './setup.mjs';
 import { createCipheriv, createECDH, randomBytes } from 'node:crypto';
 
@@ -186,4 +186,11 @@ test('Supabase browser login URL: session, token name and the uncompressed publi
   assert.equal(u.searchParams.get('public_key'), pk);
   assert.doesNotMatch('sbp_short', SUPABASE_TOKEN_RE);
   assert.match(`sbp_oauth_${'0'.repeat(40)}`, SUPABASE_TOKEN_RE);
+});
+
+test('PowerSync: a refused token is recognised, not read as "no project"', () => {
+  const refused = '{\n  "cloudInstances": {},\n  "linkedInstances": []\n}\n'
+    + ' \u001b[33m»\u001b[39m   Warning: Failed to fetch cloud instances: [ACCESS_DENIED] null\n';
+  assert.equal(powersyncTokenRefused(refused), true);
+  assert.equal(powersyncTokenRefused('{"cloudInstances":{},"linkedInstances":[]}'), false);
 });
