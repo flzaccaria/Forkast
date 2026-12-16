@@ -12,6 +12,14 @@ extension UnitL10n on Unit {
       };
 }
 
+/// The unit as shown next to a quantity. Only the piece abbreviation changes
+/// with the language (pz / pc / stk); the stored value stays `pz`, and the
+/// metric symbols are the same everywhere. Anything unrecognized is shown as is.
+String localizedUnitSymbol(String? stored, AppLocalizations l) {
+  if (stored == null) return '';
+  return Unit.tryParse(stored) == Unit.pezzo ? l.unitPezzoSymbol : stored;
+}
+
 extension DifficultyL10n on Difficulty {
   String localizedLabel(AppLocalizations l) => switch (this) {
         Difficulty.facile => l.difficultyFacile,

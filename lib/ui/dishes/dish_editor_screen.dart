@@ -474,7 +474,10 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
               child: QtyField(
                 controller: row.qtyController,
                 isDense: true,
-                suffixText: row.ingredient.unit,
+                suffixText: localizedUnitSymbol(
+                  row.ingredient.unit,
+                  AppLocalizations.of(context),
+                ),
               ),
             ),
           IconButton(

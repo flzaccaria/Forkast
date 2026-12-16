@@ -752,6 +752,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unitPezzo => 'Piece (pc)';
 
   @override
+  String get unitPezzoSymbol => 'pc';
+
+  @override
   String get difficultyFacile => 'Easy';
 
   @override

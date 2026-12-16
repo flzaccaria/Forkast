@@ -311,7 +311,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
           qty: line.ingredient.isQb || line.qtyBase4 == null
               ? null
               : '${formatQty(line.qtyBase4!, locale: locale)} '
-                  '${line.ingredient.unit}',
+                  '${localizedUnitSymbol(line.ingredient.unit, l)}',
           owned: owned?.contains(line.ingredient.id),
         ),
     ];

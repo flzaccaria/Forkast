@@ -222,6 +222,7 @@
   "unitMillilitri": "Millilitres (ml)",
   "unitLitri": "Litres (l)",
   "unitPezzo": "Piece (pc)",
+  "unitPezzoSymbol": "pc",
 
   "difficultyFacile": "Easy",
   "difficultyMedio": "Medium",
