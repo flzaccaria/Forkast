@@ -1,17 +1,18 @@
 // ignore_for_file: avoid_print
 //
 // Generatore del batch di import ricette (FR-36), indipendente dalla sorgente
-// (FR-37.1). Punto d'ingresso: `tool/recipe_import.dart` (l'alias storico
-// `tool/gz_import.dart` è stato rimosso l'11/12/2026: stessi argomenti).
+// (FR-37.1). Punto d'ingresso: `tool/recipe_import.dart`.
 //
 //   dart run tool/recipe_import.dart --source <dir> [--source <dir>]...
-//        [--report-only] [--apply] [--max-per-portata N] [--report-md <file>]
+//        [--default-source <key>] [--report-only] [--apply]
+//        [--max-per-portata N] [--report-md <file>]
 //
 // COSA FA. Legge una o più cartelle di dump JSON nel formato normalizzato
 //   {"source","title","category","ingredients":[["nome","quantità"],…],
 //    "url","difficulty","time","people"}
-// (`source` facoltativo: senza, è `giallozafferano`; `category` può essere
-// una stringa o una lista), risolve ogni ricetta con il mapping DELLA SUA
+// (`source` facoltativo solo con `--default-source <chiave>`, che lo assegna
+// ai dump che non lo dichiarano; `category` può essere una stringa o una
+// lista), risolve ogni ricetta con il mapping DELLA SUA
 // sorgente e produce i due asset di import (`assets/import_ricette.csv`,
 // `assets/import_ricette_ingredienti.csv`) più le righe nuove per
 // `assets/seed_ingredienti.csv` e `assets/seed_translations.json`.
@@ -52,8 +53,8 @@ void runGenerator(List<String> args) {
         'dumps (e.g. tool/.cache/dumps/<site>, written by '
         'tool/recipe_crawl.dart). Repeat --source for several sources.\n'
         'Usage: dart run tool/recipe_import.dart --source <dir> '
-        '[--source <dir>]... [--report-only] [--apply] '
-        '[--max-per-portata N] [--report-md <file>]');
+        '[--source <dir>]... [--default-source <key>] [--report-only] '
+        '[--apply] [--max-per-portata N] [--report-md <file>]');
     exitCode = 64; // EX_USAGE
     return;
   }
@@ -61,6 +62,22 @@ void runGenerator(List<String> args) {
   final recipes = <Map<String, dynamic>>[];
   for (final s in opts.sources) {
     recipes.addAll(loadRecipes(Directory(s)));
+  }
+  // Un dump senza `source` prende quella di --default-source; senza, è un
+  // errore: il mapping si sceglie per sorgente, e indovinarla vorrebbe dire
+  // leggere una ricetta con il vocabolario di un altro sito.
+  final withoutSource =
+      recipes.where((r) => recipeSourceKey(r['source'] as String?) == null);
+  if (withoutSource.isNotEmpty) {
+    if (opts.defaultSource == null) {
+      stderr.writeln('${withoutSource.length} dump senza "source": '
+          'aggiungilo ai dump o passa --default-source <chiave>.');
+      exitCode = 65; // EX_DATAERR
+      return;
+    }
+    for (final r in withoutSource) {
+      r['source'] = opts.defaultSource;
+    }
   }
   recipes.sort((a, b) => ((a['title'] as String?) ?? '')
       .compareTo((b['title'] as String?) ?? ''));
@@ -77,8 +94,8 @@ void runGenerator(List<String> args) {
 
   // Un mapping e un catalogo per sorgente, caricati alla prima ricetta che
   // li chiede. Il catalogo di una sorgente = catalogo committato + le SUE voci
-  // nuove: una voce proposta per i siti danesi non cambia come si risolvono
-  // le ricette GialloZafferano (è ciò che tiene fermo il gate di regressione).
+  // nuove: una voce proposta per un sito non cambia come si risolvono le
+  // ricette di un altro (è ciò che tiene fermo il gate di regressione).
   final mappings = <String, SourceMapping>{};
   final resolvers = <String, Resolver>{};
   Resolver resolverFor(String source) => resolvers.putIfAbsent(source, () {
@@ -97,7 +114,7 @@ void runGenerator(List<String> args) {
   var kept = <Recipe>[];
   final seenKeys = <String, String>{}; // seed_key -> titolo che l'ha preso
   for (final raw in recipes) {
-    final source = recipeSourceKey(raw['source'] as String?) ?? defaultSource;
+    final source = recipeSourceKey(raw['source'] as String?)!;
     final r = resolverFor(source).resolve(raw, seenKeys);
     if (r != null) kept.add(r);
   }
@@ -151,11 +168,10 @@ void runGenerator(List<String> args) {
 
   // Le sorgenti di QUESTA esecuzione sostituiscono le proprie righe; quelle
   // delle altre sorgenti restano come sono state spedite. Senza, un batch
-  // solo danese riscriverebbe `import_ricette.csv` senza le ricette
-  // GialloZafferano — e i dump GZ da cui rigenerarle non ci sono più.
+  // con una sola sorgente riscriverebbe `import_ricette.csv` senza le
+  // ricette delle altre — e i dump da cui rigenerarle possono non esserci più.
   final runSources = <String>{
-    for (final raw in recipes)
-      recipeSourceKey(raw['source'] as String?) ?? defaultSource,
+    for (final raw in recipes) recipeSourceKey(raw['source'] as String?)!,
   };
   final preserved = PreservedRows.read(runSources);
   _writeRecipesCsv(kept, preserved);
@@ -179,7 +195,7 @@ void runGenerator(List<String> args) {
 
 class GeneratorOptions {
   GeneratorOptions(this.sources, this.apply, this.reportOnly,
-      this.maxPerPortata, this.reportMd);
+      this.maxPerPortata, this.reportMd, {this.defaultSource});
 
   /// Cartelle di dump. Ripetibile: un batch multi-sorgente è UNA esecuzione,
   /// così le collisioni di seed_key fra sorgenti si vedono qui.
@@ -199,12 +215,16 @@ class GeneratorOptions {
   /// Dove scrivere il report Markdown riga-per-riga (FR-37 PoC), se richiesto.
   final String? reportMd;
 
+  /// Sorgente dei dump che non la dichiarano (`--default-source`).
+  final String? defaultSource;
+
   static GeneratorOptions parse(List<String> args) {
     final sources = <String>[];
     var apply = false;
     var reportOnly = false;
     var maxPerPortata = 0;
     String? reportMd;
+    String? defaultSource;
     for (var i = 0; i < args.length; i++) {
       switch (args[i]) {
         case '--source':
@@ -217,9 +237,12 @@ class GeneratorOptions {
           maxPerPortata = int.parse(args[++i]);
         case '--report-md':
           reportMd = args[++i];
+        case '--default-source':
+          defaultSource = recipeSourceKey(args[++i]);
       }
     }
-    return GeneratorOptions(sources, apply, reportOnly, maxPerPortata, reportMd);
+    return GeneratorOptions(sources, apply, reportOnly, maxPerPortata, reportMd,
+        defaultSource: defaultSource);
   }
 }
 

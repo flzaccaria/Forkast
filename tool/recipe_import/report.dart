@@ -1,7 +1,7 @@
-// Report da console del generatore. Il formato è quello storico di
-// tool/gz_import.dart, riga per riga: il gate di regressione dello Step 1
-// FR-37 confronta proprio questo testo fra il generatore di prima e quello
-// di adesso, sugli stessi dump GialloZafferano.
+// Report da console del generatore. Il formato è quello storico del primo
+// generatore, riga per riga: il gate di regressione dello Step 1 FR-37
+// confronta proprio questo testo fra il generatore di prima e quello di
+// adesso, sugli stessi dump.
 
 import 'dart:io';
 
@@ -44,7 +44,7 @@ class Report {
     }
     out.writeln('  per portata: ${byPortata.entries.map((e) => '${e.key} ${e.value}').join(', ')}');
     // Due mapping che estendono la stessa base dichiarano le stesse voci: si
-    // contano una volta sola (per un mapping singolo, come GZ, non cambia).
+    // contano una volta sola (per un mapping singolo non cambia).
     final seen = <String>{};
     final curated = [
       for (final m in mappings)

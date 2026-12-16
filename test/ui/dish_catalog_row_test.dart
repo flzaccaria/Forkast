@@ -79,7 +79,7 @@ void main() {
       tagIds: ['primo'],
       difficulty: 'difficile',
       timeEstimate: 'lento',
-      recipeSource: 'giallozafferano',
+      recipeSource: 'sitoricette',
     );
     // As the FR-36 import writes it: a seed_key next to the site's source.
     await exec("UPDATE dish SET seed_key = 'agnolotti-del-plin' "
@@ -149,7 +149,7 @@ void main() {
     expect(find.text('Lento'), findsOneWidget);
     // …the noise goes.
     expect(find.text('mai'), findsNothing);
-    expect(find.text('GialloZafferano'), findsNothing);
+    expect(find.text('Sitoricette'), findsNothing);
 
     await unmount(tester);
   });
@@ -201,7 +201,7 @@ void main() {
     await tester.tap(find.byTooltip('Filtri'));
     await settle(tester);
     // The curated label, not the stored slug.
-    expect(find.widgetWithText(FilterChip, 'GialloZafferano'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'Sitoricette'), findsOneWidget);
 
     await unmount(tester);
   });

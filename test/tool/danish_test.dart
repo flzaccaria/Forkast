@@ -61,7 +61,7 @@ void main() {
   });
 
   group('moveWeightHint', () {
-    test('Arla writes the hint in the name: it moves to the quantity', () {
+    test('a hint written in the name moves to the quantity', () {
       final s = moveWeightHint(
           const SplitLine('1 dåse', 'Koncentreret tomatpuré (ca. 140 g)'));
       expect((s.qty, s.name), ('1 dåse (ca. 140 g)', 'Koncentreret tomatpuré'));
@@ -190,7 +190,7 @@ void main() {
     });
   });
 
-  group('unitFromName (Arla writes the measure in the name)', () {
+  group('unitFromName (a measure written in the name)', () {
     bool filler(String w) => {'små', 'hakkede', 'store'}.contains(w);
 
     test('a measure after adjectives moves to the quantity', () {
@@ -288,7 +288,7 @@ void main() {
     test('a URL pasted into the name is removed', () {
       expect(
           cleanDanishName(
-              'Piskefløde https://www.arla.dk/opskrifter/fiskefileter-og-gronsager/'),
+              'Piskefløde https://www.site-b.example/opskrifter/fiskefileter-og-gronsager/'),
           'Piskefløde');
     });
 

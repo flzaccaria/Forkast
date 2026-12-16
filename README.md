@@ -122,9 +122,9 @@ supabase start && supabase db reset && supabase test db
 
 ## Recipes: tools included, content not
 
-The recipe batch the app can import is **not** part of this repository. It was generated from third-party sites for private use, and it is not covered by this project's license. The repository contains the tools to build your own batch for private use only: a polite crawler and the generator with its mappings (see [the deploy guide](docs/DEPLOY.md#9-generating-your-own-recipe-batch-optional-private-use-only)). Respect each site's terms and `robots.txt`.
+The recipe batch the app can import is **not** part of this repository. It was generated from third-party sites for private use, and it is not covered by this project's license. The repository contains the tools to build your own batch for private use only: a polite, generic crawler and the generator. Which sites to read, and how, goes in your own mapping files, which stay out of git: `tool/mappings/example.json` is the template (see [the deploy guide](docs/DEPLOY.md#9-generating-your-own-recipe-batch-optional-private-use-only)). Respect each site's terms and `robots.txt`.
 
-The site names mentioned in the code and docs (GialloZafferano, Valdemarsro, Arla) belong to their respective owners. This project is not affiliated with them.
+The recipe sites named in this project's history (GialloZafferano, Valdemarsro, Arla) belong to their respective owners. This project is not affiliated with them.
 
 ## License
 

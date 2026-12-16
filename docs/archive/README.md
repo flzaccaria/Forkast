@@ -10,8 +10,8 @@ Documents from Forkast's build phases, kept for the record. They are **not** cur
 | [Dev Prompt - What can I make](<Dev Prompt - What can I make.md>) | The developer prompt for FR-38. |
 | [Dev Prompt - Wrap-up and public release](<Dev Prompt - Wrap-up and public release.md>) | The developer prompt for the public release (English docs, MIT license, recipe batch out of the tree, deploy guide). |
 | [Dev Prompt - PowerSync keep-alive](<Dev Prompt - PowerSync keep-alive.md>) | The developer prompt for the keep-alive workflow. |
-| [PoC Report - FR-37 multi-source recipe import](<PoC Report - FR-37 multi-source recipe import.md>) | The proof-of-concept report on importing Valdemarsro and Arla recipes, with line-by-line traces of sample recipes. |
-| [FR-37 Batch Report - Valdemarsro and Arla](<FR-37 Batch Report - Valdemarsro and Arla.md>) | The report on the full Danish batch after the PoC was approved. |
+| [PoC Report - FR-37 multi-source recipe import](<PoC Report - FR-37 multi-source recipe import.md>) | The proof-of-concept report on importing recipes from two Danish sites, with line-by-line traces of sample recipes. |
+| [FR-37 Batch Report - Danish sources](<FR-37 Batch Report - Danish sources.md>) | The report on the full Danish batch after the PoC was approved. |
 | [QA Test Plan](<QA Test Plan.md>) | The first QA test plan, before the browser test suite replaced it. |
 | [Design Brief v0.2](<Design Brief v0.2.md>) | The visual system brief applied in v0.2. The code (`lib/ui/theme.dart`) is now the reference. |
 

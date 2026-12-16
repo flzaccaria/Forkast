@@ -1,0 +1,24 @@
+-- 00030 — Correzione dati una tantum: sorgenti ricetta scritte a mano (FR-35).
+--
+-- Chiesto dal PO il 10/10/2026 e applicato allora sull'istanza del
+-- proprietario: tre valori digitati nel campo "Sorgente" dell'editor (un
+-- dominio, una variante con una lettera in più, il nome di una rubrica del
+-- sito) erano la stessa fonte di un import FR-37, e nel foglio filtri
+-- comparivano come quattro chip. Un `UPDATE dish SET recipe_source = …` li ha
+-- portati tutti sulla chiave dell'import, su ogni household, aggiornando
+-- `updated_at` come in 00027 così che il cambio arrivasse a ogni dispositivo.
+--
+-- Dal 16/12/2026 il repository non nomina più i siti di ricette (vedi
+-- CLAUDE.md, "One mapping per source"): i valori letterali sono stati tolti da
+-- questo file, che è quindi un no-op. Non cambia nulla per nessuno:
+--  · sull'istanza del proprietario la migrazione è già applicata, e la CLI
+--    riconosce le migrazioni dal numero di versione, non dal contenuto;
+--  · su qualunque altro database l'UPDATE non trovava righe (i valori erano
+--    stati digitati a mano da una famiglia sola).
+--
+-- Dal 16/12/2026 l'editor piega comunque una variante di grafia su una
+-- sorgente già presente nel household (`recipeSourceKey(existing:)`), quindi
+-- lo stesso problema non si ripresenta con i trattini; un dominio o un nome
+-- diverso restano una sorgente diversa, per scelta.
+
+SELECT 1;

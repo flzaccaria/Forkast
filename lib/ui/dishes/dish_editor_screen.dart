@@ -97,7 +97,7 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
     setState(() {
       _nameController.text = dish?.name ?? '';
       _recipeUrlController.text = dish?.recipeUrl ?? '';
-      // Show the curated label ("GialloZafferano"), not the stored slug; it is
+      // Show the label ("Ricetta di famiglia"), not the stored slug; it is
       // re-normalized to the slug on save (FR-35).
       final source = dish?.recipeSource;
       _recipeSourceController.text =
@@ -211,9 +211,18 @@ class _DishEditorScreenState extends State<DishEditorScreen> {
 
     final rawUrl = _recipeUrlController.text.trim();
     final recipeUrl = rawUrl.isEmpty ? null : rawUrl;
-    // Stored as a canonical slug so "GialloZafferano", "Giallo Zafferano" and
-    // "giallozafferano" all land on one filter value (FR-35).
-    final recipeSource = recipeSourceKey(_recipeSourceController.text);
+    // Stored as a canonical slug, folded onto a source the household already
+    // has when only the spelling differs ("Ricette di Mamma" onto a stored
+    // `ricettedimamma`), so they land on one filter value (FR-35).
+    List<String> existingSources;
+    try {
+      existingSources = await _dishRepo.watchDistinctSources().first;
+    } catch (_) {
+      existingSources = const [];
+    }
+    final recipeSource = recipeSourceKey(_recipeSourceController.text,
+        existing: existingSources);
+    if (!mounted) return;
 
     setState(() => _saving = true);
     try {

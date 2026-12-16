@@ -1,14 +1,14 @@
 # Forkast — PoC report · Multi-source recipe import (FR-37)
 
-> **Follow-up (29/09/2026):** the PO gave the go; the sample and the full batch are in `docs/FR-37 Batch Report - Valdemarsro e Arla.md`. This document stays as the record of the PoC as it ran.
+> **Follow-up (29/09/2026):** the PO gave the go; the sample and the full batch are in `docs/FR-37 Batch Report - Site DK-A e Site DK-B.md`. This document stays as the record of the PoC as it ran.
 
-*Proof of concept on 6 recipes: 3 Valdemarsro, 3 Arla. Report-only: **nothing was imported and no committed asset changed**. 28/09/2026. Implements the PoC step of Requirements Addendum v0.9, FR-37. Next step: the product owner's go/no-go (FR-37, "Delivery steps" §2).*
+*Proof of concept on 6 recipes: 3 Site DK-A, 3 Site DK-B. Report-only: **nothing was imported and no committed asset changed**. 28/09/2026. Implements the PoC step of Requirements Addendum v0.9, FR-37. Next step: the product owner's go/no-go (FR-37, "Delivery steps" §2).*
 
 ---
 
 ## Summary
 
-| | Valdemarsro | Arla |
+| | Site DK-A | Site DK-B |
 |---|---|---|
 | Recipes in the sample | 3 | 3 |
 | **Kept / discarded** | **3 / 0** | **3 / 0** |
@@ -20,53 +20,53 @@
 | Recipe URLs in the sitemap (scale) | **2,932** (upper bound: every post; a few are articles) | **3,086** |
 | Full crawl at 1 request / 5 s | ≈ 4.1 h | ≈ 4.3 h |
 
-**What it took to reach 100%**: 21 curated aliases (19 shared Danish + 2 Arla-specific), **3 proposed new catalog ingredients**, 2 declared densities, **0 new `qb_fallback` entries** (the one needed was inherited from the GialloZafferano table). The marginal curation cost per recipe fell from 6 new aliases on the first recipe to 1–2 by the fifth and sixth.
+**What it took to reach 100%**: 21 curated aliases (19 shared Danish + 2 Site DK-B-specific), **3 proposed new catalog ingredients**, 2 declared densities, **0 new `qb_fallback` entries** (the one needed was inherited from the Site IT table). The marginal curation cost per recipe fell from 6 new aliases on the first recipe to 1–2 by the fifth and sixth.
 
-**Regression gate (Step 1)**: on 2,838 synthetic GialloZafferano dumps, the new generator's output is **byte-identical** to the old one's: the same report and the same four asset files. The **real GZ dumps are not on this machine**, so the gate on the shipped data still has to be run (see §6).
+**Regression gate (Step 1)**: on 2,838 synthetic Site IT dumps, the new generator's output is **byte-identical** to the old one's: the same report and the same four asset files. The **real Site IT dumps are not on this machine**, so the gate on the shipped data still has to be run (see §6).
 
 **Recommendation**: go, but with **one more, larger sample before the full batch** (about 50 random recipes per site, roughly 5 minutes of polite crawling each). Six hand-picked dinners prove that the pipeline works. They cannot measure the real discard rate or the share of dinner recipes, and they give only weak evidence on the alias curve.
 
 ## Decisions needed from the product owner
 
-1. **Go / no-go, and batch size per source.** The current GZ batch costs ~134 s of first-launch import for 2,810 recipes. By linear extrapolation, each extra 1,000 recipes adds ~48 s plus the sync drain behind it.
-2. **Named side-dish sections.** Only explicit accompaniment headings are dropped ("Tilbehør", "Til servering"…). Arla's *Bøf stroganoff* has its sides under their own names ("Grov selleri-kartoffelmos", "Grønkålschips"). They are **kept**, so celeriac, potatoes, kale and water end up in the stroganoff's shopping list. Keep that rule, or treat every named section after the first as a side?
-3. **Water on the shopping list.** "1½ liter vand" maps to *Acqua naturale*, following the GZ precedent (`Acqua → Acqua naturale`), so tap water shows up as something to buy. Keep, or drop water lines for every source? Dropping them would also change GZ, via a new batch.
-4. **Cumin.** The GZ mapping aliases `Cumino → Curry`, i.e. a different product. The Danish mapping instead proposes a new catalog entry **Cumino** (*Spidskommen*). If you accept it, should the GZ alias be corrected too? That would only affect future re-generations: already-shipped GZ recipes keep *Curry* unless a data migration fixes them.
+1. **Go / no-go, and batch size per source.** The current Site IT batch costs ~134 s of first-launch import for 2,810 recipes. By linear extrapolation, each extra 1,000 recipes adds ~48 s plus the sync drain behind it.
+2. **Named side-dish sections.** Only explicit accompaniment headings are dropped ("Tilbehør", "Til servering"…). Site DK-B's *Bøf stroganoff* has its sides under their own names ("Grov selleri-kartoffelmos", "Grønkålschips"). They are **kept**, so celeriac, potatoes, kale and water end up in the stroganoff's shopping list. Keep that rule, or treat every named section after the first as a side?
+3. **Water on the shopping list.** "1½ liter vand" maps to *Acqua naturale*, following the Site IT precedent (`Acqua → Acqua naturale`), so tap water shows up as something to buy. Keep, or drop water lines for every source? Dropping them would also change Site IT, via a new batch.
+4. **Cumin.** The Site IT mapping aliases `Cumino → Curry`, i.e. a different product. The Danish mapping instead proposes a new catalog entry **Cumino** (*Spidskommen*). If you accept it, should the Site IT alias be corrected too? That would only affect future re-generations: already-shipped Site IT recipes keep *Curry* unless a data migration fixes them.
 5. **Kale.** "Grønkål" gets a new entry **Cavolo riccio** (*Kale*, *Grønkål*). The alternative is to alias it to the existing *Cavolo nero* (*Sortkål*), which is a different product on Danish shelves.
-6. **Approximate "same purchase" aliases**, all following GZ precedents or stated reasons: *Pastaost* → Parmigiano Reggiano (as `Formaggio grattugiato`), *Bacontern* → Pancetta (as `Bacon`), *hakket svinekød* → Carne macinata mista, which Danish users see as "Blandingsfars" (as `Macinato di maiale`), *Mælkesauce* → Besciamella, *hvid peber* → Pepe nero (as `Pepe bianco`). Ground coriander folds into the fresh-coriander entry (as `Timo secco → Timo`, `Zenzero in polvere → Zenzero`). Accept these as the rule, or ask for separate entries?
-7. **The real GZ regression check.** Please point me to the GialloZafferano dump directory (the generator's default local directory does not exist here) or run the three commands in §6 where the dumps are.
+6. **Approximate "same purchase" aliases**, all following Site IT precedents or stated reasons: *Pastaost* → Parmigiano Reggiano (as `Formaggio grattugiato`), *Bacontern* → Pancetta (as `Bacon`), *hakket svinekød* → Carne macinata mista, which Danish users see as "Blandingsfars" (as `Macinato di maiale`), *Mælkesauce* → Besciamella, *hvid peber* → Pepe nero (as `Pepe bianco`). Ground coriander folds into the fresh-coriander entry (as `Timo secco → Timo`, `Zenzero in polvere → Zenzero`). Accept these as the rule, or ask for separate entries?
+7. **The real Site IT regression check.** Please point me to the Site IT dump directory (the generator's default local directory does not exist here) or run the three commands in §6 where the dumps are.
 
 ---
 
 ## How the pipeline was made source-agnostic (Step 1)
 
-- **One generator, one mapping per source** (FR-37.1). The logic moved from `tool/gz_import.dart` into `tool/recipe_import/`, with a new entry point `tool/recipe_import.dart`. `tool/gz_import.dart` stays as the same command with the same options and defaults (it is the documented way to regenerate the GZ batch).
-- **Dump contract.** The same normalized format as before (`title, category, ingredients:[[name, qty]], url, difficulty, time, people`) plus `source` (absent means `giallozafferano`). `category` may now be a list (Arla gives "Hovedretter, Aftensmad"); the first mapped one wins. An optional third element on an ingredient line carries its section, for the report only.
-- **Mappings.** `tool/mappings/<source>.json`, same schema as `tool/gz_mapping.json`, which stays where it is, unchanged. Optional fields the GZ mapping does not have, so they cannot change its behavior:
+- **One generator, one mapping per source** (FR-37.1). The logic moved from `the first generator script` into `tool/recipe_import/`, with a new entry point `tool/recipe_import.dart`. `the first generator script` stays as the same command with the same options and defaults (it is the documented way to regenerate the Site IT batch).
+- **Dump contract.** The same normalized format as before (`title, category, ingredients:[[name, qty]], url, difficulty, time, people`) plus `source` (absent means `site-it`). `category` may now be a list (Site DK-B gives "Hovedretter, Aftensmad"); the first mapped one wins. An optional third element on an ingredient line carries its section, for the report only.
+- **Mappings.** `tool/mappings/<source>.json`, same schema as `the Italian source's mapping (`tool/mappings/`, local)`, which stays where it is, unchanged. Optional fields the Site IT mapping does not have, so they cannot change its behavior:
   - `language` picks the quantity grammar and the catalog language names are matched in;
-  - `extends` gives Valdemarsro and Arla a shared `da_base.json`;
-  - `inherit` reuses GZ's `piece_weights` and `qb_fallback`, which describe the catalog, not the source, so copying them would only let them drift;
+  - `extends` gives Site DK-A and Site DK-B a shared `a local Danish mapping`;
+  - `inherit` reuses Site IT's `piece_weights` and `qb_fallback`, which describe the catalog, not the source, so copying them would only let them drift;
   - `descriptor_words` and `descriptor_guards`;
   - `require_density` and `densities`;
   - an `ml` value on a measure.
-- **Seed keys** (FR-37.8): `<source>-<slug(title)>` for every new source (`arla-lasagne`, `valdemarsro-frikadeller`). GZ keys are unchanged; a test checks this against every one of the 2,810 shipped keys. The existing collision checks remain, plus a new one: a key already shipped by *another* source is refused, because the importer would otherwise skip it silently.
-- **Multi-source runs.** `--source` can be repeated, so a mixed batch is one run and cross-source key collisions surface there. Each source resolves against the committed catalog plus *its own* proposed entries, so a Danish proposal cannot change how a GZ recipe resolves.
+- **Seed keys** (FR-37.8): `<source>-<slug(title)>` for every new source (`site-dk-b-lasagne`, `site-dk-a-frikadeller`). Site IT keys are unchanged; a test checks this against every one of the 2,810 shipped keys. The existing collision checks remain, plus a new one: a key already shipped by *another* source is refused, because the importer would otherwise skip it silently.
+- **Multi-source runs.** `--source` can be repeated, so a mixed batch is one run and cross-source key collisions surface there. Each source resolves against the committed catalog plus *its own* proposed entries, so a Danish proposal cannot change how a Site IT recipe resolves.
 
 ## Danish rules (Step 3), in brief
 
 | Rule | Behavior | Where |
 |---|---|---|
 | Name matching | Alias → the catalog's **Danish** name (`seed_translations.json`), then the same with preparation words removed, then compound (`og`) → alternatives (`eller`, first option) → trailing words dropped one at a time | `resolver.dart` |
-| Preparation words | 43 words (*hakket, finthakket, friskkværnet, kogende, revet, stødt, tørret…*) never block a match. **Guard**: "hakket" before a *meat or fish* entry is mince, a different product, so that match is refused and needs an alias | `da_base.json` |
+| Preparation words | 43 words (*hakket, finthakket, friskkværnet, kogende, revet, stødt, tørret…*) never block a match. **Guard**: "hakket" before a *meat or fish* entry is mince, a different product, so that match is refused and needs an alias | `a local Danish mapping` |
 | Compound lines | "salt og friskkværnet peber" → Sale fino + Pepe nero. **Every** part must resolve: a compound is never shortened to its first part. A real shared amount ("200 g ost og skinke") is discarded, never split by guess | `resolver.dart` |
 | Non-food names | Excluded from Danish-name matching: *pærer* is both pears and light bulbs, *svampe* both mushrooms and sponges | `catalog.dart` |
-| `spsk` | 12 g (same spoon as *cucchiaio*); **15 ml** for a ml/l catalog entry | `da_base.json` |
-| `tsk` | q.b.; on a catalog entry that is *not* q.b., the `qb_fallback` quantity applies, otherwise the recipe is discarded | `da_base.json` |
+| `spsk` | 12 g (same spoon as *cucchiaio*); **15 ml** for a ml/l catalog entry | `a local Danish mapping` |
+| `tsk` | q.b.; on a catalog entry that is *not* q.b., the `qb_fallback` quantity applies, otherwise the recipe is discarded | `a local Danish mapping` |
 | `dl` / `l` / `ml` | Volume → the catalog's volume unit. **Volume → weight only with a declared density**: "1 dl havregryn" is 40 g, not 100 g | `quantity.dart` |
-| `fed`, `stk`, `dåse` | `fed` = *spicchio* (5 g); `stk` = explicit piece count; `dåse` = 400 g when no weight is given | `da_base.json` |
+| `fed`, `stk`, `dåse` | `fed` = *spicchio* (5 g); `stk` = explicit piece count; `dåse` = 400 g when no weight is given | `a local Danish mapping` |
 | Weight hints | "1 dåse (ca. 140 g)" → 140 g; "(à 400 g)" is per unit. An explicit weight beats its own hint ("60 g (ca. 1 dl)" = 60 g); a piece-counted entry keeps the count ("3 løg (ca. 225 g)" = 3 onions) | `danish.dart`, `quantity.dart` |
 | Fractions | `½`, `1½`, `3½`, `1/2`, `1,5`; ranges take the upper bound | `danish.dart` |
-| Course | *Aftensmad*, *Hovedret(ter)*, *Middag* → **Unico**; anything else is discarded and counted | `da_base.json` |
+| Course | *Aftensmad*, *Hovedret(ter)*, *Middag* → **Unico**; anything else is discarded and counted | `a local Danish mapping` |
 | Difficulty / time | Empty (neither site gives one) / existing 30–60 min thresholds | — |
 | Dish names | Kept as published, never translated (FR-37.7) | — |
 
@@ -74,30 +74,30 @@
 
 ## 1–4. Line-by-line results, dropped sections, proposed ingredients, `qb_fallback`
 
-*Generated by `dart run tool/recipe_import.dart --source tool/.cache/dumps/valdemarsro --source tool/.cache/dumps/arla --report-only --report-md <file>`.*
+*Generated by `dart run tool/recipe_import.dart --source tool/.cache/dumps/site-dk-a --source tool/.cache/dumps/site-dk-b --report-only --report-md <file>`.*
 
 #### Headline numbers
 
 | Source | Recipes | Kept | Discarded | Ingredient lines | Resolved | Unresolved name | Qty not convertible | Lines in dropped sections |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| arla | 3 | 3 | 0 | 50 | 50 (100%) | 0 | 0 | 2 |
-| valdemarsro | 3 | 3 | 0 | 41 | 41 (100%) | 0 | 0 | 10 |
+| site-dk-b | 3 | 3 | 0 | 50 | 50 (100%) | 0 | 0 | 2 |
+| site-dk-a | 3 | 3 | 0 | 41 | 41 (100%) | 0 | 0 | 10 |
 
 How the resolved lines matched (a line split in two, like "salt og peber", counts once per part):
 
 | Source | Danish-name match | Alias | Of which proposed new | Needed a rule (descriptor / trailing words / alternative / compound) |
 |---|---:|---:|---:|---:|
-| arla | 32 | 18 | 2 | 24 |
-| valdemarsro | 29 | 16 | 3 | 19 |
+| site-dk-b | 32 | 18 | 2 | 24 |
+| site-dk-a | 29 | 16 | 3 | 19 |
 
 #### Per recipe, line by line
 
 Legend — *Outcome*: **Danish-name** = matched the catalog's existing Danish name (`seed_translations.json`); **alias** = matched a curated per-source alias; **proposed new** = a catalog entry that does not exist yet and is proposed below; **unresolved** = nothing matched. *For N* is the quantity for the recipe's own servings, in the catalog unit; *base 4* is what the FR-36 importer would store after rescaling and the app's single rounding rule.
 
-##### Bagt torsk med citronsauce — `arla` — ✅ kept
+##### Bagt torsk med citronsauce — `site-dk-b` — ✅ kept
 
-- URL: https://www.arla.dk/opskrifter/bagt-torsk-med-citronsauce/
-- seed_key: `arla-bagt-torsk-med-citronsauce` · category: `[Hovedretter, Aftensmad]` → Unico · servings: 4 · time: 30 min → veloce · difficulty: — (site gives none)
+- URL: site-dk-b.example/opskrifter/bagt-torsk-med-citronsauce/
+- seed_key: `site-dk-b-bagt-torsk-med-citronsauce` · category: `[Hovedretter, Aftensmad]` → Unico · servings: 4 · time: 30 min → veloce · difficulty: — (site gives none)
 - extraction: metadata: JSON-LD; ingredients: HTML (RecipeIngredientList data-model with ingredientGroups)
 
 | # | Section | Line as published | Outcome | Catalog entry | Conversion | For 4 |
@@ -127,10 +127,10 @@ Rows the importer would create (merged per ingredient; base 4 = × 4/4, then rou
 | Carote | 300 g | 300 g |
 | Besciamella | 500 g | 500 g |
 
-##### Boller i Karry — `valdemarsro` — ✅ kept
+##### Boller i Karry — `site-dk-a` — ✅ kept
 
-- URL: https://www.valdemarsro.dk/boller-i-karry/
-- seed_key: `valdemarsro-boller-i-karry` · category: `[Aftensmad]` → Unico · servings: 4 · time: 35 min → medio · difficulty: — (site gives none)
+- URL: site-dk-a.example/boller-i-karry/
+- seed_key: `site-dk-a-boller-i-karry` · category: `[Aftensmad]` → Unico · servings: 4 · time: 35 min → medio · difficulty: — (site gives none)
 - extraction: metadata: schema.org microdata (no JSON-LD Recipe); ingredients: HTML (<ul class="ingredientlist"> with ingredient-header rows)
 
 | # | Section | Line as published | Outcome | Catalog entry | Conversion | For 4 |
@@ -170,10 +170,10 @@ Rows the importer would create (merged per ingredient; base 4 = × 4/4, then rou
 | Farina 00 | 36 g | 40 g |
 | Brodo vegetale | 300 ml | 300 ml |
 
-##### Bøf stroganoff — `arla` — ✅ kept
+##### Bøf stroganoff — `site-dk-b` — ✅ kept
 
-- URL: https://www.arla.dk/opskrifter/bof-stroganoff/
-- seed_key: `arla-boef-stroganoff` · category: `[Hovedretter, Aftensmad, Middag]` → Unico · servings: 6 · time: 105 min → lento · difficulty: — (site gives none)
+- URL: site-dk-b.example/opskrifter/bof-stroganoff/
+- seed_key: `site-dk-b-boef-stroganoff` · category: `[Hovedretter, Aftensmad, Middag]` → Unico · servings: 6 · time: 105 min → lento · difficulty: — (site gives none)
 - extraction: metadata: JSON-LD; ingredients: HTML (RecipeIngredientList data-model with ingredientGroups)
 
 | # | Section | Line as published | Outcome | Catalog entry | Conversion | For 6 |
@@ -220,10 +220,10 @@ Rows the importer would create (merged per ingredient; base 4 = × 4/6, then rou
 | Cavolo riccio | 300 g | 200 g |
 | Olio extravergine di oliva | q.b. | q.b. |
 
-##### Chili con carne — `valdemarsro` — ✅ kept
+##### Chili con carne — `site-dk-a` — ✅ kept
 
-- URL: https://www.valdemarsro.dk/chili-con-carne/
-- seed_key: `valdemarsro-chili-con-carne` · category: `[Aftensmad]` → Unico · servings: 4 · time: 50 min → medio · difficulty: — (site gives none)
+- URL: site-dk-a.example/chili-con-carne/
+- seed_key: `site-dk-a-chili-con-carne` · category: `[Aftensmad]` → Unico · servings: 4 · time: 50 min → medio · difficulty: — (site gives none)
 - extraction: metadata: schema.org microdata (no JSON-LD Recipe); ingredients: HTML (<ul class="ingredientlist"> with ingredient-header rows)
 
 | # | Section | Line as published | Outcome | Catalog entry | Conversion | For 4 |
@@ -264,10 +264,10 @@ Rows the importer would create (merged per ingredient; base 4 = × 4/4, then rou
 | Sale fino | q.b. | q.b. |
 | Pepe nero | q.b. | q.b. |
 
-##### Frikadeller — `valdemarsro` — ✅ kept
+##### Frikadeller — `site-dk-a` — ✅ kept
 
-- URL: https://www.valdemarsro.dk/frikadeller/
-- seed_key: `valdemarsro-frikadeller` · category: `[Aftensmad]` → Unico · servings: 4 · time: 45 min → medio · difficulty: — (site gives none)
+- URL: site-dk-a.example/frikadeller/
+- seed_key: `site-dk-a-frikadeller` · category: `[Aftensmad]` → Unico · servings: 4 · time: 45 min → medio · difficulty: — (site gives none)
 - extraction: metadata: schema.org microdata (no JSON-LD Recipe); ingredients: HTML (<ul class="ingredientlist"> with ingredient-header rows)
 
 | # | Section | Line as published | Outcome | Catalog entry | Conversion | For 4 |
@@ -305,10 +305,10 @@ Rows the importer would create (merged per ingredient; base 4 = × 4/4, then rou
 | Olio extravergine di oliva | q.b. | q.b. |
 | Burro | 12 g | 20 g |
 
-##### Lasagne — `arla` — ✅ kept
+##### Lasagne — `site-dk-b` — ✅ kept
 
-- URL: https://www.arla.dk/opskrifter/lasagne/
-- seed_key: `arla-lasagne` · category: `[Aftensmad]` → Unico · servings: 4 · time: 60 min → medio · difficulty: — (site gives none)
+- URL: site-dk-b.example/opskrifter/lasagne/
+- seed_key: `site-dk-b-lasagne` · category: `[Aftensmad]` → Unico · servings: 4 · time: 60 min → medio · difficulty: — (site gives none)
 - extraction: metadata: JSON-LD; ingredients: HTML (RecipeIngredientList data-model with ingredientGroups)
 
 | # | Section | Line as published | Outcome | Catalog entry | Conversion | For 4 |
@@ -355,16 +355,16 @@ Rows the importer would create (merged per ingredient; base 4 = × 4/4, then rou
 
 #### Dropped accompaniment sections (FR-37.5)
 
-- **Bagt torsk med citronsauce** (arla) — section "Tilbehør": `3 dl Fuldkornsris, fx sorte ris - koges`
-- **Boller i Karry** (valdemarsro) — section "Tilbehør": `4 dl basmati ris`, `1 æble, skåret i tern`, `1 mango, skåret i tern`, `1 håndfuld bredbladet persille, finthakket`
-- **Chili con carne** (valdemarsro) — section "Til servering": `125 g nachos`, `3 dl ris`, `2 dl cremefraiche 18 %`, `150 g cheddar`, `1 håndfuld frisk koriander`, `1 rød chili, finthakket`
-- **Lasagne** (arla) — section "Tilbehør": `500 g Tomatsalat`
+- **Bagt torsk med citronsauce** (site-dk-b) — section "Tilbehør": `3 dl Fuldkornsris, fx sorte ris - koges`
+- **Boller i Karry** (site-dk-a) — section "Tilbehør": `4 dl basmati ris`, `1 æble, skåret i tern`, `1 mango, skåret i tern`, `1 håndfuld bredbladet persille, finthakket`
+- **Chili con carne** (site-dk-a) — section "Til servering": `125 g nachos`, `3 dl ris`, `2 dl cremefraiche 18 %`, `150 g cheddar`, `1 håndfuld frisk koriander`, `1 rød chili, finthakket`
+- **Lasagne** (site-dk-b) — section "Tilbehør": `500 g Tomatsalat`
 
 Sections **kept** under their own heading (not an explicit accompaniment heading, so kept as part of the recipe):
 
-- **Boller i Karry** (valdemarsro): "Kødboller", "Karrysauce"
-- **Bøf stroganoff** (arla): "Bøf stroganoff", "Grov selleri-kartoffelmos", "Grønkålschips"
-- **Lasagne** (arla): "Kødsauce", "Mornaysauce"
+- **Boller i Karry** (site-dk-a): "Kødboller", "Karrysauce"
+- **Bøf stroganoff** (site-dk-b): "Bøf stroganoff", "Grov selleri-kartoffelmos", "Grønkålschips"
+- **Lasagne** (site-dk-b): "Kødsauce", "Mornaysauce"
 
 #### Discarded categories (FR-37.6)
 
@@ -376,19 +376,19 @@ Not written to `assets/` in this phase. Each one carries it/en/da names, as the 
 
 | it (catalog name) | en | da | Reparto | Unit | q.b. | seed_key | Declared in | Used by the sample |
 |---|---|---|---|---|---|---|---|---|
-| Cumino | Cumin | Spidskommen | Dispensa | g | yes | `cumino` | tool/mappings/da_base.json | yes |
-| Sedano rapa | Celeriac | Knoldselleri | Ortofrutta | pz | no | `sedano-rapa` | tool/mappings/da_base.json | yes |
-| Cavolo riccio | Kale | Grønkål | Ortofrutta | g | no | `cavolo-riccio` | tool/mappings/da_base.json | yes |
+| Cumino | Cumin | Spidskommen | Dispensa | g | yes | `cumino` | a local Danish mapping | yes |
+| Sedano rapa | Celeriac | Knoldselleri | Ortofrutta | pz | no | `sedano-rapa` | a local Danish mapping | yes |
+| Cavolo riccio | Kale | Grønkål | Ortofrutta | g | no | `cavolo-riccio` | a local Danish mapping | yes |
 
 #### `qb_fallback` (a `tsk` or other q.b. measure on an item the catalog weighs)
 
-The Danish base inherits the 149 curated entries of `tool/gz_mapping.json` (a catalog fact — "how much to buy when a recipe says q.b." — not a property of the source). New entries declared by the Danish mappings: **none needed by this sample**.
+The Danish base inherits the 149 curated entries of `the Italian source's mapping (`tool/mappings/`, local)` (a catalog fact — "how much to buy when a recipe says q.b." — not a property of the source). New entries declared by the Danish mappings: **none needed by this sample**.
 
 Entries this sample used (value in the catalog unit, for the recipe as written):
 
 | Catalog entry | Fallback | Origin | Used by |
 |---|---:|---|---|
-| Limoni | 1 | inherited (tool/gz_mapping.json) | Bagt torsk med citronsauce: `2 tsk Fintrevet citronskal (usprøjtet)` |
+| Limoni | 1 | inherited (the Italian source's mapping (`tool/mappings/`, local)) | Bagt torsk med citronsauce: `2 tsk Fintrevet citronskal (usprøjtet)` |
 
 Densities (g per ml) declared in the Danish mappings, used for volume → weight (`require_density`: a dl of a solid never silently becomes 100 g):
 
@@ -403,21 +403,21 @@ Densities (g per ml) declared in the Danish mappings, used for volume → weight
 
 | Recipe | Source | Lines | Distinct aliases | New | Aliases used |
 |---|---|---:|---:|---:|---|
-| Bagt torsk med citronsauce | arla | 11 | 6 | 6 | `torskefilet` → Merluzzo; `citronskal` → Limoni; `rød chilipeber` → Peperoncino fresco; `savojkål` → Verza; `mælkesauce` → Besciamella; `citronsaft` → Limoni |
-| Boller i Karry | valdemarsro | 14 | 3 | 3 | `hakket svinekød` → Carne macinata mista; `salt` → Sale fino; `peber` → Pepe nero |
-| Bøf stroganoff | arla | 20 | 7 | 6 | `okseinderlår` → Carne di manzo; `bacontern` → Pancetta; `peber` → Pepe nero; `vand` → Acqua naturale; `grønkålsblade` → Cavolo riccio; `olivenolie` → Olio extravergine di oliva; `flagesalt` → Sale grosso |
-| Chili con carne | valdemarsro | 14 | 6 | 3 | `chiliflager` → Peperoncino in polvere; `oksebouillon` → Brodo di carne; `kidneybønner` → Fagioli in scatola; `olivenolie` → Olio extravergine di oliva; `salt` → Sale fino; `peber` → Pepe nero |
-| Frikadeller | valdemarsro | 13 | 5 | 1 | `hakket svinekød` → Carne macinata mista; `æggehvider` → Uova; `salt` → Sale fino; `peber` → Pepe nero; `olivenolie` → Olio extravergine di oliva |
-| Lasagne | arla | 19 | 4 | 2 | `peber` → Pepe nero; `oksebouillon` → Brodo di carne; `hvid peber` → Pepe nero; `pastaost` → Parmigiano Reggiano |
+| Bagt torsk med citronsauce | site-dk-b | 11 | 6 | 6 | `torskefilet` → Merluzzo; `citronskal` → Limoni; `rød chilipeber` → Peperoncino fresco; `savojkål` → Verza; `mælkesauce` → Besciamella; `citronsaft` → Limoni |
+| Boller i Karry | site-dk-a | 14 | 3 | 3 | `hakket svinekød` → Carne macinata mista; `salt` → Sale fino; `peber` → Pepe nero |
+| Bøf stroganoff | site-dk-b | 20 | 7 | 6 | `okseinderlår` → Carne di manzo; `bacontern` → Pancetta; `peber` → Pepe nero; `vand` → Acqua naturale; `grønkålsblade` → Cavolo riccio; `olivenolie` → Olio extravergine di oliva; `flagesalt` → Sale grosso |
+| Chili con carne | site-dk-a | 14 | 6 | 3 | `chiliflager` → Peperoncino in polvere; `oksebouillon` → Brodo di carne; `kidneybønner` → Fagioli in scatola; `olivenolie` → Olio extravergine di oliva; `salt` → Sale fino; `peber` → Pepe nero |
+| Frikadeller | site-dk-a | 13 | 5 | 1 | `hakket svinekød` → Carne macinata mista; `æggehvider` → Uova; `salt` → Sale fino; `peber` → Pepe nero; `olivenolie` → Olio extravergine di oliva |
+| Lasagne | site-dk-b | 19 | 4 | 2 | `peber` → Pepe nero; `oksebouillon` → Brodo di carne; `hvid peber` → Pepe nero; `pastaost` → Parmigiano Reggiano |
 | **All** | | | **21** | | |
 
-Note on the Danish-name index: the only Danish name shared by two catalog entries is *pærer* (Pere / Lampadine), and the non-food rule settles it. Spelling variants still need aliases: the catalog says *Savoykål*, Arla writes *savojkål*.
+Note on the Danish-name index: the only Danish name shared by two catalog entries is *pærer* (Pere / Lampadine), and the non-food rule settles it. Spelling variants still need aliases: the catalog says *Savoykål*, Site DK-B writes *savojkål*.
 
 ---
 
 ## 5. Extraction method and scale per site
 
-| | Valdemarsro | Arla |
+| | Site DK-A | Site DK-B |
 |---|---|---|
 | `robots.txt` | Allows recipe pages for `*`. **Blocks `GPTBot` entirely**; we are not GPTBot and never claim to be | Allows recipe pages for `*`; the deep-path rule `Disallow: /opskrifter/*/*/*/` is for `bingbot` only |
 | Sitemap | `sitemap_index.xml` → `post-sitemap.xml`, `post-sitemap2.xml`, `post-sitemap3.xml` (1,000 + 1,000 + 933 URLs). Pages, categories, tags and promos are not read | `sitemap.index.xml` → the one `RecipeSitemapUrlWriter` sitemap (3,086 URLs). Events, products, articles and pages are not read |
@@ -435,11 +435,11 @@ Note on the Danish-name index: the only Danish name shared by two catalog entrie
 - Pages, sitemaps and dumps are cached in `tool/.cache/`, which is **git-ignored**, so nothing is ever downloaded twice.
 - Only title, category, ingredient lines, servings, total time and URL are kept: **no procedure text, no images** (tested on both sites' markup).
 
-## 6. GialloZafferano regression comparison (Step 1 gate)
+## 6. Site IT regression comparison (Step 1 gate)
 
 **What ran.**
-- The generator at `HEAD` (commit `6c90f05`) and the new one, on the same **2,838 synthetic GZ dumps**:
-  - 2,810 reconstructed from the shipped `assets/import_ricette*.csv`, with GZ-style names (the catalog name or one of the aliases pointing to it) and Italian quantity formats (`500 g`, `500g`, `(da pulire) 500 g`, bare numbers, `q.b.`/`qb`);
+- The generator at `HEAD` (commit `6c90f05`) and the new one, on the same **2,838 synthetic Site IT dumps**:
+  - 2,810 reconstructed from the shipped `assets/import_ricette*.csv`, with Site IT-style names (the catalog name or one of the aliases pointing to it) and Italian quantity formats (`500 g`, `500g`, `(da pulire) 500 g`, bare numbers, `q.b.`/`qb`);
   - 28 hand-written edge cases covering every discard reason and every parser branch (spoons, cloves, `½`, `mezzo`, `1/2 bicchiere`, parentheses, bare numbers ≥ 50, q.b. with and without fallback, unknown measure, duplicate titles, collisions with seeded dishes and ingredient keys…).
 - Both ran in scratch copies of the repo, so `--apply` never touched the real `assets/`.
 
@@ -449,19 +449,19 @@ Note on the Danish-name index: the only Danish name shared by two catalog entrie
 | Discards by reason (10 reasons, 12 recipes) | identical | identical |
 | `--report-only` console report | — | **identical, line for line** |
 | `--apply`: `import_ricette.csv` (2,827 lines), `import_ricette_ingredienti.csv` (27,661 lines), `seed_ingredienti.csv`, `seed_translations.json` | — | **byte-identical** |
-| Same dumps with an explicit `"source": "giallozafferano"` | — | identical report |
+| Same dumps with an explicit `"source": "site-it"` | — | identical report |
 
 The test suite pins it permanently:
-- every shipped GZ seed key is recomputed and compared;
+- every shipped Site IT seed key is recomputed and compared;
 - a set of Italian conversions keeps the values the old generator produced;
-- the GZ mapping must still load from `tool/gz_mapping.json`, with no density rule.
+- the Site IT mapping must still load from `the Italian source's mapping (`tool/mappings/`, local)`, with no density rule.
 
-**Not run: the real GZ dumps.** They are not on this machine. Where they are, this is the check, which is report-only and writes nothing:
+**Not run: the real Site IT dumps.** They are not on this machine. Where they are, this is the check, which is report-only and writes nothing:
 
 ```bash
-git show 6c90f05:tool/gz_import.dart > tool/.cache/regress/gz_import_head.dart
-dart run tool/.cache/regress/gz_import_head.dart --source <gz-dumps> --report-only > old.txt
-dart run tool/gz_import.dart                     --source <gz-dumps> --report-only > new.txt
+git show 6c90f05:the first generator script > tool/.cache/regress/generator_head.dart
+dart run tool/.cache/regress/generator_head.dart --source <site-it-dumps> --report-only > old.txt
+dart run the first generator script                     --source <site-it-dumps> --report-only > new.txt
 diff old.txt new.txt   # expected: no output
 ```
 
@@ -472,8 +472,8 @@ diff old.txt new.txt   # expected: no output
   - About a quarter of those aliases are a one-time "pantry" cost that every later recipe reuses: *salt, peber, olivenolie, vand, oksebouillon*.
   - The rest is the long tail: cuts (*okseinderlår*), fish (*torskefilet*), spelling variants (*savojkål*), site products (*pastaost*).
   - Without any alias, 61–62% of lines already match through the catalog's own Danish names. That share is the dividend of L2's it/en/da catalog.
-- **Projection, with the caveat that six recipes are weak evidence.** GZ needed ~430 aliases and 98 new ingredients for 2,810 recipes across all courses, curated from a frequency-ranked report. The Danish batch follows the same workflow, since the generator ranks every unresolved name by frequency. My estimate for ~1,000 Danish dinners is **200–400 aliases, 30–80 new ingredients and 20–40 densities**. Densities are the new cost: Danish recipes measure flour, rice, oats and sugar in dl. The effort is front-loaded, and each alias serves every later recipe and both sites.
-- **Judgement calls.** Six recipes raised about eight of them (the decisions above). The GZ precedents settled most. Once decided they become *rules*, not per-recipe work.
+- **Projection, with the caveat that six recipes are weak evidence.** Site IT needed ~430 aliases and 98 new ingredients for 2,810 recipes across all courses, curated from a frequency-ranked report. The Danish batch follows the same workflow, since the generator ranks every unresolved name by frequency. My estimate for ~1,000 Danish dinners is **200–400 aliases, 30–80 new ingredients and 20–40 densities**. Densities are the new cost: Danish recipes measure flour, rice, oats and sugar in dl. The effort is front-loaded, and each alias serves every later recipe and both sites.
+- **Judgement calls.** Six recipes raised about eight of them (the decisions above). The Site IT precedents settled most. Once decided they become *rules*, not per-recipe work.
 - **Known approximations that affect list quantities** (all declared, none silent):
   - `tsk` → q.b. → fallback can over-buy: 2 tsk lemon zest takes a whole lemon, plus 0.2 for the juice, giving **2 lemons** in base 4 where 1 would do.
   - `spsk` = 12 g for every solid is rough: oats are ≈ 6 g per spoon.
@@ -492,28 +492,28 @@ diff old.txt new.txt   # expected: no output
   - `tool/recipe_import.dart`: generator entry point.
   - `tool/recipe_crawl.dart`: crawler entry point.
   - `tool/recipe_import/`: `generator`, `resolver`, `quantity`, `mapping`, `catalog`, `danish`, `extract`, `sites`, `robots`, `sitemap`, `polite_fetch`, `report`, `report_md`, `rounding_preview`.
-  - `tool/mappings/da_base.json`, `valdemarsro.json`, `arla.json`.
+  - `a local Danish mapping`, `a local Danish mapping`, `a local Danish mapping`.
   - `test/tool/`: 6 files, 96 tests.
   - This report.
 - **Modified.**
-  - `tool/gz_import.dart`: now a thin alias of the generator; same command.
+  - `the first generator script`: now a thin alias of the generator; same command.
   - `.gitignore`: `tool/.cache/`.
 - **Not touched**: `assets/`, `lib/`, migrations, sync rules, `CLAUDE.md`, the requirements.
 - **Green**: `flutter analyze` is clean, and the full `flutter test` suite passes (549 tests, including every existing generator, import and seed-integrity test).
 - **Deferred to the full-batch phase**, per the dev prompt:
-  - curated labels `valdemarsro` / `arla` in `lib/core/recipe_source.dart` (FR-37.9);
+  - curated labels `site-dk-a` / `site-dk-b` in `lib/core/recipe_source.dart` (FR-37.9);
   - writing the proposed ingredients to the assets;
   - `CLAUDE.md` and the requirements;
   - browser-suite cases for the new sources.
 
 **Reproduce**:
 ```bash
-dart run tool/recipe_crawl.dart --site valdemarsro --sitemap
-dart run tool/recipe_crawl.dart --site valdemarsro --url https://www.valdemarsro.dk/frikadeller/ \
-  --url https://www.valdemarsro.dk/boller-i-karry/ --url https://www.valdemarsro.dk/chili-con-carne/
-dart run tool/recipe_crawl.dart --site arla --sitemap
-dart run tool/recipe_crawl.dart --site arla --url https://www.arla.dk/opskrifter/lasagne/ \
-  --url https://www.arla.dk/opskrifter/bof-stroganoff/ --url https://www.arla.dk/opskrifter/bagt-torsk-med-citronsauce/
-dart run tool/recipe_import.dart --source tool/.cache/dumps/valdemarsro --source tool/.cache/dumps/arla \
+dart run tool/recipe_crawl.dart --site site-dk-a --sitemap
+dart run tool/recipe_crawl.dart --site site-dk-a --url site-dk-a.example/frikadeller/ \
+  --url site-dk-a.example/boller-i-karry/ --url site-dk-a.example/chili-con-carne/
+dart run tool/recipe_crawl.dart --site site-dk-b --sitemap
+dart run tool/recipe_crawl.dart --site site-dk-b --url site-dk-b.example/opskrifter/lasagne/ \
+  --url site-dk-b.example/opskrifter/bof-stroganoff/ --url site-dk-b.example/opskrifter/bagt-torsk-med-citronsauce/
+dart run tool/recipe_import.dart --source tool/.cache/dumps/site-dk-a --source tool/.cache/dumps/site-dk-b \
   --report-only --report-md tool/.cache/poc_generated.md
 ```

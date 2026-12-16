@@ -463,22 +463,24 @@ A phone already sitting on the join screen picks up the change when the app is r
 
 The app can import a recipe library: dishes with ingredients, quantities and a link back to the source. Third-party recipe content is **not** included in this repository and is **not** covered by its license. What is included are the tools to build a batch for your own private use:
 
-- `tool/recipe_crawl.dart`: a polite one-off exporter for the sites it knows (Valdemarsro and Arla).
+- `tool/recipe_crawl.dart`: a polite one-off exporter. It is generic: the site, its sitemap and how its ingredient list is written are configured in the `crawl` section of that site's mapping.
   - It re-reads `robots.txt` on every run and takes recipe URLs only from the sitemaps the site declares.
   - It uses one connection, waits at least 5 seconds between requests (also across runs), and stops on the first 403/429/503.
   - It identifies itself honestly (`ForkastRecipeExport/0.1 (personal, non-commercial …)`).
   - It keeps only title, category, ingredient lines, servings, total time and URL: no procedure, no images.
-- `tool/recipe_import.dart`: turns normalized dumps into `assets/import_ricette*.csv`, using the curated mappings in `tool/mappings/` and `tool/gz_mapping.json`. Its rule is "discard, never guess": a recipe is kept only if every ingredient resolves and every quantity converts.
+- `tool/recipe_import.dart`: turns normalized dumps into `assets/import_ricette*.csv`, using the curated mapping of each source. Its rule is "discard, never guess": a recipe is kept only if every ingredient resolves and every quantity converts.
+
+**Mappings.** One file per site, `tool/mappings/<site>.json`, git-ignored: which sites you read is your choice, and nothing in the repository names them. Start from `tool/mappings/example.json`, the documented template (schema in the header of `tool/recipe_import/mapping.dart`): copy it to `tool/mappings/<site>.json`, set `source` to `<site>`, point `crawl.base` and the patterns at the site, then curate aliases, measures and piece weights as the generator's report tells you what does not resolve.
 
 ```bash
-dart run tool/recipe_crawl.dart --site valdemarsro --sitemap        # list recipe URLs
-dart run tool/recipe_crawl.dart --site valdemarsro --sample 50      # try a sample first
-dart run tool/recipe_crawl.dart --site valdemarsro --all            # everything, resumable
-dart run tool/recipe_import.dart --source tool/.cache/dumps/valdemarsro --report-only
-dart run tool/recipe_import.dart --source tool/.cache/dumps/valdemarsro --apply
+dart run tool/recipe_crawl.dart --site <site> --sitemap        # list recipe URLs
+dart run tool/recipe_crawl.dart --site <site> --sample 50      # try a sample first
+dart run tool/recipe_crawl.dart --site <site> --all            # everything, resumable
+dart run tool/recipe_import.dart --source tool/.cache/dumps/<site> --report-only --report-md report.md
+dart run tool/recipe_import.dart --source tool/.cache/dumps/<site> --apply
 ```
 
-Everything fetched stays in `tool/.cache/` and the generated CSVs in `assets/`; both are git-ignored. The GialloZafferano mapping is included, but there is no crawler for that site in this repository. The generator accepts any directory of dumps in the normalized format (see the header of `tool/recipe_import/generator.dart`).
+Everything fetched stays in `tool/.cache/` and the generated CSVs in `assets/`; both are git-ignored. The generator also accepts any directory of dumps in the normalized format (see the header of `tool/recipe_import/generator.dart`).
 
 **Before you crawl anything:**
 - Read and respect each site's **terms of use** and `robots.txt`. If the terms forbid automated access or reuse, don't.

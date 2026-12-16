@@ -233,8 +233,8 @@ void main() {
     }
 
     test('is saved, retrieved and clearable', () async {
-      final id = await createWithSource('lasagne', 'giallozafferano');
-      expect((await repo.getDish(id))!.recipeSource, 'giallozafferano');
+      final id = await createWithSource('lasagne', 'sitoricette');
+      expect((await repo.getDish(id))!.recipeSource, 'sitoricette');
 
       await repo.update(id,
           name: 'lasagne',
@@ -246,28 +246,29 @@ void main() {
     });
 
     test('watchAll filtered by source returns only those recipes', () async {
-      await createWithSource('lasagne', 'giallozafferano');
-      await createWithSource('tiramisu', 'misya');
+      await createWithSource('lasagne', 'sitoricette');
+      await createWithSource('tiramisu', 'blogricette');
       await createWithSource('pastina', null);
 
-      final gz = await repo.watchAll(recipeSource: 'giallozafferano').first;
-      expect(gz.map((d) => d.name), ['lasagne']);
+      final sr = await repo.watchAll(recipeSource: 'sitoricette').first;
+      expect(sr.map((d) => d.name), ['lasagne']);
 
-      final misya = await repo.watchAll(recipeSource: 'misya').first;
-      expect(misya.map((d) => d.name), ['tiramisu']);
+      final blogricette = await repo.watchAll(recipeSource: 'blogricette').first;
+      expect(blogricette.map((d) => d.name), ['tiramisu']);
 
       // No filter → everything, including the source-less dish.
       expect(await repo.watchAll().first, hasLength(3));
     });
 
     test('watchDistinctSources lists each source once, curated first', () async {
-      await createWithSource('lasagne', 'giallozafferano');
-      await createWithSource('ragu', 'giallozafferano');
+      await createWithSource('lasagne', 'sitoricette');
+      await createWithSource('ragu', 'sitoricette');
       await createWithSource('torta', 'ricette-di-mamma');
+      await createWithSource('polpette', 'famiglia');
       await createWithSource('pastina', null);
 
       expect(await repo.watchDistinctSources().first,
-          ['giallozafferano', 'ricette-di-mamma']);
+          ['famiglia', 'ricette-di-mamma', 'sitoricette']);
     });
 
     test('watchDistinctSources is empty when no dish carries a source', () async {

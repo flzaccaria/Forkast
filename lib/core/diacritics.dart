@@ -18,8 +18,8 @@ String normalizeForSearch(String input) =>
 
 /// Stable kebab-case slug: accents stripped, lowercased, every run of
 /// non-alphanumeric characters collapsed to a single hyphen, edges trimmed.
-/// E.g. `Pasta al ragu'` → `pasta-al-ragu`, `GialloZafferano` →
-/// `giallozafferano`.
+/// E.g. `Pasta al ragu'` → `pasta-al-ragu`, `Ricette di Mamma` →
+/// `ricette-di-mamma`.
 ///
 /// This is the single implementation of the project's slug convention, shared
 /// by the ingredient/dish `seed_key` (L2, `dishSeedKey`) and by
