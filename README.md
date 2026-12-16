@@ -7,6 +7,22 @@ Weekly dinner planning and a shopping list that writes itself. Plan the week's d
 
 > **Status: finished personal project, provided as-is, with no support.** Forkast was built for one family's kitchen and is published so others can read it, learn from it, or run their own copy. There is no hosted service to sign up to: if you want to use it, [deploy your own instance](docs/DEPLOY.md) on free plans.
 
+## Run your own
+
+About 20 minutes, most of it waiting for GitHub Actions. You need:
+- free accounts on [Supabase](https://supabase.com), [PowerSync](https://www.powersync.com), [Cloudflare](https://workers.cloudflare.com) and GitHub;
+- Node.js 20+, git and the [GitHub CLI](https://cli.github.com) on your computer (one command to install them: [deploy guide](docs/DEPLOY.md#0-fast-path-scriptssetupmjs)). No Flutter: GitHub Actions builds the app.
+
+In the dashboards you create one PowerSync project and two tokens (PowerSync, Cloudflare). Then:
+
+```bash
+git clone https://github.com/flzaccaria/Forkast.git forkast
+cd forkast
+node scripts/setup.mjs
+```
+
+The script signs you in to Supabase through the browser and does the rest: database, sync, hosting, your own private repository and the first deploy. Step by step: [deploy guide](docs/DEPLOY.md), §0.
+
 ## Why it exists
 
 Every week the same conversation: what are we cooking next week, and what do we need to buy? Things got bought twice, ingredients got forgotten, and the same arithmetic was redone by hand. Forkast connects the three steps: a catalog of dishes, a plan of dinners, and the shopping list that follows from them.
@@ -41,7 +57,13 @@ Leaving these out was a decision, written down with its reasons in the [requirem
 
 ## Screenshots
 
-*To come, captured from a demo instance with invented data.*
+Captured from a test instance, with the seeded family dishes and a week filled by "Surprise me".
+
+<p>
+  <img src="docs/screenshots/plan.jpg" width="250" alt="The week's plan, with tonight's dinner on top">
+  <img src="docs/screenshots/list.jpg" width="250" alt="The shopping list, grouped by store department">
+  <img src="docs/screenshots/dishes.jpg" width="250" alt="The dish catalog, with filters and What can I make?">
+</p>
 
 ## Architecture
 
