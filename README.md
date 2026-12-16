@@ -7,8 +7,11 @@ Weekly dinner planning and a shopping list that writes itself. Plan the week's d
 
 Captured from a test instance, with the seeded family dishes and a week filled by "Surprise me".
 
+<p align="center">
+  <img src="docs/screenshots/demo.gif" width="300" alt="Demo: Surprise me fills the week, the shopping list appears, and items are ticked off while shopping">
+</p>
+
 <p>
-  <img src="docs/screenshots/demo.gif" width="250" alt="Demo: Surprise me fills the week, the shopping list appears, and items are ticked off while shopping">
   <img src="docs/screenshots/plan.jpg" width="250" alt="The week's plan, with tonight's dinner on top">
   <img src="docs/screenshots/list.jpg" width="250" alt="The shopping list, grouped by store department">
   <img src="docs/screenshots/dishes.jpg" width="250" alt="The dish catalog, with filters and What can I make?">
