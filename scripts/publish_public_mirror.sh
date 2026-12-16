@@ -23,7 +23,7 @@
 #
 # Usage:
 #   pip install git-filter-repo          # once
-#   scripts/publish_public_mirror.sh <public-remote-url> [--push]
+#   scripts/publish_public_mirror.sh <public-remote-url> [--push [--force]]
 #
 # Without --push it only builds and checks the cleaned copy, and prints where
 # it is. Private strings to replace are read from .public-mirror.local
@@ -37,6 +37,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE="${1:-}"
 PUSH=0
 [[ "${2:-}" == "--push" ]] && PUSH=1
+# --force: only after a change to the paths dropped below, which rewrites
+# history and makes the next push a non-fast-forward (16/12/2026: the
+# "How it was built" document). Never needed otherwise.
+FORCE=0
+[[ "${3:-}" == "--force" ]] && FORCE=1
 [[ -n "$REMOTE" ]] || { echo "usage: $0 <public-remote-url> [--push]" >&2; exit 2; }
 
 command -v git-filter-repo >/dev/null || { echo "git-filter-repo not found: pip install git-filter-repo" >&2; exit 1; }
@@ -57,6 +62,7 @@ git filter-repo --force \
   --path-glob 'supabase/.temp/*' \
   --path forkast_essentials_2.zip \
   --path lib/data.zip \
+  --path docs/HOW_IT_WAS_BUILT.md \
   --replace-text "$REPL"
 
 # --- checks: refuse to push if anything private survived ---
@@ -65,6 +71,8 @@ git log --all --format= --name-only | grep -qxE 'assets/import_ricette(_ingredie
   && fail "recipe batch still in history"
 git log --all --format= --name-only | grep -q '^supabase/\.temp/' \
   && fail "supabase/.temp still in history"
+git log --all --format= --name-only | grep -qx 'docs/HOW_IT_WAS_BUILT.md' \
+  && fail "docs/HOW_IT_WAS_BUILT.md still in history"
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue
   needle="${line%%==>*}"
@@ -77,7 +85,7 @@ gitleaks git --config "$REPO_ROOT/.gitleaks.toml" --redact --no-banner . \
 
 echo "✅ Clean. HEAD $(git rev-parse --short HEAD), $(git rev-list --count HEAD) commits."
 if (( PUSH )); then
-  git push "$REMOTE" main:main
+  if (( FORCE )); then git push --force "$REMOTE" main:main; else git push "$REMOTE" main:main; fi
   echo "Pushed to $REMOTE"
 else
   echo "Dry run: nothing pushed. Re-run with --push to publish."

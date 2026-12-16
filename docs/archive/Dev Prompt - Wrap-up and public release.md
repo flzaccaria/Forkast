@@ -8,7 +8,6 @@
 > - **Recipe batches**: remove the generated recipe batch files from the **current tree** and stop tracking them. **Git history is NOT rewritten** (deliberate choice). Publish the **tools** that generate the batches (crawlers, generator, mappings) so each deployer can build their own batch for private use.
 > - **License**: **MIT** for the code.
 > - **Documentation**: everything in **English**, including the requirements, flow map, ADR and test suite, which are currently in Italian.
-> - **"How it was built"**: a narrative document about the method is part of the release.
 >
 > **Constraints.**
 > - Do not commit or push unless the product owner asks (per `CLAUDE.md` git workflow). Work phase by phase and stop at the marked **STOP** points.
@@ -48,7 +47,7 @@
    - screenshots (ask the product owner, or capture them from a local build with demo data, never from the family instance);
    - an architecture overview (local-first, Supabase, PowerSync, Cloudflare Worker, GitHub Actions) with a small diagram;
    - status: **finished personal project, provided as-is, no support**;
-   - links to the deploy guide, the architecture docs and "How it was built";
+   - links to the deploy guide and the architecture docs;
    - license.
 2. **`docs/DEPLOY.md`** — from zero, on free plans, written to be followed literally:
    - prerequisites, with versions taken from the repo;
@@ -64,8 +63,6 @@
 3. **Translate to English** every project document currently in Italian: requirements, flow map, ADR, browser test suite, and the Italian parts of `CLAUDE.md`, plus any other Italian Markdown in the repo. Keep content and IDs (FR-, BT-, SM-, ADR numbers) unchanged; don't "improve" content while translating.
 4. **Archive**: move phase artifacts (dev prompts, PoC and batch reports, addenda superseded by the consolidated requirements, QA plans, design brief drafts) into `docs/archive/`, with a short index explaining what they are. The repo root keeps only what a visitor needs.
 5. **`LICENSE`**: MIT, `Copyright (c) 2026 Francesco Zaccaria`. In the README, add a note that third-party recipe content is **not** included and **not** covered by the license, and that site names belong to their owners.
-6. **`docs/HOW_IT_WAS_BUILT.md`**: a draft is already in place. Your job is a **factual accuracy review** against the repo (dates, numbers, mechanisms, migration and test counts): fix facts, and flag anything you can't verify. Don't rewrite the voice or the opinions.
-
 ## Phase 4 — Fresh-deploy validation — **STOP for the product owner**
 
 `DEPLOY.md` is not done until someone has followed it from zero. With **new free accounts created by the product owner** (you cannot create accounts), walk through the guide literally on a clean clone, using the synthetic fixture instead of real recipe batches. Record every step that fails, is ambiguous or is missing; fix the guide; repeat until a clean pass. Report the run.
@@ -78,4 +75,4 @@
 
 ## Done when
 
-The audit is clean (or every real issue is resolved by the product owner). Recipe batches are out of the tree and the app and tests work without them. The owner's production is unaffected. All documentation is in English, with the README, deploy guide, "How it was built" and MIT license in place. A from-zero deploy has passed. The release checklist is complete.
+The audit is clean (or every real issue is resolved by the product owner). Recipe batches are out of the tree and the app and tests work without them. The owner's production is unaffected. All documentation is in English, with the README, deploy guide and MIT license in place. A from-zero deploy has passed. The release checklist is complete.

@@ -27,8 +27,6 @@ The script signs you in to Supabase through the browser and does the rest: datab
 
 Every week the same conversation: what are we cooking next week, and what do we need to buy? Things got bought twice, ingredients got forgotten, and the same arithmetic was redone by hand. Forkast connects the three steps: a catalog of dishes, a plan of dinners, and the shopping list that follows from them.
 
-It is also an experiment in building a real, synced, multi-device app by coordinating AI "specialists" rather than writing the code by hand. That story is in [How it was built](docs/HOW_IT_WAS_BUILT.md).
-
 ## Features
 
 - **Dishes.** Quantities are defined for 4 people and rescaled per dinner. Each dish has a course, difficulty, time, an optional link to the recipe and its source, and a favorite star. The catalog has filters, search, and "how long since we last made it".
@@ -102,7 +100,6 @@ flowchart LR
 - [**Deploy guide**](docs/DEPLOY.md): your own instance from zero, on free plans (`node scripts/setup.mjs` does most of it).
 - [Functional requirements](docs/Functional_Requirements.md), [flow and screen map](docs/Flows_and_Screens.md), [architecture decision records](docs/ADR_Architecture.md).
 - [`CLAUDE.md`](CLAUDE.md): the working context file used while building. It holds every invariant, pitfall and implementation note, with the regression test that guards each one.
-- [How it was built](docs/HOW_IT_WAS_BUILT.md): the method, with what worked and what didn't.
 - [Browser test suite](docs/Forkast_Browser_Test_Suite.md) and its [automated smoke set](test/browser/README.md).
 - Operational notes: [household bootstrap and pairing](docs/bootstrap_household.md), [migrations in CI](docs/db_migrations_ci.md), [PowerSync keep-alive](docs/powersync_keepalive.md), [JWT signing-key migration](docs/auth_jwt_migration.md), [re-seeding](docs/reseeding.md).
 - [Security](SECURITY.md): the security model and how to report a vulnerability privately.
