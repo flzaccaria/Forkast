@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../core/qty_format.dart';
 import '../../data/database.dart';
 import '../../data/repositories/list_repository.dart';
+import '../../core/l10n_enums.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 import '../theme.dart';
@@ -125,7 +126,9 @@ class _EventTile extends StatelessWidget {
     final time = DateFormat.Hm(locale).format(event.createdAt.toLocal());
     final qty = event.qty;
     final qtyLabel = qty != null
-        ? ' · ${formatQty(qty, locale: locale)} ${event.unit ?? ''}'.trimRight()
+        ? ' · ${formatQty(qty, locale: locale)} '
+                  '${localizedUnitSymbol(event.unit, l)}'
+              .trimRight()
         : '';
 
     return ListTile(

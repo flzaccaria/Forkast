@@ -1309,6 +1309,12 @@ abstract class AppLocalizations {
   /// **'Pezzo (pz)'**
   String get unitPezzo;
 
+  /// No description provided for @unitPezzoSymbol.
+  ///
+  /// In it, this message translates to:
+  /// **'pz'**
+  String get unitPezzoSymbol;
+
   /// No description provided for @difficultyFacile.
   ///
   /// In it, this message translates to:

@@ -4,6 +4,7 @@ import '../../core/diacritics.dart';
 import '../../core/display_name.dart';
 import '../../data/database.dart';
 import '../../data/repositories/ingredient_repository.dart';
+import '../../core/l10n_enums.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../settings/ingredient_form.dart';
 import '../theme.dart';
@@ -268,14 +269,18 @@ class _IngredientPickerState extends State<IngredientPicker> {
                       if (multi)
                         CheckboxListTile(
                           title: Text(ingredientDisplayName(ing, locale)),
-                          subtitle: Text(ing.isQb ? l.quantoBasta : ing.unit),
+                          subtitle: Text(ing.isQb
+                              ? l.quantoBasta
+                              : localizedUnitSymbol(ing.unit, l)),
                           value: _checked.contains(ing.id),
                           onChanged: (checked) => _toggle(ing.id, checked),
                         )
                       else
                         ListTile(
                           title: Text(ingredientDisplayName(ing, locale)),
-                          subtitle: Text(ing.isQb ? l.quantoBasta : ing.unit),
+                          subtitle: Text(ing.isQb
+                              ? l.quantoBasta
+                              : localizedUnitSymbol(ing.unit, l)),
                           onTap: () => Navigator.of(context).pop(ing),
                         ),
                 ],

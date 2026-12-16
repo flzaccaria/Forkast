@@ -760,6 +760,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get unitPezzo => 'Pezzo (pz)';
 
   @override
+  String get unitPezzoSymbol => 'pz';
+
+  @override
   String get difficultyFacile => 'Facile';
 
   @override

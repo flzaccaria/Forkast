@@ -754,6 +754,9 @@ class AppLocalizationsDa extends AppLocalizations {
   String get unitPezzo => 'Styk (stk)';
 
   @override
+  String get unitPezzoSymbol => 'stk';
+
+  @override
   String get difficultyFacile => 'Let';
 
   @override

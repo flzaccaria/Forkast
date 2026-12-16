@@ -222,6 +222,7 @@
   "unitMillilitri": "Milliliter (ml)",
   "unitLitri": "Liter (l)",
   "unitPezzo": "Styk (stk)",
+  "unitPezzoSymbol": "stk",
 
   "difficultyFacile": "Let",
   "difficultyMedio": "Middel",

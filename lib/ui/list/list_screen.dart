@@ -12,6 +12,7 @@ import '../../core/seed_name_resolver.dart';
 import '../../data/database.dart';
 import '../../data/repositories/ingredient_repository.dart';
 import '../../data/repositories/list_repository.dart';
+import '../../core/l10n_enums.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../app_scope.dart';
 import '../haptics.dart';
@@ -372,7 +373,7 @@ class _ListContentState extends State<_ListContent> {
         content: QtyField(
           controller: controller,
           autofocus: true,
-          suffixText: ingredient.unit,
+          suffixText: localizedUnitSymbol(ingredient.unit, l),
         ),
         actions: [
           TextButton(
@@ -755,7 +756,8 @@ class _QtyLabel extends StatelessWidget {
     final qty = item.displayQty;
     if (qty == null) return const SizedBox.shrink();
     return Text(
-      '${formatQty(qty, locale: locale)} ${item.unit}',
+      '${formatQty(qty, locale: locale)} '
+      '${localizedUnitSymbol(item.unit, l)}',
       style: TextStyle(
         fontSize: 13,
         color: dimmed ? tokens.inkMuted.withValues(alpha: 0.5) : tokens.inkMuted,
@@ -919,7 +921,8 @@ class _ManualSectionState extends State<_ManualSection> {
                           ),
                           if (item.qty != null)
                             Text(
-                              '${formatQty(item.qty!, locale: locale)} ${item.unit ?? ''}'
+                              '${formatQty(item.qty!, locale: locale)} '
+                                      '${localizedUnitSymbol(item.unit, AppLocalizations.of(context))}'
                                   .trim(),
                               style: TextStyle(
                                 fontSize: 13,
@@ -979,7 +982,7 @@ class _GeneratedRowActions extends StatelessWidget {
         content: QtyField(
           controller: controller,
           autofocus: true,
-          suffixText: item.unit,
+          suffixText: localizedUnitSymbol(item.unit, l),
         ),
         actions: [
           TextButton(
