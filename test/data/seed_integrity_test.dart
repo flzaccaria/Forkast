@@ -228,7 +228,7 @@ void main() {
             (dish: r.recipeSeedKey, ingredient: r.ingredient, qty: r.rawQty)));
         expect(bad, isEmpty,
             reason: 'quantità incompatibili con unità "pz" '
-                '(rivedi piece_weights in tool/gz_mapping.json): $bad');
+                '(rivedi piece_weights nel mapping locale della sorgente): $bad');
       }, skip: skip);
 
       test('recipe seed_keys do not collide with the seeded dish catalog', () {

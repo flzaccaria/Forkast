@@ -1,6 +1,6 @@
 -- 00025: dish.recipe_source — recipe provenance (FR-35).
 --
--- Short slug of the site/collection a recipe came from (e.g. `giallozafferano`),
+-- Short slug of the site/collection a recipe came from (e.g. `ricette-di-mamma`),
 -- paired with the existing `recipe_url` (00013) so the app can badge the source
 -- in the dish catalog, filter by it, and jump to the original page.
 --

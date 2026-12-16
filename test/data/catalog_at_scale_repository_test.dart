@@ -80,13 +80,13 @@ void main() {
 
     test('an imported row without the column reads as "not a favorite"',
         () async {
-      await importedDish('agnolotti', 'giallozafferano');
+      await importedDish('agnolotti', 'sitoricette');
       final d = (await dishes.getDish('agnolotti'))!;
       expect(d.isFavorite ?? false, isFalse);
     });
 
     test('watchDish shows the star and is household-scoped', () async {
-      await importedDish('agnolotti', 'giallozafferano');
+      await importedDish('agnolotti', 'sitoricette');
       await dishes.setFavorite('agnolotti', true);
       expect((await dishes.watchDish('agnolotti').first)!.isFavorite, isTrue);
       expect(await DishRepository(db, 'other').watchDish('agnolotti').first,
@@ -100,7 +100,7 @@ void main() {
       // PowerSync → drift bridge re-emits later. If this ever starts failing
       // (drift or the shape changed), the screens' re-read is merely
       // redundant, not wrong.
-      await importedDish('agnolotti', 'giallozafferano');
+      await importedDish('agnolotti', 'sitoricette');
       final seen = <bool?>[];
       final sub =
           dishes.watchDish('agnolotti').listen((d) => seen.add(d?.isFavorite));
@@ -112,7 +112,7 @@ void main() {
     });
 
     test('setFavorite never touches another household', () async {
-      await importedDish('agnolotti', 'giallozafferano');
+      await importedDish('agnolotti', 'sitoricette');
       await DishRepository(db, 'other').setFavorite('agnolotti', true);
       expect((await dishes.getDish('agnolotti'))!.isFavorite ?? false, isFalse);
     });
@@ -206,7 +206,7 @@ void main() {
     test('default: the family dish, not the never-made import', () async {
       await household();
       final family = await dishes.create(name: 'Ragù', ingredients: const []);
-      await importedDish('agnolotti', 'giallozafferano');
+      await importedDish('agnolotti', 'sitoricette');
       // Make the family dish "recent" so that, unscoped, the import would win.
       final last = DateTime.now().subtract(const Duration(days: 14));
       final pastDay = await plan.ensurePlanDay(
@@ -224,7 +224,7 @@ void main() {
 
     test('favorites: only starred, partial when none', () async {
       await household();
-      await importedDish('agnolotti', 'giallozafferano');
+      await importedDish('agnolotti', 'sitoricette');
       final window = [planWindow(DateTime.now(), 1).last];
 
       final none =

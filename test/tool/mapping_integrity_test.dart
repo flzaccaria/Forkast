@@ -10,7 +10,8 @@ import 'package:forkast/core/unit.dart';
 import '../../tool/recipe_import/catalog.dart';
 import '../../tool/recipe_import/mapping.dart';
 
-/// Cross-checks the committed per-source mappings (tool/mappings/*.json)
+/// Cross-checks the per-source mappings (tool/mappings/*.json: the committed
+/// template, and the local ones where present)
 /// against the catalog and the app's enums, the way seed_integrity_test does
 /// for the assets: a broken mapping must fail here, not in a batch run.
 void main() {
@@ -24,8 +25,10 @@ void main() {
       as Map<String, dynamic>;
   const portate = {'Antipasto', 'Primo', 'Secondo', 'Contorno', 'Unico', 'Dolce'};
 
-  test('there are Danish source mappings to check', () {
-    expect(sources, containsAll(['arla', 'valdemarsro']));
+  test('the committed template is among the mappings checked', () {
+    // The real per-site mappings are local (git-ignored); when present they
+    // are checked too, by the same rules.
+    expect(sources, contains('example'));
   });
 
   for (final source in sources) {
@@ -43,6 +46,8 @@ void main() {
       });
 
       test('an alias never shadows an exact Danish catalog name', () {
+        // Only a Danish mapping matches by Danish catalog name.
+        if (m.language != 'da') return;
         // If "løg" were aliased, the alias would silently override the
         // catalog's own Danish name — curation that looks like a fix but
         // changes a correct match.

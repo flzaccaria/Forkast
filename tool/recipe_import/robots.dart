@@ -96,7 +96,7 @@ class RobotsRules {
   }
 
   /// Gli user-agent nominati da un gruppo con `Disallow: /` totale: servono
-  /// solo al report (es. Valdemarsro blocca `GPTBot`).
+  /// solo al report (es. un sito che blocca `GPTBot`).
   List<String> fullyBlockedAgents() => [
         for (final g in _groups)
           if (g.rules.any((r) => !r.allow && r.pattern == '/'))

@@ -127,7 +127,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     }
 
     // Tempi di boot: visibili con `debugPrint` in build debug/--profile (in
-    // release web NON arrivano alla console — vedi la nota su tool/gz_import
+    // release web NON arrivano alla console — vedi la nota su tool/recipe_import
     // in CLAUDE.md). Ogni riga è la durata del singolo passo; i tre passi
     // paralleli partono insieme, quindi il percorso critico è il più lento
     // dei tre, non la somma.

@@ -1,8 +1,10 @@
 // ignore_for_file: avoid_print
 //
-// Crawler dello export una tantum FR-37.2 (Valdemarsro, Arla).
+// Crawler dello export una tantum FR-37.2: un adapter generico, che legge un
+// sito secondo la sezione `crawl` del suo mapping (`tool/mappings/<sito>.json`,
+// non versionato; il modello è `tool/mappings/example.json`).
 //
-//   dart run tool/recipe_crawl.dart --site <valdemarsro|arla> [--sitemap]
+//   dart run tool/recipe_crawl.dart --site <sito> [--sitemap]
 //        [--url <url>]... [--sample N [--seed S]] [--all] [--out <dir>]
 //   dart run tool/recipe_crawl.dart --site <sito> --reextract [--out <dir>]
 //        (rifà i dump dalle pagine in cache, zero richieste: dopo una
@@ -70,10 +72,14 @@ Future<void> main(List<String> args) async {
         outDir = args[++i];
     }
   }
-  final site = crawlSites[siteName];
+  final site = siteName == null ? null : loadCrawlSite(siteName);
   if (site == null) {
-    stderr.writeln('Uso: --site <${crawlSites.keys.join('|')}> [--sitemap] '
-        '[--url <url>]... [--sample N [--seed S]] [--all] [--out <dir>]');
+    final known = crawlableSources();
+    stderr.writeln('Uso: --site <sito> [--sitemap] '
+        '[--url <url>]... [--sample N [--seed S]] [--all] [--out <dir>]\n'
+        'Il sito si configura nella sezione "crawl" di '
+        'tool/mappings/<sito>.json (modello: tool/mappings/example.json). '
+        '${known.isEmpty ? 'Nessun sito configurato.' : 'Siti configurati: ${known.join(', ')}.'}');
     exitCode = 64;
     return;
   }

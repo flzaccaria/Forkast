@@ -13,7 +13,7 @@
 -- salta i piatti già presenti, quindi da solo non tocca gli household esistenti.
 -- Questa migration porta la correzione ai dati già seminati.
 --
--- Le conversioni usano i pesi-pezzo curati in `tool/gz_mapping.json`
+-- Le conversioni usano i pesi-pezzo curati nel mapping locale della sorgente italiana
 -- (Peperoni 200 g, Zucchine 200 g, Melanzane 300 g, Lasagne 250 g/confezione,
 -- Carote 80 g), non stime improvvisate.
 --

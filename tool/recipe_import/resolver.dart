@@ -1,7 +1,7 @@
 // Risoluzione di una ricetta (dump normalizzato) contro il catalogo.
 //
-// Il percorso GialloZafferano ("it") è quello di tool/gz_import.dart, con gli
-// stessi controlli nello stesso ordine: una ricetta si scarta al PRIMO
+// Il percorso italiano ("it") è quello del primo generatore, con gli stessi
+// controlli nello stesso ordine: una ricetta si scarta al PRIMO
 // problema e i contatori del report vedono solo quello. In più ogni riga
 // lascia una traccia (come si è risolto il nome, come si è convertita la
 // quantità), che serve al report Markdown del PoC FR-37: per costruirla si
@@ -21,18 +21,18 @@ import 'mapping.dart';
 import 'quantity.dart';
 import 'report.dart';
 
-/// Sorgente implicita dei dump che non dichiarano `source`: quelli storici.
-const defaultSource = 'giallozafferano';
-
-/// seed_key di una ricetta importata (FR-37.8). GialloZafferano mantiene lo
-/// slug nudo del titolo — le sue chiavi sono già spedite, e cambiarle
-/// romperebbe l'idempotenza di FR-36 (ogni ricetta rientrerebbe come nuova).
-/// Ogni altra sorgente è nel proprio spazio di nomi, così lo stesso titolo su
-/// due siti non collide: `arla-lasagne`, `valdemarsro-lasagne`.
-String recipeSeedKey(String source, String title) {
+/// seed_key di una ricetta importata (FR-37.8). Ogni sorgente è nel proprio
+/// spazio di nomi, così lo stesso titolo su due siti non collide:
+/// `sito-a-lasagne`, `sito-b-lasagne`.
+///
+/// Eccezione, [prefixed] falso: una sorgente le cui chiavi sono già state
+/// spedite come slug nudo del titolo, prima che esistesse il prefisso. Il suo
+/// mapping lo dichiara (`unprefixed_seed_keys`): cambiarle romperebbe
+/// l'idempotenza di FR-36, e ogni ricetta rientrerebbe come nuova.
+String recipeSeedKey(String source, String title, {bool prefixed = true}) {
   final slug = slugify(title);
   if (slug.isEmpty) return '';
-  return source == defaultSource ? slug : '$source-$slug';
+  return prefixed ? '$source-$slug' : slug;
 }
 
 class Line {
@@ -159,7 +159,8 @@ class Resolver {
   bool get _danish => mapping.language == 'da';
 
   Recipe? resolve(Map<String, dynamic> raw, Map<String, String> seenKeys) {
-    final source = recipeSourceKey(raw['source'] as String?) ?? defaultSource;
+    final source =
+        recipeSourceKey(raw['source'] as String?) ?? mapping.source;
     final t = RecipeTrace(raw, source);
     traces?.add(t);
     Null drop(String reason, String title, {String? detail}) {
@@ -186,7 +187,8 @@ class Resolver {
     final url = t.url;
     if (!url.startsWith('http')) return drop('url assente o non http', title);
 
-    final seedKey = recipeSeedKey(source, title);
+    final seedKey = recipeSeedKey(source, title,
+        prefixed: !mapping.unprefixedSeedKeys);
     t.seedKey = seedKey;
     if (seedKey.isEmpty) return drop('seed_key vuoto dopo slugify', title);
     final clash = seenKeys[seedKey];
@@ -251,7 +253,7 @@ class Resolver {
         match = _danish ? _resolveDanish(name, lt) : _resolveItalian(srcName);
       } on StateError catch (e) {
         // Un alias rotto: fuori dalla prima riga che fallisce resta un errore
-        // di dati, come in gz_import.dart. Dopo, è solo una nota di traccia.
+        // di dati, come nel primo generatore. Dopo, è solo una nota di traccia.
         if (firstFailure == null) rethrow;
         lt.failure = '$e';
         continue;
@@ -324,8 +326,8 @@ class Resolver {
     return r;
   }
 
-  /// La categoria della sorgente → portata. GialloZafferano dà una stringa;
-  /// i siti danesi possono darne più d'una ("Hovedretter, Aftensmad"): vale
+  /// La categoria della sorgente → portata. Un sito può darne una stringa
+  /// sola, un altro più d'una ("Hovedretter, Aftensmad"): vale
   /// la prima che il mapping conosce. Nessuna = fuori ambito (FR-37.6).
   String? _portata(Object? category) {
     if (category is List) {
@@ -344,18 +346,18 @@ class Resolver {
     return p.metricGrams != null || p.count != null || p.hintGrams != null;
   }
 
-  List<Hit>? _resolveItalian(String gzName) {
-    final alias = mapping.aliases[normItalian(gzName)];
+  List<Hit>? _resolveItalian(String srcName) {
+    final alias = mapping.aliases[normItalian(srcName)];
     if (alias != null) {
       final e = catalog.lookup(alias);
       if (e == null) {
-        throw StateError('alias "$gzName" punta a "$alias", che non è in '
+        throw StateError('alias "$srcName" punta a "$alias", che non è in '
             'catalogo né tra i new_ingredients — correggi ${mapping.path}');
       }
-      return [Hit(e, MatchMethod.alias, gzName)];
+      return [Hit(e, MatchMethod.alias, srcName)];
     }
-    final e = catalog.lookup(gzName);
-    return e == null ? null : [Hit(e, MatchMethod.catalogName, gzName)];
+    final e = catalog.lookup(srcName);
+    return e == null ? null : [Hit(e, MatchMethod.catalogName, srcName)];
   }
 
   String? _time(int? minutes) {

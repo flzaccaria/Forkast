@@ -115,8 +115,8 @@ void main() {
     SurpriseMeCandidate imported(String id, {bool fav = false}) =>
         SurpriseMeCandidate(
             dishId: id,
-            seedKey: 'gz-$id',
-            recipeSource: 'giallozafferano',
+            seedKey: 'sr-$id',
+            recipeSource: 'sitoricette',
             isFavorite: fav);
 
     test('default (mine): a never-made import does not beat the family '

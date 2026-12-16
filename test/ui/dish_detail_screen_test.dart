@@ -62,7 +62,7 @@ void main() {
       tagIds: ['primo'],
       difficulty: 'facile',
       recipeUrl: recipeUrl,
-      recipeSource: 'giallozafferano',
+      recipeSource: 'sitoricette',
     );
   }
 
@@ -109,7 +109,7 @@ void main() {
 
   testWidgets('shows the card: chips with the source, base-4 ingredients',
       (tester) async {
-    final id = await seedDish(recipeUrl: 'https://www.giallozafferano.it/r');
+    final id = await seedDish(recipeUrl: 'https://www.sitoricette.example/r');
     await pumpDetail(tester, id);
     await settle(tester);
 
@@ -117,7 +117,7 @@ void main() {
     expect(find.text('Primo'), findsOneWidget);
     expect(find.text('Facile'), findsOneWidget);
     // Provenance lives here now, not on the catalog row (FR-39).
-    expect(find.text('GialloZafferano'), findsOneWidget);
+    expect(find.text('Sitoricette'), findsOneWidget);
     expect(find.text('Le quantità sono per 4 persone'), findsOneWidget);
     expect(find.text('320 g'), findsOneWidget);
     expect(find.text('q.b.'), findsOneWidget);
@@ -125,7 +125,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     // The original recipe, front and center, with its host.
     expect(find.text('Apri la ricetta originale'), findsOneWidget);
-    expect(find.text('giallozafferano.it'), findsOneWidget);
+    expect(find.text('sitoricette.example'), findsOneWidget);
 
     await unmount(tester);
   });

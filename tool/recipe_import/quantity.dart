@@ -1,12 +1,12 @@
 // Quantità: parsing (italiano) e conversione nell'unità del catalogo.
 //
-// Estratto da tool/gz_import.dart SENZA cambiare la logica del percorso
-// GialloZafferano (è il gate di regressione dello Step 1 FR-37): il parser
-// italiano è copiato com'era, e la conversione fa gli stessi passi nello
-// stesso ordine. Le aggiunte per le fonti danesi scattano solo su campi che il
+// Estratto dal primo generatore SENZA cambiare la logica del percorso
+// italiano (è il gate di regressione dello Step 1 FR-37): il parser italiano
+// è copiato com'era, e la conversione fa gli stessi passi nello stesso
+// ordine. Le aggiunte per le fonti danesi scattano solo su campi che il
 // parser italiano non imposta mai (peso indicato fra parentesi, `stk`) o su
-// opzioni del mapping che il mapping GZ non ha (`require_density`, `ml` di una
-// misura).
+// opzioni del mapping che un mapping italiano non usa (`require_density`,
+// `ml` di una misura).
 
 import 'package:forkast/core/unit.dart';
 
@@ -75,7 +75,7 @@ class QtyResult {
 }
 
 // ---------------------------------------------------------------------------
-// Parsing della quantità testuale (italiano, GialloZafferano) — invariato
+// Parsing della quantità testuale (italiano) — invariato
 // ---------------------------------------------------------------------------
 
 const _metricUnits = <String, double>{
@@ -90,7 +90,7 @@ const _volumeUnits = <String>{
   'ml', 'millilitri', 'cl', 'dl', 'l', 'lt', 'litri', 'litro',
 };
 
-/// Plurali/varianti → forma canonica usata in `measures` di gz_mapping.json.
+/// Plurali/varianti → forma canonica usata in `measures` del mapping.
 const _measureAliases = <String, String>{
   'cucchiai': 'cucchiaio', 'cucchiaino': 'cucchiaino', 'cucchiaini': 'cucchiaino',
   'spicchi': 'spicchio', 'foglie': 'foglia', 'rametti': 'rametto',
@@ -107,7 +107,7 @@ const _measureAliases = <String, String>{
   'cubetti': 'cubetto', 'bicchierini': 'bicchierino', 'sfoglie': 'foglio',
 };
 
-/// Aggettivi che GialloZafferano attacca al numero ("1 piccola", "2 medie",
+/// Aggettivi che i siti italiani attaccano al numero ("1 piccola", "2 medie",
 /// "4 intere"): non sono unita' di misura, vanno ignorati e il numero letto
 /// come conteggio nudo. Senza questa lista finirebbero in `measures` come
 /// misure sconosciute e scarterebbero la ricetta.
@@ -128,7 +128,7 @@ ParsedQty? parseItalianQty(String raw) {
   var s = raw.toLowerCase().trim();
   if (s.isEmpty) return const ParsedQty(qb: true);
 
-  // Frazioni tipografiche: GialloZafferano usa ½ come quantità a sé stante.
+  // Frazioni tipografiche: ½ può comparire come quantità a sé stante.
   s = s
       .replaceAll('½', ' 0.5 ')
       .replaceAll('¼', ' 0.25 ')
@@ -213,7 +213,7 @@ QtyResult convertQuantity(
   final pieceWeight = mapping.pieceWeight(entry.nome);
 
   // 0. (fonti danesi) Peso indicato fra parentesi. Il parser italiano non lo
-  //    imposta mai, quindi GialloZafferano non passa di qui.
+  //    imposta mai, quindi il percorso italiano non passa di qui.
   if (parsed.hintGrams != null) {
     final r = _withHint(entry, parsed, unit, wantsPieces, pieceWeight, mapping);
     if (r != null) return r;
@@ -270,7 +270,7 @@ QtyResult convertQuantity(
 
   // 3. Numero nudo: "4" uova, "2" cipolle, "500" (grammi, unità persa).
   //
-  // È l'unico caso ambiguo del formato GialloZafferano: "500" per il pesce
+  // È l'unico caso ambiguo del formato italiano storico: "500" per il pesce
   // spada sono 500 g, "12" per i gamberi sono 12 gamberi. La soglia
   // `bare_number_grams_threshold` scioglie l'ambiguità con una regola
   // dichiarata invece che caso per caso — nessuno compra 50+ PEZZI di un

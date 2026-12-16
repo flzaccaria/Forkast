@@ -3,7 +3,7 @@
 *Multi-source recipe import (Danish sites) and "What can I make?" · New requirements FR-37, FR-38 · To be folded into the consolidated requirements (currently v0.8.2).*
 
 > **Scope of this addendum.** Two independent features.
-> 1. Extend the FR-36 import pipeline (today GialloZafferano only) to Danish recipe sites, starting with **Valdemarsro** and **Arla**. Delivered in two steps: a **proof of concept** on a handful of recipes (report only, nothing imported), then — only after the product owner's go/no-go — the full batch.
+> 1. Extend the FR-36 import pipeline (today Site IT only) to Danish recipe sites, starting with **Site DK-A** and **Site DK-B**. Delivered in two steps: a **proof of concept** on a handful of recipes (report only, nothing imported), then — only after the product owner's go/no-go — the full batch.
 > 2. A **"What can I make?"** mode in the dish catalog: pick the ingredients you have, see the dishes you can make, ordered by coverage.
 >
 > **Already in place, not re-specified here.** Source categorization and the source filter in the dish catalog (FR-35, migration `00025`): the source vocabulary is extensible, so new sites need no migration. The repeatable, idempotent CSV import (FR-36) and its generator.
@@ -21,14 +21,14 @@
 | **FR-37.5** | **Accompaniment sections** (Danish *tilbehør*, e.g. "500 g Tomatsalat" suggested with a lasagne) are **discarded**: in Forkast a side dish is a dish of its own. |
 | **FR-37.6** | **Course (portata)**: Danish dinner main-course categories (*aftensmad*, *hovedret* and equivalents) map to **Unico**. Categories without a mapping (desserts, baking, drinks, snacks…) are **discarded and counted** in the report; whether to map them is a later product decision. |
 | **FR-37.7** | **Dish names are proper names and are never translated** ("Frikadeller" stays "Frikadeller" in every UI language). |
-| **FR-37.8** | **Seed keys are namespaced per source** for every new source (`<source>-<slug(title)>`, e.g. `arla-lasagne`), so the same title on two sites never collides. Existing GialloZafferano keys are **unchanged** (they are shipped; changing them would break FR-36 idempotency). The collision check against seeded dishes and existing keys still applies. |
-| **FR-37.9** | Imported recipes carry `recipe_source` (FR-35) and `recipe_url` (FR-14), so the dish catalog can be filtered by source and every recipe links back to its original page. The new sources get curated labels (e.g. `valdemarsro` → "Valdemarsro", `arla` → "Arla") when the full batch ships. |
+| **FR-37.8** | **Seed keys are namespaced per source** for every new source (`<source>-<slug(title)>`, e.g. `site-dk-b-lasagne`), so the same title on two sites never collides. Existing Site IT keys are **unchanged** (they are shipped; changing them would break FR-36 idempotency). The collision check against seeded dishes and existing keys still applies. |
+| **FR-37.9** | Imported recipes carry `recipe_source` (FR-35) and `recipe_url` (FR-14), so the dish catalog can be filtered by source and every recipe links back to its original page. The new sources get curated labels (e.g. `site-dk-a` → "Site DK-A", `site-dk-b` → "Site DK-B") when the full batch ships. |
 | **FR-37.10** | Difficulty is optional (FR-14) and left empty when the site does not provide it. Time maps through the existing thresholds. Servings map to `dosi_per` and are rescaled to base 4 by the FR-36 import. |
 
 ### Delivery steps
 
 1. **Proof of concept** — 3 recipes per site (6 in total), generator in report-only mode, **nothing imported, no assets changed**. Output: a report showing, line by line, how each ingredient resolved (catalog / alias / proposed new / unresolved), each unit conversion, and every discard reason, plus the size of each site's recipe sitemap (for scale estimates).
-2. **Product owner go/no-go** on the evidence of the report: mapping quality, proposed new ingredients, and **batch size per source** (the current GialloZafferano batch already costs ~134 s of first-launch import plus the sync drain behind it).
+2. **Product owner go/no-go** on the evidence of the report: mapping quality, proposed new ingredients, and **batch size per source** (the current Site IT batch already costs ~134 s of first-launch import plus the sync drain behind it).
 3. **Full batch** — only after step 2, in a separate phase.
 
 ---
@@ -41,7 +41,7 @@
 | **FR-38.2** | The comparison is **binary** (have / don't have): **quantities are ignored**. |
 | **FR-38.3** | **q.b. ingredients are excluded** from the comparison: they count as always available, whether selected or not. |
 | **FR-38.4** | Results show the dishes sharing **at least one** selected ingredient, **ordered by coverage** = share of the dish's non-q.b. ingredients the user has. Ties: fewer missing ingredients first, then name. Each result shows how many ingredients are missing and which ones. Dishes with no non-q.b. ingredients are not shown (coverage undefined). |
-| **FR-38.5** | The mode **composes** with the existing catalog filters (course, source, difficulty, time, not-made-since): e.g. "quick dishes from Valdemarsro with what I have". |
+| **FR-38.5** | The mode **composes** with the existing catalog filters (course, source, difficulty, time, not-made-since): e.g. "quick dishes from Site DK-A with what I have". |
 | **FR-38.6** | The ingredient selection is **ephemeral**: kept only while the user is working with it, **not persisted and not synced**. This keeps the feature out of pantry management, which stays out of scope. |
 | **FR-38.7** | Opening a result leads to the normal dish detail; planning works as usual. Adding the missing ingredients to the shopping list is **out of scope** for this version. |
 
@@ -55,4 +55,4 @@
 
 ## Legal and ethical note (private use)
 
-Name + ingredients + link back to the source is private, personal use: no procedure, no images, links drive traffic to the source. Note that **Valdemarsro explicitly blocks `GPTBot` in its `robots.txt`**, a clear stance against AI data collection. Our use is different (no training, a personal index), but the crawler must identify itself honestly and must never impersonate a known crawler. **If the app is ever published**, review each source's terms and the EU *sui generis* database right before shipping any batch.
+Name + ingredients + link back to the source is private, personal use: no procedure, no images, links drive traffic to the source. Note that **Site DK-A explicitly blocks `GPTBot` in its `robots.txt`**, a clear stance against AI data collection. Our use is different (no training, a personal index), but the crawler must identify itself honestly and must never impersonate a known crawler. **If the app is ever published**, review each source's terms and the EU *sui generis* database right before shipping any batch.

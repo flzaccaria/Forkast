@@ -136,8 +136,8 @@ class PoliteFetcher {
       final status = res.statusCode;
       // Il sito chiede di rallentare (429), è indisponibile (503) o ci rifiuta
       // (403): ci si ferma SUBITO. Un 500/502/504 isolato è invece una pagina
-      // rotta (Valdemarsro, 29/09/2026: un solo post, "duftpinde-hjemmelavet",
-      // rispondeva 500): la pagina si salta e l'errore conta nella finestra
+      // rotta (29/09/2026: su un sito un solo post rispondeva 500): la pagina
+      // si salta e l'errore conta nella finestra
       // qui sotto, che ferma comunque il crawl a una raffica (3 su 10).
       if (status == 429 || status == 403 || status == 503) {
         _record(error: true);

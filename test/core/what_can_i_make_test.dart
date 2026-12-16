@@ -243,13 +243,13 @@ void main() {
           tagIds: const ['primo'],
           difficulty: 'medio',
           timeEstimate: 'veloce',
-          recipeSource: 'giallozafferano',
+          recipeSource: 'sitoricette',
           lastPlannedDate: longAgo),
       _Dish('frittata', 'Frittata di zucchine',
           tagIds: const ['secondo'],
           difficulty: 'facile',
           timeEstimate: 'veloce',
-          recipeSource: 'giallozafferano',
+          recipeSource: 'sitoricette',
           lastPlannedDate: lastWeek),
       const _Dish('risotto', 'Risotto alle zucchine',
           tagIds: ['primo'], difficulty: 'medio', timeEstimate: 'lento'),
@@ -282,7 +282,7 @@ void main() {
     });
 
     test('source (FR-35): a dish without one is excluded', () {
-      expect(rankWith(const DishFilterState(sources: {'giallozafferano'})),
+      expect(rankWith(const DishFilterState(sources: {'sitoricette'})),
           ['frittata', 'carbonara']);
     });
 

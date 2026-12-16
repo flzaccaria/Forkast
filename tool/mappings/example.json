@@ -1,0 +1,64 @@
+{
+  "_comment": "TEMPLATE for a per-site mapping (FR-37). Copy it to tool/mappings/<site>.json, where <site> is the recipe_source key the dishes will carry (a slug). Every other file in tool/mappings/ is git-ignored on purpose: which sites you read, and how, is your choice. The schema is documented in the header of tool/recipe_import/mapping.dart; the crawl section in tool/recipe_import/sites.dart. All values below are illustrative. Use the tools for private use only, and respect each site's terms and robots.txt.",
+  "language": "it",
+  "crawl": {
+    "_comment": "How tool/recipe_crawl.dart reads the site. recipe_path and sitemap are regular expressions on the URL path (sitemap: path plus query). ingredients.type: html_list (a <ul> whose header rows open a section) or json_attribute (a JSON model inside an HTML attribute). total_time and servings are optional: they override the page metadata when the page shows better values.",
+    "base": "https://www.example.org/",
+    "recipe_path": "^/recipes/[^/]+/?$",
+    "sitemap": "^/recipe-sitemap\\d*\\.xml$",
+    "ingredients": {
+      "type": "html_list",
+      "list_class": "ingredient-list",
+      "header_class": "ingredient-section"
+    },
+    "total_time": "class=\"total-time\"[^>]*>([^<]*)<",
+    "servings": {
+      "type": "regex",
+      "pattern": "class=\"servings\"[^>]*>([^<]*)<"
+    }
+  },
+  "categories": {
+    "Primi piatti": "Primo",
+    "Secondi piatti": "Secondo",
+    "Contorni": "Contorno",
+    "Dolci": "Dolce"
+  },
+  "difficulties": {
+    "Facile": "facile",
+    "Media": "medio",
+    "Difficile": "difficile"
+  },
+  "time_thresholds": [30, 60],
+  "bare_number_grams_threshold": 50,
+  "measures": {
+    "cucchiaio": { "grams": 12 },
+    "cucchiaino": { "grams": 5 },
+    "spicchio": { "grams": 5 },
+    "pizzico": { "qb": true }
+  },
+  "piece_weights": {
+    "Aglio": 60,
+    "Cipolle": 150,
+    "Uova": 55
+  },
+  "qb_fallback": {
+    "Farina 00": 50,
+    "Burro": 20
+  },
+  "aliases": {
+    "Spaghetti": "Pasta spaghetti",
+    "Parmigiano": "Parmigiano Reggiano",
+    "Tuorli": "Uova"
+  },
+  "new_ingredients": [
+    {
+      "nome": "Esempio di ingrediente nuovo",
+      "reparto": "Dispensa",
+      "unita": "g",
+      "qb": false,
+      "seed_key": "esempio-di-ingrediente-nuovo",
+      "en": "Example new ingredient",
+      "da": "Eksempel på ny ingrediens"
+    }
+  ]
+}

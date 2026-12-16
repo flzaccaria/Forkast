@@ -2056,7 +2056,7 @@ class Dish extends DataClass implements Insertable<Dish> {
   final String? recipeUrl;
 
   /// Short slug of the recipe's source site/collection (FR-35), e.g.
-  /// `giallozafferano`. Free text on purpose — the vocabulary in
+  /// `ricette-di-mamma`. Free text on purpose — the vocabulary in
   /// `lib/core/recipe_source.dart` is controlled but extensible, so a new
   /// source never needs a migration.
   final String? recipeSource;

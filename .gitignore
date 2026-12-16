@@ -68,6 +68,13 @@ supabase/.temp/
 # dump normalizzati. Contenuto di siti terzi — non si committa mai.
 tool/.cache/
 
+# Per-site recipe mappings and crawl settings (FR-37): which sites, how to read
+# them, how their vocabulary maps onto the catalog. Kept out of the repository
+# on purpose: each deployer writes their own. tool/mappings/example.json is the
+# committed, documented template.
+tool/mappings/*
+!tool/mappings/example.json
+
 # Generated recipe batch (FR-36/37, tool/recipe_import.dart --apply). Built
 # from third-party sites for private use: each deployer generates their own,
 # and it is never committed. The app runs without it (the import is a no-op)

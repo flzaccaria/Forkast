@@ -25,54 +25,54 @@ void main() {
   group('recipe source filter (FR-35)', () {
     test('no source selected → every dish passes', () {
       const f = DishFilterState();
-      expect(matches(f, recipeSource: 'giallozafferano'), isTrue);
+      expect(matches(f, recipeSource: 'sitoricette'), isTrue);
       expect(matches(f, recipeSource: null), isTrue);
       expect(f.hasActiveFilters, isFalse);
     });
 
     test('one source selected → only dishes from that source', () {
-      const f = DishFilterState(sources: {'giallozafferano'});
-      expect(matches(f, recipeSource: 'giallozafferano'), isTrue);
-      expect(matches(f, recipeSource: 'misya'), isFalse);
+      const f = DishFilterState(sources: {'sitoricette'});
+      expect(matches(f, recipeSource: 'sitoricette'), isTrue);
+      expect(matches(f, recipeSource: 'blogricette'), isFalse);
       expect(f.hasActiveFilters, isTrue);
     });
 
     test('a dish with no source is excluded once a source is selected', () {
-      const f = DishFilterState(sources: {'giallozafferano'});
+      const f = DishFilterState(sources: {'sitoricette'});
       expect(matches(f, recipeSource: null), isFalse);
       expect(matches(f, recipeSource: ''), isFalse);
     });
 
     test('multiple sources are OR-ed within the group', () {
-      const f = DishFilterState(sources: {'giallozafferano', 'misya'});
-      expect(matches(f, recipeSource: 'giallozafferano'), isTrue);
-      expect(matches(f, recipeSource: 'misya'), isTrue);
+      const f = DishFilterState(sources: {'sitoricette', 'blogricette'});
+      expect(matches(f, recipeSource: 'sitoricette'), isTrue);
+      expect(matches(f, recipeSource: 'blogricette'), isTrue);
       expect(matches(f, recipeSource: 'ricette-di-mamma'), isFalse);
     });
 
     test('an unlisted source filters like any other (extensible)', () {
       const f = DishFilterState(sources: {'ricette-di-mamma'});
       expect(matches(f, recipeSource: 'ricette-di-mamma'), isTrue);
-      expect(matches(f, recipeSource: 'giallozafferano'), isFalse);
+      expect(matches(f, recipeSource: 'sitoricette'), isFalse);
     });
 
     test('AND-ed across groups with difficulty', () {
       const f = DishFilterState(
-        sources: {'giallozafferano'},
+        sources: {'sitoricette'},
         difficulties: {Difficulty.facile},
       );
       expect(
-        matches(f, recipeSource: 'giallozafferano', difficulty: 'facile'),
+        matches(f, recipeSource: 'sitoricette', difficulty: 'facile'),
         isTrue,
       );
       // Right source, wrong difficulty.
       expect(
-        matches(f, recipeSource: 'giallozafferano', difficulty: 'difficile'),
+        matches(f, recipeSource: 'sitoricette', difficulty: 'difficile'),
         isFalse,
       );
       // Right difficulty, wrong source.
       expect(
-        matches(f, recipeSource: 'misya', difficulty: 'facile'),
+        matches(f, recipeSource: 'blogricette', difficulty: 'facile'),
         isFalse,
       );
     });

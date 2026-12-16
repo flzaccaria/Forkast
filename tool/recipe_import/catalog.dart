@@ -1,6 +1,6 @@
 // Catalogo ingredienti visto dal generatore: `assets/seed_ingredienti.csv`
 // più le voci nuove curate nel mapping della sorgente, con due indici — per
-// nome italiano (il percorso GialloZafferano, invariato) e per nome DANESE
+// nome italiano (il percorso storico, invariato) e per nome DANESE
 // (FR-37.3: i nomi di `seed_translations.json` via seed_key, L2).
 
 import 'dart:convert';
