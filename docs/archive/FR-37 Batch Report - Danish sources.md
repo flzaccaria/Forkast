@@ -1,4 +1,4 @@
-# Forkast — FR-37 · Danish recipe batch (Valdemarsro + Arla)
+# Forkast — FR-37 · Danish recipe batch (Site DK-A + Site DK-B)
 
 *29/09/2026 · Follow-up to the proof of concept (`docs/archive/PoC Report - FR-37 multi-source recipe import.md`) after the go-ahead from the product owner (PO). **Status: batch generated in `assets/`, tests green, nothing committed.***
 
@@ -6,7 +6,7 @@
 
 ## In short
 
-| | Valdemarsro | Arla | Total |
+| | Site DK-A | Site DK-B | Total |
 |---|---:|---:|---:|
 | URLs in the sitemap (all read) | 2,932 | 3,086 | 6,018 |
 | Recipe pages | 1,764 | 3,086 | 4,850 |
@@ -21,7 +21,7 @@
 | Ingredient rows recognized | 99% | 95% | — |
 | Ingredient rows imported | 7,367 | 7,307 | 14,674 |
 
-- **Batch shipped**: from 2,810 to **3,961 recipes** (the 2,810 GialloZafferano ones stay identical byte for byte), **42,293 ingredient rows**.
+- **Batch shipped**: from 2,810 to **3,961 recipes** (the 2,810 Site IT ones stay identical byte for byte), **42,293 ingredient rows**.
 - **Catalog**: from 333 to **414 items** (+81), all with it/en/da names.
 - **Crawl**: about 3,000 requests, **one every 5 s**, `robots.txt` re-read at every start, honest user agent, no procedures or images. It took about 5 hours.
 - **Tests**: `flutter test` **584/584 green**, including the real import of the full batch into a database; `flutter analyze` clean.
@@ -29,14 +29,14 @@
 
 ## Your decisions, as applied
 
-- **Larger sample before the batch**: done, 50 random recipes per site. The pipeline held up: about half of each site is not dinner; half of Valdemarsro's sitemap is blog posts, recognized as such.
+- **Larger sample before the batch**: done, 50 random recipes per site. The pipeline held up: about half of each site is not dinner; half of Site DK-A's sitemap is blog posts, recognized as such.
 - **Sections with their own name**: kept. Only the declared accompaniments are discarded («Tilbehør», «Til servering»).
 - **Water**: «vand» lines are skipped. Same treatment for tools listed as ingredients: toothpicks, string, baking paper, skewers, charcoal.
-- **Cumin**: new item `Cumino`; the GialloZafferano mapping was not touched.
+- **Cumin**: new item `Cumino`; the Site IT mapping was not touched.
 - **Kale**: new item `Cavolo riccio`.
 - **Bacontern**: new item `Pancetta a cubetti`.
 - **Approximate aliases**: applied as decided; the full list is further below.
-- **Missing GialloZafferano dumps**: not needed. The generator **copies the already-shipped GZ rows as they are**. The comparison on 2,838 synthetic GZ dumps stays byte-identical; the one on the real dumps can no longer be done.
+- **Missing Site IT dumps**: not needed. The generator **copies the already-shipped Site IT rows as they are**. The comparison on 2,838 synthetic Site IT dumps stays byte-identical; the one on the real dumps can no longer be done.
 
 ## What changed after the PoC
 
@@ -53,19 +53,19 @@ Ten curation rounds, each one guided by the frequency ranking of the unrecognize
 - section headings written as a line («Til servering»).
 
 **Three defects found and fixed before shipping**:
-1. **Yields that are not people.** «1 tærte», «12 stk», a bare number from Arla (pieces), and above all **«1 portion»**: on both sites it is the default label for «the whole recipe», and it is on 535 recipes. Rescaled to 4 people they quadrupled every quantity: a savory tart with 20 eggs, 6 kg of pork. Now only real persons and portions count as servings; the other recipes are discarded (180).
-2. **`--apply` would have removed the 2,810 GZ recipes** from the shipped CSV: it rewrote the file with only the sources of the run. Now it copies the rows of the other sources as they are, and a test checks it.
-3. **The crawler stopped at the first HTTP 500.** A single broken Valdemarsro page («duftpinde-hjemmelavet») stopped the crawl. Now an isolated 500 skips the page; 403/429/503 still stop immediately, and so do 3 errors in 10 requests.
+1. **Yields that are not people.** «1 tærte», «12 stk», a bare number from Site DK-B (pieces), and above all **«1 portion»**: on both sites it is the default label for «the whole recipe», and it is on 535 recipes. Rescaled to 4 people they quadrupled every quantity: a savory tart with 20 eggs, 6 kg of pork. Now only real persons and portions count as servings; the other recipes are discarded (180).
+2. **`--apply` would have removed the 2,810 Site IT recipes** from the shipped CSV: it rewrote the file with only the sources of the run. Now it copies the rows of the other sources as they are, and a test checks it.
+3. **The crawler stopped at the first HTTP 500.** A single broken Site DK-A page («duftpinde-hjemmelavet») stopped the crawl. Now an isolated 500 skips the page; 403/429/503 still stop immediately, and so do 3 errors in 10 requests.
 
 ## Quality checks
 
 - **Plausibility**: I looked for every base-4 quantity above a threshold (more than 12 pieces, more than 1.5 kg/l). After the fixes 20 remain, all checked and correct. Examples: 15 lasagne sheets, 16 sheets of rice paper for the rolls, 2 kg of mussels for four (500 g each), 4 jars of tomatoes for a soup, 2¼ l of stock for a pasta cooked in the stock.
 - **Line-by-line reading** of random kept recipes: conversions, stated weights, densities, skipped water and rescaling are correct.
-- **Read literally, not guessed**: on Valdemarsro «4 brød» (probably 4 slices) becomes 4 loaves.
+- **Read literally, not guessed**: on Site DK-A «4 brød» (probably 4 slices) becomes 4 loaves.
 
 ## Approximate aliases (declared, in the mappings)
 
-Besides those already decided after the PoC, they follow the GialloZafferano precedents where these exist:
+Besides those already decided after the PoC, they follow the Site IT precedents where these exist:
 - **Fish and meat**:
   - «hvid fisk», «fiskefileter», kuller, lyssej → Merluzzo;
   - skinkeschnitzler → Carne di maiale;
@@ -79,14 +79,14 @@ Besides those already decided after the PoC, they follow the GialloZafferano pre
 - **Pantry**:
   - grødris → Riso arborio;
   - bearnaiseessens → Aceto;
-  - filodej → Pasta sfoglia (GZ precedent «Pasta fillo»);
+  - filodej → Pasta sfoglia (Site IT precedent «Pasta fillo»);
   - naanbrød → Pane pita, fladbrød → Piadina.
-- **Mushrooms**: kantareller, bøgehatte, østershatte → Funghi champignon (GZ precedent «finferli»/«pleurotus»).
+- **Mushrooms**: kantareller, bøgehatte, østershatte → Funghi champignon (Site IT precedent «finferli»/«pleurotus»).
 - **Declared densities**: 48 (1 dl flour = 60 g, rice 85 g, oat flakes 40 g, grated cheese 40 g…). For spinach and rocket «in dl/litres» it is 0.05 g/ml, because loose leaves weigh almost nothing.
 
 ## Curation, in numbers
 
-352 aliases · **81 new ingredients** · 48 densities · 16 new `qb_fallback` (149 inherited from GZ) · 207 preparation words · 24 skipped items (water, tools). All in `tool/mappings/da_base.json` (common base) and `arla.json` (Arla vocabulary).
+352 aliases · **81 new ingredients** · 48 densities · 16 new `qb_fallback` (149 inherited from Site IT) · 207 preparation words · 24 skipped items (water, tools). All in `a local Danish mapping` (common base) and `a local Danish mapping` (Site DK-B vocabulary).
 
 The 81 new ingredients, with how many kept recipes use them:
 
@@ -177,8 +177,8 @@ The 81 new ingredients, with how many kept recipes use them:
 ## Decisions for you
 
 1. **Commit and push.** ✅ Done on 29/09 (`da25f22`). At first launch every device already in use imports the new recipes, once only, and queues about 16,000 rows for upload.
-2. **Valdemarsro's thematic categories.** 76 recipes are only in «Børnenes livretter» (18), «Festmad» (18), «Asiatisk» (16), «Bålmad» (14) and «Fisk & Skaldyr» (10), and many are probably dinners. Today they are discarded (FR-37.6). Mapping them to *Unico* would add some of them. Shall I map them?
-3. **After the deploy**: run cases BT-297…302 in the browser suite (source filter, untranslated names, Arla lasagne, no water in the list, GZ recipes intact, first-launch time).
+2. **Site DK-A's thematic categories.** 76 recipes are only in «Børnenes livretter» (18), «Festmad» (18), «Asiatisk» (16), «Bålmad» (14) and «Fisk & Skaldyr» (10), and many are probably dinners. Today they are discarded (FR-37.6). Mapping them to *Unico* would add some of them. Shall I map them?
+3. **After the deploy**: run cases BT-297…302 in the browser suite (source filter, untranslated names, Site DK-B lasagne, no water in the list, Site IT recipes intact, first-launch time).
 
 ## Residual queue (most frequent unrecognized ingredients)
 

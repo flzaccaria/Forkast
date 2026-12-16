@@ -304,11 +304,12 @@ test.describe('SMOKE SET', () => {
 
     await typeInto(textField(s.page), piatto);
 
-    // Sorgente ricetta (FR-35). Scritta come la scriverebbe una persona, con lo
-    // spazio: l'app la canonicalizza in `giallozafferano` al salvataggio, ed è
-    // quello che SM-14 filtra. Indice 2 = terzo campo dell'editor
+    // Sorgente ricetta (FR-35). Scritta come la scriverebbe una persona, in
+    // minuscolo e con gli spazi: l'app la canonicalizza nella chiave
+    // `famiglia` al salvataggio, ed è quello che SM-14 filtra (dal 16/12/2026
+    // l'unica sorgente con una label curata: i siti non sono più nel codice). Indice 2 = terzo campo dell'editor
     // (nome, URL ricetta, sorgente) — vedi il conteggio più sotto.
-    await typeInto(textField(s.page, 2), 'Giallo Zafferano');
+    await typeInto(textField(s.page, 2), 'ricetta di famiglia');
 
     // Aggancia l'ingrediente creato in SM-5: serve a SM-8, SM-9 e alla Lista.
     await s.page.getByRole('button', { name: 'Aggiungi' }).first().click();
@@ -375,14 +376,15 @@ test.describe('SMOKE SET', () => {
     // tooltip "Filtri" della schermata.
     await s.page.getByRole('button', { name: 'Filtri' }).first().click();
 
-    // Il chip si cerca per la label CURATA ("GialloZafferano"), mentre SM-7 ha
-    // digitato "Giallo Zafferano": se la canonicalizzazione si rompe, il chip
-    // si chiama "Giallo Zafferano" e il match (sottostringa) non lo trova. È
+    // Il chip si cerca per la label CURATA ("Ricetta di famiglia"), mentre SM-7
+    // ha digitato "ricetta di famiglia": se la canonicalizzazione si rompe, il
+    // chip mostra lo slug umanizzato "Ricetta Di Famiglia", e la regex (che,
+    // a differenza di una stringa, distingue le maiuscole) non lo trova. È
     // l'oracolo della label curata da quando la riga del catalogo non mostra
     // più la sorgente (FR-39; prima stava in SM-7).
     const chip = s.page
-      .getByRole('checkbox', { name: 'GialloZafferano' })
-      .or(s.page.getByRole('button', { name: 'GialloZafferano' }))
+      .getByRole('checkbox', { name: /Ricetta di famiglia/ })
+      .or(s.page.getByRole('button', { name: /Ricetta di famiglia/ }))
       .first();
     await expect(
       chip,

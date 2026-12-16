@@ -8,13 +8,60 @@ import '../../tool/recipe_import/robots.dart';
 import '../../tool/recipe_import/sitemap.dart';
 import '../../tool/recipe_import/sites.dart';
 
-/// The FR-37.2 crawler: robots.txt, sitemaps, politeness, and extraction of
-/// the fields the app needs from each site's markup. Fixtures are short
-/// fragments shaped like the real pages (the cached pages are git-ignored).
+/// Two sites shaped like the ones the crawler was built on, configured the
+/// way a local mapping does it (the real configs are not in the repository).
+final listSite = CrawlSite.fromJson('site-a', {
+  'base': 'https://www.site-a.example/',
+  'recipe_path': r'^/[^/]+/?$',
+  'sitemap': r'^/post-sitemap\d*\.xml$',
+  'ingredients': {
+    'type': 'html_list',
+    'list_class': 'ingredientlist',
+    'header_class': 'ingredient-header',
+  },
+  'total_time':
+      r'recipe-stat-label">\s*Tid i alt\s*</span>\s*<strong[^>]*>([^<]*)<',
+  'servings': {
+    'type': 'regex',
+    'pattern':
+        r'recipe-stat-label">\s*Antal\s*</span>\s*<strong[^>]*>([^<]*)<',
+  },
+});
+
+final modelSite = CrawlSite.fromJson('site-b', {
+  'base': 'https://www.site-b.example/',
+  'recipe_path': '^/opskrifter/',
+  'sitemap': 'RecipeSitemapUrlWriter',
+  'ingredients': {
+    'type': 'json_attribute',
+    'marker': 'data-vue="RecipeIngredientList"',
+    'attribute': 'data-model',
+    'groups': 'ingredientGroups',
+    'group_title': 'title',
+    'items': 'ingredients',
+    'amount': 'formattedAmount',
+    'name': 'formattedName',
+  },
+  'servings': {
+    'type': 'json_attribute',
+    'marker': 'data-vue="RecipePortionSelector"',
+    'attribute': 'data-model',
+    'count': 'portionCount',
+    'options': 'options',
+    'option_value': 'value',
+    'option_text': 'text',
+    'fallback': 'notScalablePortionText',
+  },
+});
+
+/// The FR-37.2 crawler: robots.txt, sitemaps, politeness, the per-site
+/// configuration, and extraction of the fields the app needs from a page.
+/// Fixtures are short fragments shaped like real pages (the cached pages are
+/// git-ignored).
 void main() {
   group('robots.txt', () {
-    // Valdemarsro's, trimmed: GPTBot fully blocked, everyone else allowed.
-    const valdemarsro = '''
+    // A WordPress site's, trimmed: GPTBot fully blocked, everyone else allowed.
+    const siteA = '''
 User-agent: GPTBot
 Disallow: /
 
@@ -26,11 +73,11 @@ Allow: /wp-admin/admin-ajax.php
 User-agent: *
 Disallow:
 
-Sitemap: https://www.valdemarsro.dk/sitemap_index.xml
+Sitemap: https://www.site-a.example/sitemap_index.xml
 ''';
-    // Arla's, verbatim: the deep-path rule is for bingbot only.
-    const arla = '''
-Sitemap:  https://www.arla.dk/sitemap.index.xml
+    // A deep-path rule for bingbot only.
+    const siteB = '''
+Sitemap:  https://www.site-b.example/sitemap.index.xml
 User-agent: *
 Disallow: /sog/?query
 User-Agent: bingbot
@@ -38,30 +85,30 @@ Disallow: /opskrifter/*/*/*/
 ''';
 
     test('our crawler may fetch recipe pages on both sites', () {
-      final v = RobotsRules.parse(valdemarsro);
+      final v = RobotsRules.parse(siteA);
       expect(v.isAllowed(crawlerProductToken, '/frikadeller/'), isTrue);
       expect(v.isAllowed(crawlerProductToken, '/wp-admin/x'), isFalse);
       expect(v.isAllowed(crawlerProductToken, '/wp-admin/admin-ajax.php'), isTrue);
-      final a = RobotsRules.parse(arla);
+      final a = RobotsRules.parse(siteB);
       expect(a.isAllowed(crawlerProductToken, '/opskrifter/lasagne/'), isTrue);
       expect(a.isAllowed(crawlerProductToken, '/sog/?query=x'), isFalse);
     });
 
     test('a group for another agent does not apply to us', () {
-      final a = RobotsRules.parse(arla);
+      final a = RobotsRules.parse(siteB);
       expect(a.isAllowed('bingbot', '/opskrifter/a/b/c/'), isFalse);
       expect(a.isAllowed(crawlerProductToken, '/opskrifter/a/b/c/'), isTrue);
     });
 
     test('GPTBot is reported as fully blocked, and would be blocked', () {
-      final v = RobotsRules.parse(valdemarsro);
+      final v = RobotsRules.parse(siteA);
       expect(v.fullyBlockedAgents(), ['gptbot']);
       expect(v.isAllowed('GPTBot', '/frikadeller/'), isFalse);
     });
 
     test('sitemaps are read from robots.txt', () {
-      expect(RobotsRules.parse(arla).sitemaps,
-          ['https://www.arla.dk/sitemap.index.xml']);
+      expect(RobotsRules.parse(siteB).sitemaps,
+          ['https://www.site-b.example/sitemap.index.xml']);
     });
 
     test('longest match wins, Allow wins a tie, \$ anchors', () {
@@ -116,36 +163,36 @@ Disallow: /*.pdf\$
     test('an index lists child sitemaps', () {
       final d = SitemapDoc.parse('''<?xml version="1.0"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <sitemap><loc>https://www.arla.dk/sitemap.xml?type=A&amp;b=1</loc></sitemap>
-  <sitemap><loc><![CDATA[https://www.arla.dk/sitemap.xml?type=Recipe]]></loc></sitemap>
+  <sitemap><loc>https://www.site-b.example/sitemap.xml?type=A&amp;b=1</loc></sitemap>
+  <sitemap><loc><![CDATA[https://www.site-b.example/sitemap.xml?type=Recipe]]></loc></sitemap>
 </sitemapindex>''');
       expect(d.isIndex, isTrue);
       expect(d.locs, [
-        'https://www.arla.dk/sitemap.xml?type=A&b=1',
-        'https://www.arla.dk/sitemap.xml?type=Recipe',
+        'https://www.site-b.example/sitemap.xml?type=A&b=1',
+        'https://www.site-b.example/sitemap.xml?type=Recipe',
       ]);
     });
 
     test('a urlset lists pages, filtered per site', () {
       final d = SitemapDoc.parse('''<urlset>
-<url><loc>https://www.valdemarsro.dk/frikadeller/</loc></url>
-<url><loc>https://www.valdemarsro.dk/</loc></url>
+<url><loc>https://www.site-a.example/frikadeller/</loc></url>
+<url><loc>https://www.site-a.example/</loc></url>
 </urlset>''');
       expect(d.isIndex, isFalse);
-      final site = crawlSites['valdemarsro']!;
+      final site = listSite;
       expect(d.locs.where((l) => site.isRecipeUrl(Uri.parse(l))),
-          ['https://www.valdemarsro.dk/frikadeller/']);
-      expect(site.followSitemap(Uri.parse('https://www.valdemarsro.dk/post-sitemap2.xml')),
+          ['https://www.site-a.example/frikadeller/']);
+      expect(site.followSitemap(Uri.parse('https://www.site-a.example/post-sitemap2.xml')),
           isTrue);
-      expect(site.followSitemap(Uri.parse('https://www.valdemarsro.dk/page-sitemap.xml')),
+      expect(site.followSitemap(Uri.parse('https://www.site-a.example/page-sitemap.xml')),
           isFalse);
     });
   });
 
-  group('extraction — Arla (JSON-LD + data-model groups)', () {
+  group('extraction — JSON-LD + a JSON model in an attribute', () {
     const html = '''
 <script type="application/ld&#x2B;json">
-[{"@type":"Organization","name":"Arla"},
+[{"@type":"Organization","name":"Site B"},
  {"@context":"https://schema.org/","type":"Recipe","name":"Lasagne",
   "totalTime":"PT1H","recipeYield":"4 personer","recipeCategory":"Hovedretter, Aftensmad",
   "recipeIngredient":["25 g smør","500 g tomatsalat"],
@@ -162,8 +209,8 @@ Disallow: /*.pdf\$
 
     test('metadata from JSON-LD, sections from the HTML model', () {
       final d = extractRecipe(html,
-          url: 'https://www.arla.dk/opskrifter/lasagne/',
-          site: crawlSites['arla']!);
+          url: 'https://www.site-b.example/opskrifter/lasagne/',
+          site: modelSite);
       expect(d.title, 'Lasagne');
       expect(d.categories, ['Hovedretter', 'Aftensmad']);
       expect((d.people, d.timeMinutes), (4, 60));
@@ -179,8 +226,8 @@ Disallow: /*.pdf\$
 
     test('the tilbehør section is dropped and recorded (FR-37.5)', () {
       final d = extractRecipe(html,
-          url: 'https://www.arla.dk/opskrifter/lasagne/',
-          site: crawlSites['arla']!);
+          url: 'https://www.site-b.example/opskrifter/lasagne/',
+          site: modelSite);
       expect(d.droppedSections, [
         {
           'title': 'Tilbehør',
@@ -193,8 +240,8 @@ Disallow: /*.pdf\$
 
     test('no procedure text and no images reach the dump', () {
       final json = extractRecipe(html,
-              url: 'https://www.arla.dk/opskrifter/lasagne/',
-              site: crawlSites['arla']!)
+              url: 'https://www.site-b.example/opskrifter/lasagne/',
+              site: modelSite)
           .toJson()
           .toString();
       expect(json, isNot(contains('Brun kødet')));
@@ -202,7 +249,7 @@ Disallow: /*.pdf\$
     });
   });
 
-  group('extraction — Valdemarsro (microdata + HTML list)', () {
+  group('extraction — microdata + an HTML list', () {
     const html = '''
 <div class="post-wrapper" itemscope="itemscope" itemtype="http://schema.org/Recipe">
 <span itemprop="recipeCategory">Aftensmad</span>
@@ -216,8 +263,8 @@ Disallow: /*.pdf\$
 
     test('no JSON-LD: metadata from microdata, visible total time wins', () {
       final d = extractRecipe(html,
-          url: 'https://www.valdemarsro.dk/boller-i-karry/',
-          site: crawlSites['valdemarsro']!);
+          url: 'https://www.site-a.example/boller-i-karry/',
+          site: listSite);
       expect(d.title, 'Boller i Karry');
       expect(d.categories, ['Aftensmad']);
       expect(d.people, 4);
@@ -230,14 +277,54 @@ Disallow: /*.pdf\$
     test('sections from ingredient-header rows; lines split into qty + name',
         () {
       final d = extractRecipe(html,
-          url: 'https://www.valdemarsro.dk/boller-i-karry/',
-          site: crawlSites['valdemarsro']!);
+          url: 'https://www.site-a.example/boller-i-karry/',
+          site: listSite);
       expect(d.ingredients, [
         ['hakket svinekød', '400 g', 'Kødboller'],
         ['løg, finthakket', '1', 'Kødboller'],
       ]);
       expect(d.droppedSections.single['title'], 'Tilbehør');
       expect(d.toJson().toString(), isNot(contains('Rør farsen')));
+    });
+  });
+
+  group('site configuration', () {
+    test('the committed template parses', () {
+      final site = loadCrawlSite('example', path: 'tool/mappings/example.json')!;
+      expect(site.source, 'example');
+      expect(site.isRecipeUrl(Uri.parse('https://www.example.org/recipes/x/')),
+          isTrue);
+      expect(site.isRecipeUrl(Uri.parse('https://other.example/recipes/x/')),
+          isFalse, reason: 'another host is never a recipe page');
+      expect(site.followSitemap(
+              Uri.parse('https://www.example.org/recipe-sitemap2.xml')),
+          isTrue);
+    });
+
+    test('every local site configuration parses', () {
+      for (final s in crawlableSources()) {
+        expect(loadCrawlSite(s), isNotNull, reason: s);
+      }
+    });
+
+    test('a sitemap rule sees the query too', () {
+      expect(modelSite.followSitemap(Uri.parse(
+              'https://www.site-b.example/sitemap.xml?type=RecipeSitemapUrlWriter')),
+          isTrue);
+      expect(modelSite.followSitemap(
+              Uri.parse('https://www.site-b.example/sitemap.xml?type=Events')),
+          isFalse);
+    });
+
+    test('an unknown strategy is refused, not guessed', () {
+      expect(
+          () => CrawlSite.fromJson('x', {
+                'base': 'https://x.example/',
+                'recipe_path': '/',
+                'sitemap': 'x',
+                'ingredients': {'type': 'magic'},
+              }),
+          throwsFormatException);
     });
   });
 

@@ -45,7 +45,7 @@ const kFamilyRecipeSource = 'famiglia';
 
 /// Whether a dish is "mine" (FR-41): the household made it its own.
 ///
-/// - **starred**, whatever its source (a starred Valdemarsro recipe is yours);
+/// - **starred**, whatever its source (a starred imported recipe is yours);
 /// - **hand-created** (`seed_key` null) — typed in by the family, even if they
 ///   labelled where they copied it from;
 /// - **no source**, i.e. the seeded family starter dishes;

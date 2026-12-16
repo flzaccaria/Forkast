@@ -4,7 +4,7 @@
 // e nome, come si legge "1½ dl" o "1 dåse (ca. 140 g)", quali sezioni sono
 // contorni da scartare. COSA significhino le misure (spsk = 12 g, tsk = q.b.,
 // dåse = 400 g…) non sta qui: sta nel mapping per-sorgente
-// (`tool/mappings/*.json`), come per GialloZafferano. Così un terzo sito
+// (`tool/mappings/*.json`), come per le fonti italiane. Così un altro sito
 // danese è un mapping e un crawler, non una modifica al codice (FR-37.1).
 //
 // Tutto puro e testato (`test/tool/danish_test.dart`).
@@ -153,7 +153,7 @@ final _hintRe = RegExp(
 /// (`1 dåse`, `koncentreret tomatpuré (ca. 140 g)`) →
 /// (`1 dåse (ca. 140 g)`, `koncentreret tomatpuré`).
 ///
-/// Arla scrive l'indicazione nel nome, il contratto dei dump vuole tutto ciò
+/// Un sito può scrivere l'indicazione nel nome; il contratto dei dump vuole tutto ciò
 /// che è quantità nel secondo campo: è lì che il generatore la cerca.
 /// Parentesi senza unità (`(ca. 300)`, `(usprøjtet)`) restano nel nome, e il
 /// generatore le tratta come note.
@@ -172,8 +172,8 @@ SplitLine moveWeightHint(SplitLine l) {
 // ---------------------------------------------------------------------------
 
 /// Una sezione di contorno da scartare? In Forkast un contorno è un piatto a
-/// sé (FR-37.5): "Tilbehør" (Arla, Valdemarsro) e "Til servering" / "Server
-/// med" (Valdemarsro) sono la stessa cosa scritta in modi diversi.
+/// sé (FR-37.5): "Tilbehør", "Til servering" e "Server med" sono la stessa
+/// cosa scritta in modi diversi.
 ///
 /// Solo intestazioni ESPLICITE: una sezione con un nome proprio ("Grov
 /// selleri-kartoffelmos") resta, perché il sito la presenta come parte della
@@ -259,7 +259,7 @@ ParsedQty? parseDanishQty(String raw) {
       return null;
     }
     // Numero nudo: conteggio (la soglia "grammi persi" la applica la
-    // conversione, come per GialloZafferano).
+    // conversione, come per il percorso italiano).
     return ParsedQty(
         count: count,
         hintGrams: hint,
@@ -309,7 +309,7 @@ ParsedQty? parseDanishQty(String raw) {
 /// ([isFiller]: `Kolde, kogte kartofler`), il nome è nel pezzo dopo.
 String cleanDanishName(String raw, {bool Function(String word)? isFiller}) {
   var s = raw.replaceAll(RegExp(r'\([^)]*\)'), ' ');
-  // Un link finito nel nome ("Piskefløde https://www.arla.dk/…").
+  // Un link finito nel nome ("Piskefløde https://example.dk/…").
   s = s.replaceAll(RegExp(r'https?://\S+'), ' ');
   // Coppia col trattino: "skind- og benfri laksefileter" è UN aggettivo
   // ("senza pelle né lische"), non due ingredienti. Resta la seconda metà.
@@ -331,7 +331,7 @@ String cleanDanishName(String raw, {bool Function(String word)? isFiller}) {
   return s.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
-/// Misure che Arla a volte scrive nel NOME invece che nella quantità:
+/// Misure che a volte un sito scrive nel NOME invece che nella quantità:
 /// ("2", "Små hakkede fed hvidløg") vuol dire 2 SPICCHI, non 2 teste d'aglio.
 const _unitsFoundInNames = {
   'fed', 'stk', 'dåse', 'bundt', 'håndfuld', 'skive', 'pakke', 'glas',
@@ -348,7 +348,7 @@ SplitLine unitFromName(SplitLine l, bool Function(String word) isFiller) {
   final outside = q.replaceAll(RegExp(r'\([^)]*\)'), ' ').trim();
   // Tutta la riga finita nel nome, quantità vuota o fatta solo
   // dell'indicazione fra parentesi ("1 lille dåse kokosmælk" · "(ca. 165
-  // ml)"): si divide come una riga di Valdemarsro, e l'indicazione resta.
+  // ml)"): si divide come una riga intera, e l'indicazione resta.
   if (outside.isEmpty &&
       RegExp(r'^([\d½¼¾⅓⅔]|(en|et)\s)', caseSensitive: false).hasMatch(name)) {
     final split = splitDanishLine(name);

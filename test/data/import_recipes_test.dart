@@ -84,12 +84,12 @@ void main() {
   // A recipe stated "per 6" so every acceptance test exercises the rescale.
   const recipesCsv =
       'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-      'lasagne-gz,Lasagne alla bolognese,Primo,medio,lento,'
-      'https://example.com/lasagne,GialloZafferano,6';
+      'lasagne-sr,Lasagne alla bolognese,Primo,medio,lento,'
+      'https://example.com/lasagne,SitoRicette,6';
 
   const mappingCsv = 'ricetta_seed_key,ingrediente,quantita_origine\n'
-      'lasagne-gz,Carne macinata,300\n'
-      'lasagne-gz,Sale fino,';
+      'lasagne-sr,Carne macinata,300\n'
+      'lasagne-sr,Sale fino,';
 
   /// Minimal seed catalog the importer resolves *new* ingredients against.
   const catalogCsv = 'nome,reparto,unita,qb,seed_key\n'
@@ -160,7 +160,7 @@ void main() {
             id: 'pre-existing',
             householdId: householdId,
             name: 'Lasagne alla bolognese',
-            seedKey: const Value('lasagne-gz'),
+            seedKey: const Value('lasagne-sr'),
             createdAt: now,
             updatedAt: now,
           ));
@@ -179,7 +179,7 @@ void main() {
 
       // FR-36(e): imported dishes are ordinary and editable.
       await (db.update(db.dishes)
-            ..where((d) => d.seedKey.equals('lasagne-gz')))
+            ..where((d) => d.seedKey.equals('lasagne-sr')))
           .write(const DishesCompanion(name: Value('Lasagne della nonna')));
 
       await import();
@@ -208,7 +208,7 @@ void main() {
       await import(
         recipes:
             'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-            'polpette,Polpette,Secondo,facile,medio,,giallozafferano,4',
+            'polpette,Polpette,Secondo,facile,medio,,sitoricette,4',
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
             'polpette,Carne macinata,500',
       );
@@ -224,8 +224,8 @@ void main() {
 
       final result = await import(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,Carne macinata,300\n'
-            'lasagne-gz,Besciamella,600',
+            'lasagne-sr,Carne macinata,300\n'
+            'lasagne-sr,Besciamella,600',
       );
       expect(result.ingredientsCreated, 1);
 
@@ -249,8 +249,8 @@ void main() {
     test('re-running does not create the ingredient a second time', () async {
       await addIngredient('Carne macinata', seedKey: 'carne-macinata');
       const mapping = 'ricetta_seed_key,ingrediente,quantita_origine\n'
-          'lasagne-gz,Carne macinata,300\n'
-          'lasagne-gz,Besciamella,600';
+          'lasagne-sr,Carne macinata,300\n'
+          'lasagne-sr,Besciamella,600';
 
       final first = await import(mapping: mapping);
       expect(first.ingredientsCreated, 1);
@@ -289,7 +289,7 @@ void main() {
       await addIngredient('Besciamella', unit: 'ml', seedKey: 'besciamella');
       final result = await import(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,BESCIAMÉLLA,600',
+            'lasagne-sr,BESCIAMÉLLA,600',
       );
       expect(result.ingredientsCreated, 0);
       expect(await count(db.ingredients), 1);
@@ -392,8 +392,8 @@ void main() {
       expect(dish.timeEstimate, 'lento');
       expect(dish.recipeUrl, 'https://example.com/lasagne');
       // Canonicalized to the slug, not stored as typed (FR-35).
-      expect(dish.recipeSource, 'giallozafferano');
-      expect(dish.seedKey, 'lasagne-gz');
+      expect(dish.recipeSource, 'sitoricette');
+      expect(dish.seedKey, 'lasagne-sr');
       expect(dish.nameModified, isFalse);
 
       final tag = await db.select(db.tags).getSingle();
@@ -428,7 +428,7 @@ void main() {
         recipes:
             'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
             'x,X,Primo,facile,veloce,'
-            '"https://example.com/r?a=1,2&b=3",giallozafferano,4',
+            '"https://example.com/r?a=1,2&b=3",sitoricette,4',
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
             'x,Carne macinata,100',
       );
@@ -463,7 +463,7 @@ void main() {
       for (final bad in ['NaN', 'Infinity', '-Infinity']) {
         final problems = await problemsOf(
           mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-              'lasagne-gz,Carne macinata,$bad',
+              'lasagne-sr,Carne macinata,$bad',
         );
         expect(problems, hasLength(1), reason: bad);
         expect(await count(db.dishes), 0, reason: bad);
@@ -473,7 +473,7 @@ void main() {
     test('an unresolvable ingredient names itself in the error', () async {
       final problems = await problemsOf(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,Ingrediente Fantasma,100',
+            'lasagne-sr,Ingrediente Fantasma,100',
       );
       expect(problems, hasLength(1));
       expect(problems.single, contains('Ingrediente Fantasma'));
@@ -486,7 +486,7 @@ void main() {
     test('a unit outside the enum is rejected, not coerced (FR-5)', () async {
       final problems = await problemsOf(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,Farina di riso,100',
+            'lasagne-sr,Farina di riso,100',
         catalog: 'nome,reparto,unita,qb,seed_key\n'
             'Farina di riso,Dispensa,once,false,farina-di-riso',
       );
@@ -497,7 +497,7 @@ void main() {
     test('a missing reparto is rejected, not guessed', () async {
       final problems = await problemsOf(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,Farina di riso,100',
+            'lasagne-sr,Farina di riso,100',
         catalog: 'nome,reparto,unita,qb,seed_key\n'
             'Farina di riso,,g,false,farina-di-riso',
       );
@@ -509,7 +509,7 @@ void main() {
         final problems = await problemsOf(
           recipes:
               'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-              'lasagne-gz,Lasagne,Primo,medio,lento,,giallozafferano,$bad',
+              'lasagne-sr,Lasagne,Primo,medio,lento,,sitoricette,$bad',
         );
         expect(problems.any((p) => p.contains('dosi_per')), isTrue,
             reason: 'dosi_per="$bad" must be reported');
@@ -520,7 +520,7 @@ void main() {
       final problems = await problemsOf(
         recipes:
             'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-            'lasagne-gz,Lasagne,Primo,impossibile,eterno,,giallozafferano,6',
+            'lasagne-sr,Lasagne,Primo,impossibile,eterno,,sitoricette,6',
       );
       expect(problems.any((p) => p.contains('difficolta "impossibile"')), isTrue);
       expect(problems.any((p) => p.contains('tempo "eterno"')), isTrue);
@@ -530,7 +530,7 @@ void main() {
       final problems = await problemsOf(
         recipes:
             'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-            'lasagne-gz,Lasagne,Primo,medio,lento,javascript:alert(1),gz,6',
+            'lasagne-sr,Lasagne,Primo,medio,lento,javascript:alert(1),sr,6',
       );
       expect(problems.single, contains('recipe_url'));
     });
@@ -538,8 +538,8 @@ void main() {
     test('a quantity on a q.b. entry is contradictory data', () async {
       final problems = await problemsOf(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,Carne macinata,300\n'
-            'lasagne-gz,Sale fino,10',
+            'lasagne-sr,Carne macinata,300\n'
+            'lasagne-sr,Sale fino,10',
       );
       expect(problems.single, contains('è q.b.'));
     });
@@ -547,7 +547,7 @@ void main() {
     test('an empty quantity on a non-q.b. entry is contradictory data', () async {
       final problems = await problemsOf(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,Carne macinata,',
+            'lasagne-sr,Carne macinata,',
       );
       expect(problems.single, contains('non è q.b.'));
     });
@@ -556,8 +556,8 @@ void main() {
       final problems = await problemsOf(
         recipes:
             'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-            'lasagne-gz,Lasagne,Primo,medio,lento,,gz,6\n'
-            'lasagne-gz,Lasagne bis,Primo,medio,lento,,gz,6',
+            'lasagne-sr,Lasagne,Primo,medio,lento,,sr,6\n'
+            'lasagne-sr,Lasagne bis,Primo,medio,lento,,sr,6',
       );
       expect(problems.single, contains('duplicato'));
     });
@@ -565,7 +565,7 @@ void main() {
     test('a mapping row for an unknown recipe is rejected', () async {
       final problems = await problemsOf(
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'lasagne-gz,Carne macinata,300\n'
+            'lasagne-sr,Carne macinata,300\n'
             'ricetta-inesistente,Carne macinata,300',
       );
       expect(problems.single, contains('ricetta sconosciuta'));
@@ -581,9 +581,9 @@ void main() {
       final problems = await problemsOf(
         recipes:
             'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-            'Lasagne GZ!,Lasagne,Primo,medio,lento,,gz,6',
+            'Lasagne SR!,Lasagne,Primo,medio,lento,,sr,6',
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
-            'Lasagne GZ!,Carne macinata,300',
+            'Lasagne SR!,Carne macinata,300',
       );
       expect(problems.any((p) => p.contains('slug')), isTrue);
     });
@@ -592,7 +592,7 @@ void main() {
       final problems = await problemsOf(
         recipes:
             'seed_key,nome,portata,difficolta,tempo,recipe_url,recipe_source,dosi_per\n'
-            'a,A,Primo,impossibile,eterno,,gz,0',
+            'a,A,Primo,impossibile,eterno,,sr,0',
         mapping: 'ricetta_seed_key,ingrediente,quantita_origine\n'
             'a,Ingrediente Fantasma,100',
       );

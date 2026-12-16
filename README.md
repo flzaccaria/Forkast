@@ -3,9 +3,21 @@
 Weekly dinner planning and a shopping list that writes itself. Plan the week's dinners, and the app builds one shopping list with quantities scaled to how many people sit at the table each evening. It is **local-first**, so it keeps working offline at the supermarket and syncs between phones in the background.
 
 [![db-tests](https://github.com/flzaccaria/Forkast/actions/workflows/db-tests.yml/badge.svg)](https://github.com/flzaccaria/Forkast/actions/workflows/db-tests.yml)
-[![deploy](https://github.com/flzaccaria/Forkast/actions/workflows/deploy.yml/badge.svg)](https://github.com/flzaccaria/Forkast/actions/workflows/deploy.yml)
+[![secret-scan](https://github.com/flzaccaria/Forkast/actions/workflows/secret-scan.yml/badge.svg)](https://github.com/flzaccaria/Forkast/actions/workflows/secret-scan.yml)
 
-> **Status: finished personal project, provided as-is, with no support.** Forkast was built for one family's kitchen and is published so others can read it, learn from it, or run their own copy. There is no hosted service to sign up to: if you want to use it, [deploy your own instance](docs/DEPLOY.md) on free plans.
+Captured from a test instance, with the seeded family dishes and a week filled by "Surprise me".
+
+<p>
+  <img src="docs/screenshots/plan.jpg" width="250" alt="The week's plan, with tonight's dinner on top">
+  <img src="docs/screenshots/list.jpg" width="250" alt="The shopping list, grouped by store department">
+  <img src="docs/screenshots/dishes.jpg" width="250" alt="The dish catalog, with filters and What can I make?">
+</p>
+
+## Why it exists
+
+Every week the same conversation: what are we cooking next week, and what do we need to buy? Things got bought twice, ingredients got forgotten, and the same arithmetic was redone by hand. Forkast connects the three steps: a catalog of dishes, a plan of dinners, and the shopping list that follows from them.
+
+*Complete for its purpose and provided as-is, without support. There is no hosted service: to use it, [run your own](#run-your-own) on free plans.*
 
 ## Run your own
 
@@ -22,10 +34,6 @@ node scripts/setup.mjs
 ```
 
 The script signs you in to Supabase through the browser and does the rest: database, sync, hosting, your own private repository and the first deploy. Step by step: [deploy guide](docs/DEPLOY.md), §0.
-
-## Why it exists
-
-Every week the same conversation: what are we cooking next week, and what do we need to buy? Things got bought twice, ingredients got forgotten, and the same arithmetic was redone by hand. Forkast connects the three steps: a catalog of dishes, a plan of dinners, and the shopping list that follows from them.
 
 ## Features
 
@@ -52,16 +60,6 @@ Leaving these out was a decision, written down with its reasons in the [requirem
 - accounts, invitations and formal sharing (the data model leaves room for them);
 - runtime integration with recipe sites: the import is one-off data, and the app never fetches from those sites;
 - native App Store / Play Store apps: Forkast ships as an installable PWA.
-
-## Screenshots
-
-Captured from a test instance, with the seeded family dishes and a week filled by "Surprise me".
-
-<p>
-  <img src="docs/screenshots/plan.jpg" width="250" alt="The week's plan, with tonight's dinner on top">
-  <img src="docs/screenshots/list.jpg" width="250" alt="The shopping list, grouped by store department">
-  <img src="docs/screenshots/dishes.jpg" width="250" alt="The dish catalog, with filters and What can I make?">
-</p>
 
 ## Architecture
 
@@ -99,7 +97,7 @@ flowchart LR
 
 - [**Deploy guide**](docs/DEPLOY.md): your own instance from zero, on free plans (`node scripts/setup.mjs` does most of it).
 - [Functional requirements](docs/Functional_Requirements.md), [flow and screen map](docs/Flows_and_Screens.md), [architecture decision records](docs/ADR_Architecture.md).
-- [`CLAUDE.md`](CLAUDE.md): the working context file used while building. It holds every invariant, pitfall and implementation note, with the regression test that guards each one.
+- [`CLAUDE.md`](CLAUDE.md): Forkast was built with Claude Code; every invariant it had to respect is in this file, with the test that guards it.
 - [Browser test suite](docs/Forkast_Browser_Test_Suite.md) and its [automated smoke set](test/browser/README.md).
 - Operational notes: [household bootstrap and pairing](docs/bootstrap_household.md), [migrations in CI](docs/db_migrations_ci.md), [PowerSync keep-alive](docs/powersync_keepalive.md), [JWT signing-key migration](docs/auth_jwt_migration.md), [re-seeding](docs/reseeding.md).
 - [Security](SECURITY.md): the security model and how to report a vulnerability privately.
@@ -124,9 +122,9 @@ supabase start && supabase db reset && supabase test db
 
 ## Recipes: tools included, content not
 
-The recipe batch the app can import is **not** part of this repository. It was generated from third-party sites for private use, and it is not covered by this project's license. The repository contains the tools to build your own batch for private use only: a polite crawler and the generator with its mappings (see [the deploy guide](docs/DEPLOY.md#9-generating-your-own-recipe-batch-optional-private-use-only)). Respect each site's terms and `robots.txt`.
+The recipe batch the app can import is **not** part of this repository. It was generated from third-party sites for private use, and it is not covered by this project's license. The repository contains the tools to build your own batch for private use only: a polite, generic crawler and the generator. Which sites to read, and how, goes in your own mapping files, which stay out of git: `tool/mappings/example.json` is the template (see [the deploy guide](docs/DEPLOY.md#9-generating-your-own-recipe-batch-optional-private-use-only)). Respect each site's terms and `robots.txt`.
 
-The site names mentioned in the code and docs (GialloZafferano, Valdemarsro, Arla) belong to their respective owners. This project is not affiliated with them.
+The recipe sites named in this project's history (GialloZafferano, Valdemarsro, Arla) belong to their respective owners. This project is not affiliated with them.
 
 ## License
 

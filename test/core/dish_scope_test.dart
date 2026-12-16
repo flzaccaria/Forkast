@@ -13,7 +13,7 @@ void main() {
     test('a hand-created dish is mine, whatever source it was labelled with',
         () {
       expect(mine(), isTrue);
-      expect(mine(source: 'giallozafferano'), isTrue);
+      expect(mine(source: 'sitoricette'), isTrue);
     });
 
     test('a seeded family dish (seed_key, no source) is mine', () {
@@ -26,14 +26,14 @@ void main() {
     });
 
     test('an imported recipe (seed_key + a site) is not mine…', () {
-      expect(mine(seedKey: 'agnolotti-del-plin', source: 'giallozafferano'),
+      expect(mine(seedKey: 'agnolotti-del-plin', source: 'sitoricette'),
           isFalse);
-      expect(mine(seedKey: 'arla-lasagne', source: 'arla'), isFalse);
+      expect(mine(seedKey: 'sitob-lasagne', source: 'sitob'), isFalse);
     });
 
     test('…until it is starred', () {
       expect(
-          mine(seedKey: 'arla-lasagne', source: 'arla', fav: true), isTrue);
+          mine(seedKey: 'sitob-lasagne', source: 'sitob', fav: true), isTrue);
     });
 
     test('the family key is a curated source (a rename must not silently '
@@ -47,18 +47,18 @@ void main() {
         inDishScope(s, seedKey: seedKey, recipeSource: source, isFavorite: fav);
 
     test('all: everything', () {
-      expect(inScope(DishScope.all, seedKey: 'k', source: 'arla'), isTrue);
+      expect(inScope(DishScope.all, seedKey: 'k', source: 'sitob'), isTrue);
     });
 
     test('favorites: only starred, family dishes included', () {
       expect(inScope(DishScope.favorites), isFalse);
       expect(inScope(DishScope.favorites, fav: true), isTrue);
-      expect(inScope(DishScope.favorites, seedKey: 'k', source: 'arla',
+      expect(inScope(DishScope.favorites, seedKey: 'k', source: 'sitob',
           fav: true), isTrue);
     });
 
     test('favorites are always part of mine', () {
-      for (final source in [null, 'arla', 'giallozafferano', 'famiglia']) {
+      for (final source in [null, 'sitob', 'sitoricette', 'famiglia']) {
         for (final seedKey in [null, 'k']) {
           final fav = inScope(DishScope.favorites,
               seedKey: seedKey, source: source, fav: true);
@@ -70,15 +70,15 @@ void main() {
     });
 
     test('composes in AND with the catalog filters', () {
-      const filter = DishFilterState(sources: {'arla'});
+      const filter = DishFilterState(sources: {'sitob'});
       bool visible(DishScope s, {required bool fav}) =>
-          inScope(s, seedKey: 'arla-lasagne', source: 'arla', fav: fav) &&
+          inScope(s, seedKey: 'sitob-lasagne', source: 'sitob', fav: fav) &&
           filter.matches(
             tagIds: const [],
             difficulty: null,
             timeEstimate: null,
             lastPlannedDate: null,
-            recipeSource: 'arla',
+            recipeSource: 'sitob',
           );
       expect(visible(DishScope.all, fav: false), isTrue);
       expect(visible(DishScope.mine, fav: false), isFalse);

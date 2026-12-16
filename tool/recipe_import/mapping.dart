@@ -1,17 +1,17 @@
 // Mapping per-sorgente (FR-37.1): i dati curati che dicono come leggere le
 // ricette di UN sito.
 //
-// Stesso schema del mapping GialloZafferano storico (aliases, new_ingredients,
-// measures, piece_weights, categories, difficulties, time_thresholds,
-// bare_number_grams_threshold, qb_fallback), più campi OPZIONALI che il
-// mapping GZ non ha e che quindi non ne cambiano il comportamento:
+// Schema di base: aliases, new_ingredients, measures, piece_weights,
+// categories, difficulties, time_thresholds, bare_number_grams_threshold,
+// qb_fallback. Campi OPZIONALI:
 //
 //   language          "it" (default) | "da": sceglie la grammatica delle
 //                     quantità e la lingua in cui si confrontano i nomi con il
 //                     catalogo (per "da": i nomi danesi di
 //                     seed_translations.json, FR-37.3)
-//   extends           altro file di mapping da cui ereditare (per condividere
-//                     una base danese fra Valdemarsro e Arla)
+//   extends           altro file di mapping da cui ereditare (una base
+//                     condivisa da più siti nella stessa lingua)
+//   inherit           chiavi prese da un altro mapping (vedi `_loadMerged`)
 //   descriptor_words  parole di preparazione da ignorare nel nome ("hakket",
 //                     "friskkværnet"…)
 //   descriptor_guards parola → reparti in cui ignorarla CAMBIEREBBE prodotto
@@ -20,9 +20,20 @@
 //   densities         nome di catalogo → g/ml
 //   skip_names        nomi da saltare perché non si comprano (l'acqua)
 //   measures.*.ml     equivalente in ml di una misura, per le voci a volume
+//   unprefixed_seed_keys  true: seed_key = slug del titolo, senza il prefisso
+//                     della sorgente (solo per una sorgente le cui chiavi sono
+//                     state spedite così prima di FR-37.8: vedi
+//                     `recipeSeedKey`)
+//   shipped_minimum   quante ricette di questa sorgente il batch locale deve
+//                     contenere almeno (guardia per una sorgente i cui dump
+//                     non esistono più: le sue righe si possono solo
+//                     conservare, vedi `PreservedRows`)
+//   crawl             come il crawler legge il sito (vedi `sites.dart`)
 //
-// Dove sta il file: `tool/mappings/<sorgente>.json`. Unica eccezione,
-// storica: GialloZafferano resta in `tool/gz_mapping.json`, invariato.
+// Dove sta il file: `tool/mappings/<sorgente>.json`. **Non è versionato**
+// (.gitignore): quali siti leggere e come è una scelta di chi fa il deploy.
+// `tool/mappings/example.json` è il modello documentato, ed è l'unico file
+// della cartella nel repository.
 
 import 'dart:convert';
 import 'dart:io';
@@ -30,12 +41,7 @@ import 'dart:io';
 import 'package:forkast/core/diacritics.dart';
 import 'package:path/path.dart' as p;
 
-const legacyMappingPaths = <String, String>{
-  'giallozafferano': 'tool/gz_mapping.json',
-};
-
-String mappingPathFor(String source) =>
-    legacyMappingPaths[source] ?? 'tool/mappings/$source.json';
+String mappingPathFor(String source) => 'tool/mappings/$source.json';
 
 class NewIngredient {
   NewIngredient(this.nome, this.reparto, this.unita, this.qb, this.seedKey,
@@ -114,6 +120,8 @@ class SourceMapping {
     required this.descriptorGuards,
     required this.requireDensity,
     required Map<String, double> densities,
+    this.unprefixedSeedKeys = false,
+    this.shippedMinimum,
   })  : _pieceWeights = pieceWeights,
         _qbFallback = qbFallback,
         _densities = densities;
@@ -171,10 +179,16 @@ class SourceMapping {
   /// Da volume a peso solo con una densità dichiarata in [density]. Le
   /// ricette danesi misurano a dl anche farina, riso e fiocchi d'avena, e
   /// "1 dl = 100 g" per i fiocchi d'avena è il 250% del vero: un errore muto
-  /// della stessa famiglia di "250 pz di peperoni". Il mapping GZ non lo
-  /// chiede, e mantiene l'approssimazione storica 1 g ≈ 1 ml.
+  /// della stessa famiglia di "250 pz di peperoni". Un mapping che non lo
+  /// chiede mantiene l'approssimazione storica 1 g ≈ 1 ml.
   final bool requireDensity;
   final Map<String, double> _densities;
+
+  /// Vedi `unprefixed_seed_keys` nell'intestazione e `recipeSeedKey`.
+  final bool unprefixedSeedKeys;
+
+  /// Vedi `shipped_minimum` nell'intestazione.
+  final int? shippedMinimum;
 
   double? pieceWeight(String catalogName) =>
       _pieceWeights[normItalian(catalogName)];
@@ -268,6 +282,8 @@ class SourceMapping {
         for (final e in ((j['densities'] as Map?) ?? const {}).entries)
           normItalian(e.key as String): (e.value as num).toDouble(),
       },
+      unprefixedSeedKeys: (j['unprefixed_seed_keys'] as bool?) ?? false,
+      shippedMinimum: (j['shipped_minimum'] as num?)?.toInt(),
     );
     for (final e in (j['qb_fallback'] as Map).entries) {
       m.rawQbFallback[e.key as String] = (e.value as num).toDouble();
@@ -295,7 +311,7 @@ class SourceMapping {
   /// solo le chiavi elencate, come base sotto le proprie. Serve ai dati che
   /// descrivono il CATALOGO e non la sorgente — il peso di una cipolla
   /// (`piece_weights`), quanto comprare di un "q.b." pesato (`qb_fallback`) —
-  /// e che il mapping GZ ha già curato: copiarli li farebbe divergere.
+  /// e che un altro mapping ha già curato: copiarli li farebbe divergere.
   /// Le voci ereditate restano riconoscibili (vedi [inheritedQbFallback]),
   /// perché il report distingue le voci nuove da quelle riusate.
   static Map<String, dynamic> _loadMerged(File f, [int depth = 0]) {
@@ -347,15 +363,14 @@ class SourceMapping {
 }
 
 /// Percorso leggibile e stabile per il report: `/` come separatore, `..`
-/// risolti (`tool/mappings/../gz_mapping.json` → `tool/gz_mapping.json`).
+/// risolti (`tool/mappings/../x.json` → `tool/x.json`).
 String _clean(String path) => p.posix.normalize(path.replaceAll('\\', '/'));
 
 /// Normalizzazione per il confronto dei nomi italiani: accenti via, minuscolo,
-/// apostrofi e punteggiatura a spazio, e le particelle che GialloZafferano usa
-/// e il catalogo no (`di`, `d'`, `DOP`, `IGP`) rimosse — così "Parmigiano
-/// Reggiano DOP" trova "Parmigiano Reggiano" senza bisogno di un alias.
-///
-/// (Era `_norm` in tool/gz_import.dart: invariata.)
+/// apostrofi e punteggiatura a spazio, e le particelle che i siti italiani
+/// usano e il catalogo no (`di`, `d'`, `DOP`, `IGP`) rimosse — così
+/// "Parmigiano Reggiano DOP" trova "Parmigiano Reggiano" senza bisogno di un
+/// alias.
 String normItalian(String s) {
   var t = removeDiacritics(s).toLowerCase().replaceAll(RegExp("['’]"), ' ');
   t = t.replaceAll(RegExp(r'\b(di|d|dop|igp)\b'), ' ');

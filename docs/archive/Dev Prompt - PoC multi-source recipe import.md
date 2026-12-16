@@ -2,7 +2,7 @@
 
 *For Claude Code on the repo. Implements the **proof-of-concept step only** of Requirements Addendum v0.9, FR-37. Read the addendum first.*
 
-> **Goal.** Prove, on **3 recipes per site** (Valdemarsro and Arla, 6 in total), that the existing FR-36 pipeline can absorb Danish sources cleanly, and produce the evidence the product owner needs for a go/no-go. **Nothing is imported and no committed asset changes in this phase.**
+> **Goal.** Prove, on **3 recipes per site** (Site DK-A and Site DK-B, 6 in total), that the existing FR-36 pipeline can absorb Danish sources cleanly, and produce the evidence the product owner needs for a go/no-go. **Nothing is imported and no committed asset changes in this phase.**
 >
 > **Hard constraints.**
 > - Do **not** modify `assets/` (no CSV, no `seed_translations.json`), app code under `lib/`, migrations, or sync rules.
@@ -15,20 +15,20 @@
 
 ## Step 1 — Make the generator source-agnostic (FR-37.1, FR-37.8)
 
-Today the generator is GialloZafferano-specific (its dump format, its single mapping file).
+Today the generator is Site IT-specific (its dump format, its single mapping file).
 
-- Keep the **normalized dump format** the generator already reads (`title, category, ingredients:[[name, qty]], url, difficulty, time, people`) as **the** contract between crawlers and generator, adding a `source` field (defaulting to `giallozafferano` for existing dumps).
-- Load the mapping **per source**: one mapping file per source, same schema as the current one (aliases, new ingredients, measure table, piece weights, category map, difficulty map, time thresholds, `qb_fallback`, bare-number threshold). The existing GZ mapping keeps working unchanged.
-- **Seed keys**: for every source other than GialloZafferano, `<source>-<slugify(title)>`. GZ keys stay exactly as they are (they are shipped; FR-36 idempotency depends on them). Keep the existing collision checks.
+- Keep the **normalized dump format** the generator already reads (`title, category, ingredients:[[name, qty]], url, difficulty, time, people`) as **the** contract between crawlers and generator, adding a `source` field (defaulting to `site-it` for existing dumps).
+- Load the mapping **per source**: one mapping file per source, same schema as the current one (aliases, new ingredients, measure table, piece weights, category map, difficulty map, time thresholds, `qb_fallback`, bare-number threshold). The existing Site IT mapping keeps working unchanged.
+- **Seed keys**: for every source other than Site IT, `<source>-<slugify(title)>`. Site IT keys stay exactly as they are (they are shipped; FR-36 idempotency depends on them). Keep the existing collision checks.
 - `recipe_source` comes from the dump's `source`, through the existing canonicalization.
-- **Regression gate**: re-running the generator on the existing GZ dumps in report-only mode must give the **same result as before** (same kept/discarded counts). Show that comparison in the report.
+- **Regression gate**: re-running the generator on the existing Site IT dumps in report-only mode must give the **same result as before** (same kept/discarded counts). Show that comparison in the report.
 
-## Step 2 — Crawlers for Valdemarsro and Arla (FR-37.2)
+## Step 2 — Crawlers for Site DK-A and Site DK-B (FR-37.2)
 
 A local tool (same place and language as the generator) that writes normalized dumps.
 
 - **Enumerate** recipe URLs from each site's **sitemap** (declared in its `robots.txt`); do not follow links. Report the total number of recipe URLs found per site (scale estimate).
-- **Politeness, non-negotiable**: re-read and honor `robots.txt` at start; single connection; fixed delay of **at least 5 seconds** between requests; stop on repeated errors or any 4xx/5xx burst; an **honest user agent** naming a personal, non-commercial tool. Never impersonate a browser or a known crawler (Valdemarsro explicitly blocks `GPTBot`).
+- **Politeness, non-negotiable**: re-read and honor `robots.txt` at start; single connection; fixed delay of **at least 5 seconds** between requests; stop on repeated errors or any 4xx/5xx burst; an **honest user agent** naming a personal, non-commercial tool. Never impersonate a browser or a known crawler (Site DK-A explicitly blocks `GPTBot`).
 - **Cache** fetched pages locally so the PoC never re-downloads; the cache and any raw HTML must be **git-ignored and never committed**.
 - **Extraction**: first check whether the page exposes schema.org `Recipe` JSON-LD; use it if present, otherwise parse the HTML ingredient list. Record in the report which method each site needed.
 - Keep **only**: title, category, ingredient lines (grouped by section), servings, total time, URL. **No procedure text, no images.**
@@ -53,7 +53,7 @@ Create one mapping per new source (they may share a Danish base if that keeps th
 
 ## Step 4 — Run the PoC and write the report
 
-- **Sample**: per site, 3 recipes: **Valdemarsro** — `https://www.valdemarsro.dk/frikadeller/` plus 2 dinner recipes picked from the sitemap; **Arla** — `https://www.arla.dk/opskrifter/lasagne/` plus 2 dinner recipes picked from the sitemap. The two named pages contain known edge cases (compound line, tilbehør section, can with weight hint, fractions).
+- **Sample**: per site, 3 recipes: **Site DK-A** — `site-dk-a.example/frikadeller/` plus 2 dinner recipes picked from the sitemap; **Site DK-B** — `site-dk-b.example/opskrifter/lasagne/` plus 2 dinner recipes picked from the sitemap. The two named pages contain known edge cases (compound line, tilbehør section, can with weight hint, fractions).
 - Run the generator in **report-only** mode on these 6 dumps.
 - **Report** (Markdown, outside `assets/`, not committed) containing:
   1. per recipe: every original ingredient line → outcome (catalog match / Danish-name match / alias / proposed new / **unresolved**), original quantity + unit → converted base-4 quantity, and the final kept/discarded verdict with reasons;
@@ -61,12 +61,12 @@ Create one mapping per new source (they may share a Danish base if that keeps th
   3. proposed new catalog ingredients with reparto/unit/q.b./it/en/da;
   4. new `qb_fallback` entries added;
   5. extraction method per site (JSON-LD or HTML) and sitemap size per site;
-  6. the GZ regression comparison from Step 1;
+  6. the Site IT regression comparison from Step 1;
   7. a short honest assessment: how much manual alias curation per recipe this took, and what that projects to for a larger batch.
 
 ## Tests
 
-- Unit tests for the new parsing/conversion rules: Danish units, fractions, weight hints, compound lines, section dropping, seed-key namespacing (and GZ keys unchanged).
+- Unit tests for the new parsing/conversion rules: Danish units, fractions, weight hints, compound lines, section dropping, seed-key namespacing (and Site IT keys unchanged).
 - The existing generator/import/seed-integrity tests must stay green.
 
 ## Stop point

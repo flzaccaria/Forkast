@@ -43,8 +43,8 @@ void main() {
     await DishRepository(db, hh).create(
         name: 'Carbonara', ingredients: const [], tagIds: ['primo']);
     for (final (id, name, source, tag) in [
-      ('agnolotti', 'Agnolotti del plin', 'giallozafferano', 'primo'),
-      ('frikadeller', 'Frikadeller', 'valdemarsro', 'unico'),
+      ('agnolotti', 'Agnolotti del plin', 'sitoricette', 'primo'),
+      ('frikadeller', 'Frikadeller', 'sitoa', 'unico'),
     ]) {
       await db.into(db.dishes).insert(DishesCompanion.insert(
             id: id,

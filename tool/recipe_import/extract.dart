@@ -7,8 +7,8 @@
 // Ordine, come chiede il FR: prima il JSON-LD schema.org `Recipe`, se la
 // pagina lo espone; poi l'HTML. Le SEZIONI degli ingredienti vengono sempre
 // dall'HTML, perché il `recipeIngredient` del JSON-LD è una lista piatta: da
-// lì non si distingue il contorno (FR-37.5) dal resto della ricetta — nella
-// lasagne di Arla i "500 g tomatsalat" finirebbero nella lasagne. Il dump
+// lì non si distingue il contorno (FR-37.5) dal resto della ricetta — in una
+// lasagne i "500 g tomatsalat" del contorno finirebbero nella lasagne. Il dump
 // registra in `extraction` quale via ha preso ogni campo.
 //
 // Puro (nessun I/O): testato su frammenti in `test/tool/extract_test.dart`.
@@ -87,10 +87,10 @@ RecipeDump extractRecipe(String html,
   String? yieldText;
   if (ld != null) {
     how.add('metadata: JSON-LD');
-    title = _str(ld['name']) ?? _str(ld['headline']);
+    title = jsonText(ld['name']) ?? jsonText(ld['headline']);
     categories = _splitCategories(ld['recipeCategory']);
     yieldText = _yieldText(ld['recipeYield']);
-    time = parseIsoDuration(_str(ld['totalTime']));
+    time = parseIsoDuration(jsonText(ld['totalTime']));
   } else if (_hasMicrodataRecipe(html)) {
     how.add('metadata: schema.org microdata (no JSON-LD Recipe)');
     title = _microdata(html, 'headline') ?? _microdata(html, 'name');
@@ -99,9 +99,9 @@ RecipeDump extractRecipe(String html,
     time = parseIsoDuration(_microdata(html, 'totalTime'));
   }
   // Il tempo e le dosi VISIBILI in pagina vincono sui metadati quando ci
-  // sono: su Valdemarsro il microdata `totalTime` contiene il tempo di lavoro
+  // sono: un sito può mettere nel microdata `totalTime` il tempo di lavoro
   // ("Arbejdstid", 10 min) e non il totale ("Tid i alt", 45 min).
-  final visibleTime = site.visibleTotalMinutes?.call(html);
+  final visibleTime = site.visibleTotalMinutes(html);
   if (visibleTime != null && visibleTime != time) {
     if (time != null) {
       notes.add('time: page says $visibleTime min, metadata says $time min '
@@ -112,9 +112,9 @@ RecipeDump extractRecipe(String html,
   // Dosi: prima l'etichetta che la pagina MOSTRA (ha l'unità: "4 pers.",
   // "1 tærte"), poi i metadati. Solo persone o porzioni valgono come dosi:
   // "1 tærte" letto come "per 1" moltiplicava per 4 ogni quantità (una
-  // torta salata con 20 uova). Senza dosi la ricetta si scarta, come i GZ
-  // con `people: 0`.
-  final visible = site.visibleServings?.call(html);
+  // torta salata con 20 uova). Senza dosi la ricetta si scarta, come ogni
+  // dump con `people: 0`.
+  final visible = site.visibleServings(html);
   if (visible != null) yieldText = visible;
   people = parseServings(yieldText);
   if (people == null && yieldText != null) {
@@ -175,7 +175,7 @@ RecipeDump extractRecipe(String html,
 
 /// Il primo oggetto schema.org `Recipe` nei blocchi JSON-LD della pagina, o
 /// `null`. Il `type` dello script può essere scritto con l'entità (`ld&#x2B;
-/// json`, come fa Arla): un confronto letterale con `ld+json` non lo vede, e
+/// json`, l'ha fatto un sito): un confronto letterale con `ld+json` non lo vede, e
 /// la pagina sembrerebbe senza JSON-LD.
 Map<String, dynamic>? findJsonLdRecipe(String html) {
   final re = RegExp(
@@ -213,7 +213,7 @@ Map<String, dynamic>? _findRecipe(Object? j) {
 }
 
 // ---------------------------------------------------------------------------
-// Microdata (Valdemarsro)
+// Microdata schema.org (pagine senza JSON-LD)
 // ---------------------------------------------------------------------------
 
 bool _hasMicrodataRecipe(String html) => RegExp(
@@ -236,14 +236,16 @@ List<String> _microdataAll(String html, String prop) => [
     ];
 
 // ---------------------------------------------------------------------------
-// Parser HTML per sito (sezioni degli ingredienti)
+// Strategie generiche (i parametri per sito stanno nel mapping, `sites.dart`)
 // ---------------------------------------------------------------------------
 
-/// Valdemarsro: `<ul class="ingredientlist">` con `<li
-/// class="ingredient-header">Sezione</li>` e `<li
-/// itemprop="recipeIngredient">500 g hakket svinekød</li>`.
-List<IngredientGroup>? valdemarsroGroups(String html) {
-  final ul = RegExp(r'<ul[^>]*class="[^"]*ingredientlist[^"]*"[^>]*>(.*?)</ul>',
+/// Una lista HTML di ingredienti: `<ul class="…listClass…">` con righe
+/// d'intestazione `<li class="…headerClass…">Sezione</li>` e righe ingrediente
+/// `<li>500 g hakket svinekød</li>`.
+List<IngredientGroup>? htmlListGroups(String html,
+    {required String listClass, required String headerClass}) {
+  final ul = RegExp(
+          '<ul[^>]*class="[^"]*${RegExp.escape(listClass)}[^"]*"[^>]*>(.*?)</ul>',
           dotAll: true)
       .firstMatch(html);
   if (ul == null) return null;
@@ -252,7 +254,7 @@ List<IngredientGroup>? valdemarsroGroups(String html) {
       .allMatches(ul.group(1)!)) {
     final text = stripTags(li.group(2)!);
     if (text.isEmpty) continue;
-    if (li.group(1)!.contains('ingredient-header')) {
+    if (li.group(1)!.contains(headerClass)) {
       groups.add(IngredientGroup(text, []));
     } else {
       groups.last.lines.add(splitDanishLine(text));
@@ -261,68 +263,12 @@ List<IngredientGroup>? valdemarsroGroups(String html) {
   return groups.where((g) => g.lines.isNotEmpty).toList();
 }
 
-/// Valdemarsro: il "Tid i alt" visibile (vedi `extractRecipe`).
-int? valdemarsroTotalMinutes(String html) {
-  final m = RegExp(r'recipe-stat-label">\s*Tid i alt\s*</span>\s*<strong[^>]*>([^<]*)<',
-          caseSensitive: false)
-      .firstMatch(html);
-  return m == null ? null : parseDanishDuration(htmlUnescape(m.group(1)!));
-}
-
-String? valdemarsroServings(String html) {
-  final m = RegExp(r'recipe-stat-label">\s*Antal\s*</span>\s*<strong[^>]*>([^<]*)<',
-          caseSensitive: false)
-      .firstMatch(html);
-  return m == null ? null : htmlUnescape(m.group(1)!).trim();
-}
-
-/// Arla: l'opzione del selettore porzioni che corrisponde alla resa della
-/// ricetta ("4 personer", "12 stk"). Serve quando il JSON-LD dà un numero
-/// nudo ("18"), che da solo non dice se sono persone o pezzi.
-String? arlaServings(String html) {
-  final m = RegExp(r'data-vue="RecipePortionSelector"[^>]*?data-model="([^"]*)"',
-          dotAll: true)
-      .firstMatch(html);
-  if (m == null) return null;
-  final Object? model;
-  try {
-    model = jsonDecode(htmlUnescape(m.group(1)!));
-  } on FormatException {
-    return null;
-  }
-  if (model is! Map) return null;
-  final count = model['portionCount'];
-  for (final o in (model['options'] as List?) ?? const []) {
-    if (o is Map && o['value'] == count) return _str(o['text']);
-  }
-  return _str(model['notScalablePortionText']);
-}
-
-/// Arla: il componente `RecipeIngredientList` porta nel suo `data-model` i
-/// gruppi GIÀ strutturati — titolo del gruppo, e per ogni ingrediente nome e
-/// quantità separati (`formattedName`, `formattedAmount`).
-List<IngredientGroup>? arlaGroups(String html) {
-  final m = RegExp(r'data-vue="RecipeIngredientList"[^>]*?data-model="([^"]*)"',
-          dotAll: true)
-      .firstMatch(html);
-  if (m == null) return null;
-  final Object? model;
-  try {
-    model = jsonDecode(htmlUnescape(m.group(1)!));
-  } on FormatException {
-    return null;
-  }
-  if (model is! Map || model['ingredientGroups'] is! List) return null;
-  return [
-    for (final g in model['ingredientGroups'] as List)
-      IngredientGroup(_str((g as Map)['title']), [
-        for (final i in (g['ingredients'] as List? ?? const []))
-          moveWeightHint(SplitLine(
-            (_str((i as Map)['formattedAmount']) ?? '').trim(),
-            (_str(i['formattedName']) ?? '').trim(),
-          )),
-      ]),
-  ];
+/// Il primo gruppo di [pattern] nell'HTML, senza entità né spazi ai bordi.
+String? regexText(String html, RegExp pattern) {
+  final m = pattern.firstMatch(html);
+  if (m == null || m.groupCount < 1 || m.group(1) == null) return null;
+  final t = htmlUnescape(m.group(1)!).trim();
+  return t.isEmpty ? null : t;
 }
 
 // ---------------------------------------------------------------------------
@@ -357,8 +303,8 @@ int? parseDanishDuration(String s) {
 /// "2 glas", "1 kage", e anche un numero nudo, che non dice cosa conta — è
 /// `null`: riscalare "per 1 torta" a 4 persone quadruplica ogni quantità.
 ///
-/// "1 portion" (singolare, uno) è l'eccezione: su Arla (464 ricette) e
-/// Valdemarsro (71) è l'etichetta di DEFAULT per "tutta la ricetta" — pulled
+/// "1 portion" (singolare, uno) è l'eccezione: sui siti letti finora (535
+/// ricette) è l'etichetta di DEFAULT per "tutta la ricetta" — pulled
 /// pork con 1,5 kg di carne, 800 g di patate, un impasto per biscotti "per 1
 /// portion". Letta come una dose, il riscalo a base 4 moltiplicava per 4
 /// (6 kg di maiale per 4 persone). Le dosi vere si scrivono "4 personer",
@@ -392,7 +338,8 @@ List<String> _splitCategories(Object? c) {
   ];
 }
 
-String? _str(Object? v) => v == null ? null : htmlUnescape('$v').trim();
+/// Un valore JSON come testo, senza entità HTML né spazi ai bordi.
+String? jsonText(Object? v) => v == null ? null : htmlUnescape('$v').trim();
 
 String stripTags(String s) => htmlUnescape(s.replaceAll(RegExp(r'<[^>]+>'), ' '))
     .replaceAll(RegExp(r'\s+'), ' ')
