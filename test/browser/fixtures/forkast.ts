@@ -1,4 +1,4 @@
-import { Browser, BrowserContext, Page, Locator, Route, expect } from '@playwright/test';
+import { Browser, BrowserContext, BrowserContextOptions, Page, Locator, Route, expect } from '@playwright/test';
 import {
   BatchRicette,
   ModalitaSeed,
@@ -190,6 +190,13 @@ export interface OpenAppOptions {
    * redeem, prosegue l'avvio fino ai dati. Il redeem resta VERO.
    */
   gateChiuso?: boolean;
+  /**
+   * Opzioni extra del context (viewport, lingua, `recordVideo`…), sopra quelle
+   * di default. Le usa la registrazione della GIF del README (`demo/`).
+   */
+  contextOptions?: BrowserContextOptions;
+  /** Chiamato sul context nuovo prima che si apra la pagina (init script, hook). */
+  beforeLoad?: (context: BrowserContext) => Promise<void>;
 }
 
 /**
@@ -206,6 +213,7 @@ export async function openApp(
     viewport: { width: 900, height: 1400 },
     locale: 'it-IT',
     timezoneId: 'Europe/Copenhagen',
+    ...options.contextOptions,
   });
 
   const responses: Rec[] = [];
@@ -277,6 +285,7 @@ export async function openApp(
     });
   });
 
+  await options.beforeLoad?.(context);
   const page = await context.newPage();
   page.on('console', (m) => logs.push(`${m.type()}: ${m.text()}`));
   // Lo stack serve: un'eccezione Dart non catturata arriva qui come `Error`
