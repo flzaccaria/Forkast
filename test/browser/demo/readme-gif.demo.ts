@@ -64,13 +64,14 @@ test('GIF del README: piano → lista → spesa', async ({ browser }) => {
   const pausa = (ms: number) => page.waitForTimeout(ms);
 
   await enableSemantics(page);
-  // Catalogo sincronizzato, poi i piatti di famiglia seminati (la catena di
+  // Le liste sono virtualizzate: in un viewport da telefono contano solo le voci
+  // in cima. Catalogo sincronizzato, poi i piatti di famiglia seminati (la catena di
   // seed parte qualche secondo dopo l'avvio).
   await tab(page, 'Ingredients');
-  await expect(page.locator('flt-semantics').filter({ hasText: 'Garlic' }).first())
+  await expect(page.locator('flt-semantics').filter({ hasText: 'Apples' }).first())
     .toBeVisible({ timeout: 120_000 });
   await tab(page, 'Dishes');
-  await expect(semAny(page, 'Lasagne').first()).toBeVisible({ timeout: 120_000 });
+  await expect(semAny(page, 'Barbeque').first()).toBeVisible({ timeout: 120_000 });
   await tab(page, 'Plan');
   await pausa(2_500);
 
