@@ -928,6 +928,7 @@ Two repositories (decided 14/12/2026): the original was **renamed `flzaccaria/Fo
 
 - The rewrite is **deterministic**: the same history gives the same commit ids, so every later publish is a fast-forward. **Never commit to the public repository directly** (the next publish would need a force push).
 - A path that must never reach the public history goes into the script's `--path` list **and** its checks.
+- Adding a path to that list rewrites the public history, so the next publish is not a fast-forward: run it once with `--push --force` (first time 16/12/2026, a document the owner withdrew). Do it before people clone or fork the public repository, not after.
 - `secret-scan.yml` (gitleaks over the full history, `.gitleaks.toml`) runs on every push and PR, here and on the mirror. Its allowlist holds only values that are fake by construction.
 
 ## Git workflow
