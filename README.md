@@ -97,7 +97,7 @@ flowchart LR
 
 - [**Deploy guide**](docs/DEPLOY.md): your own instance from zero, on free plans (`node scripts/setup.mjs` does most of it).
 - [Functional requirements](docs/Functional_Requirements.md), [flow and screen map](docs/Flows_and_Screens.md), [architecture decision records](docs/ADR_Architecture.md).
-- [`CLAUDE.md`](CLAUDE.md): the working context file used while building. It holds every invariant, pitfall and implementation note, with the regression test that guards each one.
+- [`CLAUDE.md`](CLAUDE.md): Forkast was built with Claude Code; every invariant it had to respect is in this file, with the test that guards it.
 - [Browser test suite](docs/Forkast_Browser_Test_Suite.md) and its [automated smoke set](test/browser/README.md).
 - Operational notes: [household bootstrap and pairing](docs/bootstrap_household.md), [migrations in CI](docs/db_migrations_ci.md), [PowerSync keep-alive](docs/powersync_keepalive.md), [JWT signing-key migration](docs/auth_jwt_migration.md), [re-seeding](docs/reseeding.md).
 - [Security](SECURITY.md): the security model and how to report a vulnerability privately.
