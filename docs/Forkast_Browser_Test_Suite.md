@@ -198,6 +198,7 @@ from the repository contains none, the startup import is a no-op and the smoke s
 | BT-42 | 🟡 | Same thing in the dish editor's **ingredient picker** | Names translated there too | same |
 | BT-43 | 🟡 | An ingredient created by hand (no seed_key) | Stays unchanged in all languages | name_modified / fallback |
 | BT-44 | 🟡 | Ingredient used in **only 1** dish → try to delete it; then the same with an ingredient used in **2** dishes. Repeat in IT / EN / DA | The snackbar agrees: "usato in 1 piatto" ("used in 1 dish") in the singular, "usato in 2 piatti" ("used in 2 dishes") in the plural, with the tail of the sentence inflected too | missing ICU plurals in `ingredientsUsedInCount` / `tagsInUse`: they printed "1 piatti" ("1 dishes") |
+| BT-367 | 🟡 | Switch to EN, then DA: look at a piece quantity on the List (e.g. onions), in a dish detail and in the dish editor; hover or long-press the ⚙ in the app bar | Pieces read "pc" in English and "stk" in Danish ("pz" in Italian); the ⚙ is labelled "Settings" / "Indstillinger" | unit symbol and settings tooltip hard-coded in Italian: the English List read "5 pz" and the ⚙ was "Impostazioni" for screen readers (found in the README demo GIF, 16/12/2026) |
 
 ## 6. Pairing & multi-device sync (two sessions)
 

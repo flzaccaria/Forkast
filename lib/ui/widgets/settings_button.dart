@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/generated/app_localizations.dart';
 import '../settings/settings_screen.dart';
 
 /// Settings button shared by the AppBars of the three sections.
@@ -10,7 +11,7 @@ class SettingsButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       icon: const Icon(Icons.settings_outlined),
-      tooltip: 'Impostazioni',
+      tooltip: AppLocalizations.of(context).settingsTitle,
       onPressed: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const SettingsScreen()),
       ),
