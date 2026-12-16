@@ -11,7 +11,7 @@ Weekly dinner planning and a shopping list that writes itself. Plan the week's d
 
 About 20 minutes, most of it waiting for GitHub Actions. You need:
 - free accounts on [Supabase](https://supabase.com), [PowerSync](https://www.powersync.com), [Cloudflare](https://workers.cloudflare.com) and GitHub;
-- Node.js 20+, git and the [GitHub CLI](https://cli.github.com) (`gh auth login`) on your computer. No Flutter: GitHub Actions builds the app.
+- Node.js 20+, git and the [GitHub CLI](https://cli.github.com) on your computer (one command to install them: [deploy guide](docs/DEPLOY.md#0-fast-path-scriptssetupmjs)). No Flutter: GitHub Actions builds the app.
 
 In the dashboards you create one PowerSync project and two tokens (PowerSync, Cloudflare). Then:
 

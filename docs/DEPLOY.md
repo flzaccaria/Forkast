@@ -17,7 +17,22 @@ There are two ways through it. The **fast path** (§0) takes a few minutes of yo
 
 ## 0. Fast path: `scripts/setup.mjs`
 
-What you need on your machine: **Node.js 20+**, **git**, and the **GitHub CLI** (`gh`, logged in with `gh auth login`) on the GitHub account that will own your copy. Not Flutter: the app is built by GitHub Actions.
+What you need on your machine: **Node.js 20+**, **git**, and the **GitHub CLI** (`gh`), logged in to the GitHub account that will own your copy. Not Flutter: the app is built by GitHub Actions.
+
+**Installing them** (once):
+
+| System | Command |
+| --- | --- |
+| Windows (PowerShell) | `winget install OpenJS.NodeJS.LTS Git.Git GitHub.cli`, then open a **new** terminal |
+| macOS ([Homebrew](https://brew.sh)) | `brew install node git gh` |
+| Linux | Node.js 20+ from [nodejs.org](https://nodejs.org/en/download) or your distribution, `git` from your package manager, `gh` as in [its install guide](https://github.com/cli/cli#installation) |
+
+Then log in to GitHub, with permission to push workflows (the script creates your repository and pushes `.github/workflows/`):
+
+```bash
+gh auth login -s workflow      # GitHub.com → HTTPS → "Login with a web browser"
+node --version                 # v20 or newer
+```
 
 **In the dashboards (about 5 minutes).** No service lets a script create an account, and PowerSync and Cloudflare need a long-lived token that GitHub Actions keeps using, so these are yours:
 1. **Supabase**: sign up. That's all: the script signs you in through the browser (press Enter, then type the verification code the page shows), which creates the access token it uses on your machine. If your browser is already signed in to another Supabase account, open the link the script prints in a private window. You can also paste a token from Account → **Access Tokens** at that prompt. A new account has no organization yet: the script creates one (`forkast`, Free plan).
